@@ -284,8 +284,7 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 		body = [&boardView](const std::vector<MenuEntry>& cards, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
 				   const sf4e::ui::MenuVisualFeedback&) { pickdraw::DrawBoard(cards, navigation, action, height, boardView); };
 	}
-	if (!notice_.empty() && ImGui::GetTime() < noticeUntil_) status = notice_;
-	const MenuAction action = menu_.Draw(title.c_str(), entries, status.c_str(), detail, 1, {}, body);
+	const MenuAction action = menu_.Draw(title.c_str(), entries, StatusNow(status).c_str(), detail, 1, {}, body);
 	if (action.kind == MenuAction::Shortcut) sf4e::ui::ForwardMenuAction(action);
 	const pickpages::Outcome outcome = pickpages::Answer(action, screen, nav, state_, pick, rights, looks, gemRows);
 	if (outcome.store) SetPick(*outcome.store, whose_);
@@ -345,9 +344,7 @@ void PickScreen::DrawGems(const std::string& screen, bool editable)
 			detail = [this, &edited](const std::string& focus) { gemdraw::DrawListPane(gems_.editing, edited, focus); };
 		}
 	}
-	std::string status = DetailOf(entries, nav.Focus());
-	if (!notice_.empty() && ImGui::GetTime() < noticeUntil_) status = notice_;
-	const MenuAction action = menu_.Draw(title.c_str(), entries, status.c_str(), detail, 1, {}, body);
+	const MenuAction action = menu_.Draw(title.c_str(), entries, StatusNow(DetailOf(entries, nav.Focus())).c_str(), detail, 1, {}, body);
 	// The parent's shortcuts go on to it, all but Y (the page's own) and a tab of the list.
 	if (action.kind == MenuAction::Shortcut && action.id.empty() && action.delta != sf4e::ui::MenuInput::Options)
 		sf4e::ui::ForwardMenuAction(action);
@@ -357,6 +354,11 @@ void PickScreen::DrawGems(const std::string& screen, bool editable)
 	if (outcome.copyFromSave) Notice(gemchoice::CopiedLine(savegems::CopyFromGameSave()));
 	if (!outcome.notice.empty()) Notice(outcome.notice);
 	if (outcome.close) sf4e::ui::ForwardMenuAction({MenuAction::Close});
+}
+
+std::string PickScreen::StatusNow(std::string status) const
+{
+	return !notice_.empty() && ImGui::GetTime() < noticeUntil_ ? notice_ : status;
 }
 
 void PickScreen::Notice(std::string text)

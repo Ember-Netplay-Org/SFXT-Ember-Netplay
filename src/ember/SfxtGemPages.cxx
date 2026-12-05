@@ -205,9 +205,13 @@ std::vector<MenuEntry> SetRows(const GemSet& set, const gemtext::Words& words, b
 
 std::vector<ListedGem> Listed(const gemtext::Words& words)
 {
-	std::vector<ListedGem> listed;
-	// What may tell a gem from another of the same name and condition, in the order the row adds them.
-	std::vector<std::array<std::string, 3>> more;
+	// Each gem with what may tell it from another of the same name and condition, in the order its row adds them: what
+	// it does and for how long, its cost, its number.
+	struct Telling {
+		ListedGem gem;
+		std::array<std::string, 3> more;
+	};
+	std::vector<Telling> tellings;
 	for (int category = 0; category < gemtext::kCategories; ++category) {
 		const std::string group = gemtext::CategoryName(category, words);
 		for (const gems::GemRecord& gem : gems::All()) {
@@ -216,19 +220,20 @@ std::vector<ListedGem> Listed(const gemtext::Words& words)
 			std::string does;
 			for (const gemtext::GemLine& effect : sheet.effects) does += (does.empty() ? "" : gemtext::kSeparator) + effect.text;
 			if (!sheet.duration.empty()) does += (does.empty() ? "" : gemtext::kSeparator) + sheet.duration;
-			more.push_back({std::move(does), std::move(sheet.slots), lines::kNumber + std::to_string(gem.number)});
-			listed.push_back({gem.id, category, std::move(sheet.name), std::move(sheet.condition), group});
+			tellings.push_back({{gem.id, category, std::move(sheet.name), std::move(sheet.condition), group},
+				{std::move(does), std::move(sheet.slots), lines::kNumber + std::to_string(gem.number)}});
 		}
 	}
-	for (std::size_t part = 0; part < std::tuple_size_v<std::array<std::string, 3>>; ++part) {
+	for (std::size_t part = 0; part < std::tuple_size_v<decltype(Telling::more)>; ++part) {
 		std::map<std::pair<std::string, std::string>, int> seen;
-		for (const ListedGem& gem : listed) ++seen[{gem.name, gem.tells}];
-		for (std::size_t n = 0; n < listed.size(); ++n) {
-			ListedGem& gem = listed[n];
-			if (seen[{gem.name, gem.tells}] < 2 || more[n][part].empty()) continue;
-			gem.tells += (gem.tells.empty() ? "" : gemtext::kSeparator) + more[n][part];
-		}
+		for (const Telling& t : tellings) ++seen[{t.gem.name, t.gem.tells}];
+		for (Telling& t : tellings)
+			if (seen[{t.gem.name, t.gem.tells}] > 1 && !t.more[part].empty())
+				t.gem.tells += (t.gem.tells.empty() ? "" : gemtext::kSeparator) + t.more[part];
 	}
+	std::vector<ListedGem> listed;
+	listed.reserve(tellings.size());
+	for (Telling& t : tellings) listed.push_back(std::move(t.gem));
 	return listed;
 }
 

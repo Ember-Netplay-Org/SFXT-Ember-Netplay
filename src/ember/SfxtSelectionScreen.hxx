@@ -45,6 +45,8 @@ private:
 	void DrawGems(const std::string& screen, bool editable);
 	// A line on the status line for a few seconds.
 	void Notice(std::string text);
+	// What the status line says now: the last notice while it lasts, else `status`.
+	std::string StatusNow(std::string status) const;
 
 	Whose whose_;
 	sf4e::ui::GameMenu menu_;

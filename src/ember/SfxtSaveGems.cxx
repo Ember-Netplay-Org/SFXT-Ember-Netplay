@@ -108,7 +108,7 @@ std::vector<Option> OptionsFor(int fighter, gems::Rule rule)
 	std::vector<Option> options{{gems::Choice::None, NameIn(gems::Choice::None, own)}};
 	for (int n = 1; n < gems::kChoices; ++n) {
 		const auto choice = static_cast<gems::Choice>(n);
-		if (gems::Allows(rule, choice) && UnitIn(choice, fighter, own)) options.push_back({choice, NameIn(choice, own)});
+		if (FittedIn(choice, fighter, own, rule) == choice) options.push_back({choice, NameIn(choice, own)});
 	}
 	return options;
 }
