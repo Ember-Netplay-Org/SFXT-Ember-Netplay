@@ -20,9 +20,11 @@ The backdrop is the library's, the same as SF4 Ember's:
 | `src/sfxt/Launcher.cxx` | here | Starts the frame decoder for each start of the game, for as long as the game runs. |
 
 The game never decodes video: its decoder's modules and buffers would take address space the 32-bit game runs short of.
-The game asks the launcher for a frame through a small named mailbox (`platform/MovieFrameMailbox.hxx`), the launcher writes
-the frame as a JPEG to `%LOCALAPPDATA%\sf4e\backdrop-frames-1`, and the game reads the file like any other picture. A frame
-decoded once is a file for every later session. The launcher decodes only a frame of SFxT's list.
+The game asks the launcher for a frame through a small named mailbox (`platform/MovieFrameMailbox.hxx`,
+`Local\SFxTEmberMovieFrame-<game pid>`), the launcher writes the frame as a JPEG to
+`%LOCALAPPDATA%\SFxTEmber\backdrop-frames-1`, and the game reads the file like any other picture. Both names come from the
+product's identity (`objectStem`, `appDataFolder`), so SFxT Ember never meets SF4 Ember's mailbox or cache. A frame decoded
+once is a file for every later session. The launcher decodes only a frame of SFxT's list.
 
 ## The pictures
 

@@ -1,13 +1,16 @@
 // SFxT Ember's menu backdrop pictures (src/ember/SfxtBackdrop): the catalog keeps the library's rules (a still to fall back
-// on, prologue and opening frames only), never names an ending, and gives each frame a cache file of its own.
+// on, prologue and opening frames only), never names an ending, and gives each frame a cache file of its own; the frames
+// travel through SFxT Ember's own mailbox and cache folder.
 #include <doctest/doctest.h>
 
 #include "ember/SfxtBackdrop.hxx"
+#include "platform/MovieFrameMailbox.hxx"
 
 #include <set>
 #include <string>
 
 namespace frames = sf4e::movie_frames;
+namespace mailbox = sf4e::platform::movie_frames;
 
 TEST_CASE("SFxT's backdrop catalog keeps the library's rules")
 {
@@ -31,6 +34,15 @@ TEST_CASE("SFxT's backdrop shows the prologues and the opening, never an ending"
 		files.insert(frames::FileName(frame));
 	}
 	CHECK(files.size() == sfxte::backdrop::Catalog().frames.size());
+}
+
+TEST_CASE("SFxT's frames go through a mailbox and a cache of its own, never SF4 Ember's")
+{
+	CHECK(mailbox::MailboxName(42) == L"Local\\SFxTEmberMovieFrame-42");
+	const std::wstring cache = mailbox::CacheFolder();
+	const std::wstring tail = L"\\SFxTEmber\\backdrop-frames-1";
+	REQUIRE(cache.size() > tail.size());
+	CHECK(cache.compare(cache.size() - tail.size(), tail.size(), tail) == 0);
 }
 
 TEST_CASE("SFxT's stage paintings are drawn without their texture's black band")
