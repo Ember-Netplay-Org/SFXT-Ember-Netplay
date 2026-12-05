@@ -34,6 +34,18 @@ bridge for rooms. The library now sends public-room and private-game requests on
 game's report. Still open: the levels, rankings and archive pages read `UsableBridge`, which can still be SF4's in an
 SFxT copy that trusts both (a follow-up in the library).
 
+### Friends live on SF4's bridge
+
+As SFV Ember's do, SFxT Ember's friends live on the account service every Ember game shares, SF4 Ember's production
+bridge (`ProductIdentity::accountService`, from the library's `EMBER_ACCOUNT_SERVICE` through
+`cmake/sfxt_70_ember_shell.cmake`): the friend list, requests, blocks, appear offline, the friend code and friends'
+cards go there; rooms, rankings, points, room members' cards and the player's own card stay on SFxT's bridge
+(`netplay/AccountRoutes.hxx`). A test build names a staging or local bridge with `-DEMBER_ACCOUNT_SERVICE=<origin>`, or
+keeps friends on its own bridge with an empty one. SF4's production bridge needs no change: a presence's game is any
+short id (`friends.rs` `check_game`) and a build id any printable text up to 128 bytes. SF4 Ember 1.7.2 and SFV Ember
+0.2.0 show an SFxT friend's game without its name ("SFxT" is in the library's `GameTitle` from `b8710a208`) until
+their next update.
+
 ## Build ids and the build family
 
 A room is for one build id: `sfxt/<version>/<data>`, the version this build carries and 16 hex digits of the game

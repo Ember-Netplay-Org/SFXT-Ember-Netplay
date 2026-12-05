@@ -16,6 +16,10 @@
 #include "ember/SfxtRanks.hxx"
 #include "EmbeddedBrand.hxx"
 
+#ifndef SF4E_ACCOUNT_SERVICE
+#error "SF4E_ACCOUNT_SERVICE comes from cmake/sfxt_70_ember_shell.cmake (the library's EMBER_ACCOUNT_SERVICE)"
+#endif
+
 namespace {
 
 // SFxT Ember's own words where the shared catalog names SF4 Ember or the Ultra: its name, and the pick's Ultra, which is
@@ -120,8 +124,11 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 	kLocaleOverlays,
 	// No replays.
 	"",
-	// Friends on SFxT's own bridge.
-	nullptr,
+	// Friends live on SF4 Ember's production bridge, the account service every Ember game shares, so a player has one
+	// friend list in all of them (netplay/AccountRoutes.hxx says which request goes where); rooms, rankings, points and
+	// the player's own card stay on SFxT's bridge. The build sets it (cmake/sfxt_70_ember_shell.cmake, from the
+	// library's EMBER_ACCOUNT_SERVICE; empty when that names SFxT's own bridge again).
+	SF4E_ACCOUNT_SERVICE,
 	// No outbound links.
 	nullptr,
 };

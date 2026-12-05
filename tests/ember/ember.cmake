@@ -9,6 +9,8 @@ sfxt_add_unit_test(NAME SfxtShell LABELS unit
     SOURCES SfxtShellTests.cxx SfxtGemTextTests.cxx SfxtGameTextTests.cxx doctest_main.cxx
         "${SFXT_TESTS_DIR}/sidecar/log_stub.cxx"
     LIBS sfxt_ember doctest::doctest STD 20 TIMEOUT 30)
+# The account service the build names (cmake/sfxt_70_ember_shell.cmake), which the identity test expects.
+target_compile_definitions(SfxtShellTest PRIVATE "SFXT_TEST_ACCOUNT_SERVICE=\"${EMBER_ACCOUNT_ORIGIN}\"")
 # SFxT's picker walked without a frame (src/ember/SfxtPickPages, SfxtPickStore): the game's board shape under the pad,
 # the slots, the swap rule, Random, the team and stage pages, the openings and the pick file with its gem sets; the Gems
 # page and the gem editor's pages (SfxtGemChoice, SfxtGemPages); and its picture store on a game folder the test builds, with a fake uploader

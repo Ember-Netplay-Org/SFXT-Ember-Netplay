@@ -17,6 +17,7 @@
 #include "common/Localization.hxx"
 #include "common/ProductIdentity.hxx"
 #include "common/SelectionPick.hxx"
+#include "netplay/AccountRoutes.hxx"
 #include "common/RandomPool.hxx" // resolveStage takes one
 #include "netplay/SettingsStore.hxx"
 #include "ui/NameMarks.hxx"
@@ -192,7 +193,7 @@ TEST_CASE("the identity is SFxT Ember's own, with nobody else's hosts or reposit
 	CHECK(std::string(product.stableRepo).empty());
 	CHECK(std::string(product.nightlyRepo).empty());
 	CHECK(std::string(product.roomLinkPrefix).empty());
-	CHECK(product.accountService == nullptr);
+	CHECK(std::string(product.accountService) == SFXT_TEST_ACCOUNT_SERVICE);
 	CHECK(product.links == nullptr);
 	CHECK(product.branding.markSize == 128);
 	CHECK(Lower(product.appDataFolder) == "sfxtember");
@@ -209,6 +210,19 @@ TEST_CASE("the identity is SFxT Ember's own, with nobody else's hosts or reposit
 	}
 	for (const ember::LocaleOverlay* overlay = product.localeOverlays; overlay->tag; ++overlay)
 		CHECK(Lower(overlay->po).find("fraccie") == std::string::npos);
+}
+
+TEST_CASE("friends live on the account service the build names, and rooms, rankings and points on SFxT's own bridge")
+{
+	// A player build names SF4 Ember's production bridge (cmake/ember-library EMBER_ACCOUNT_SERVICE), as SFV Ember's does;
+	// an empty one keeps every request on SFxT's bridge.
+	CHECK(ember::SeparateAccount() == !std::string(SFXT_TEST_ACCOUNT_SERVICE).empty());
+	using sf4e::netplay::Ask;
+	using sf4e::netplay::Service;
+	for (const Ask ask : {Ask::FriendsSync, Ask::FriendsAction, Ask::FriendCard, Ask::RequestCard, Ask::CodeCard, Ask::CodeSearch})
+		CHECK(sf4e::netplay::ServiceOf(ask) == Service::Account);
+	for (const Ask ask : {Ask::NameSearch, Ask::MemberCard, Ask::RoomTicket, Ask::OwnCard, Ask::OwnPoints})
+		CHECK(sf4e::netplay::ServiceOf(ask) == Service::Game);
 }
 
 TEST_CASE("the ranks are the game's Battle Classes, one per band, D lowest and Grand Master highest")
