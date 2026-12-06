@@ -176,11 +176,11 @@ long FrameEnds() {
 }
 
 // What Training's select screens would have made: the Request from Training's create-request with this machine's device
-// list replaced (one human on side 1, the menu's device), the dummy's action, the cast (the four fighters, the stage and
+// list replaced (one human on side 1, pad entry 0), the dummy's action, the cast (the four fighters, the stage and
 // its BGM) and the VS screen's list.
 void Fill(const Training& t, std::uint8_t* mode, const TrainingLaunch& launch) {
 	{
-		const fill::ForcedDevices devices(TrainingDeviceSlots(launch.device));
+		const fill::ForcedDevices devices(kTrainingDeviceSlots);
 		reinterpret_cast<RequestCreateFn>(t.requestCreate)(mode);
 	}
 	const std::optional<fill::ModeRequest> made = fill::RequestMade(mode);
@@ -190,10 +190,10 @@ void Fill(const Training& t, std::uint8_t* mode, const TrainingLaunch& launch) {
 	}
 	if (launch.dummyAction) IntAt(made->setting, setting::kDummyAction) = static_cast<int>(*launch.dummyAction);
 	fill::WriteVersusCharas(mode, fill::WriteCast(*made, launch.teams, launch.stage, launch.floors), launch.teams);
-	GameLog("training: request filled from the launch (%s/%s, dummy %s/%s %s, on %s floor %d%s, device %d)", launch.teams[0].point.code.data(),
+	GameLog("training: request filled from the launch (%s/%s, dummy %s/%s %s, on %s floor %d%s)", launch.teams[0].point.code.data(),
 		launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(), launch.teams[1].partner.code.data(),
 		launch.dummyAction ? Describe(*launch.dummyAction) : "as the game has it", launch.stage.data(), launch.floors.StartingFloor(),
-		launch.floors.Change() ? " (floors change)" : "", launch.device);
+		launch.floors.Change() ? " (floors change)" : "");
 }
 
 // A Training mode is made: an armed launch binds to it, for its first step to skip the select screens.

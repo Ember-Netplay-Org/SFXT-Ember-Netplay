@@ -11,11 +11,11 @@ lab (eight recording slots, the dummy's reply, the input history, the meter's op
 
 | Module | Owns | Thread |
 |---|---|---|
-| `src/game/TrainingMode` | the typed `TrainingLaunch` (player team, dummy team, stage, floors, device, `DummyAction`); `TrainingArm`, one state (waiting for the main menu and its entry, bound to the mode the entry made, handed over, given up); the first step's redirect (a pure lookup) and its fill (MenuFlow's taken event); `TrainingFollow` over the Training battle's pause task (which battle runs, whether it steps, Ember's leave, the pause menu's Character Select turned into the leave) | game |
+| `src/game/TrainingMode` | the typed `TrainingLaunch` (player team, dummy team, stage, floors, `DummyAction`); `TrainingArm`, one state (waiting for the main menu and its entry, bound to the mode the entry made, handed over, given up); the first step's redirect (a pure lookup) and its fill (MenuFlow's taken event); `TrainingFollow` over the Training battle's pause task (which battle runs, whether it steps, Ember's leave, the pause menu's Character Select turned into the leave) | game |
 | `src/game/Setting` | the Setting's layout, its one owner: Versus's fields, the stage group, the player records' control, Training's options | pure |
 | `src/game/TrainingPads` | the director's pad words each frame after the game's last writer (`training.padsPlayback`), for the lab; the live Setting (System +0x0C), the sides' pad slots, a player record's control | game |
 | `src/game/RequestFill` | the game's Request writers both launches use (chara info, code, `setChara`, group begin/commit, stage lookup and the stage group with its floors, stage BGM, the VS screen's character list), in the one path both take after their create-request (`RequestMade`, `WriteCast`, then their own fields, then the VS list), the check of what they cast (`CheckCast<Refusal>`: `ValidTeams`, `ValidStage`) and the device-per-slot getter's detour (`ForcedDevices`) | game |
-| `src/game/MenuFlow` | `MenuEntry::Training` (`OnMenu(8,-1,-1)`, `OnMenu(3,14,4)`): `Screen::EnteringTraining`, then `Screen::Training` until a main menu is built; `MenuDevice` (menu pad entry 0's device) | game |
+| `src/game/MenuFlow` | `MenuEntry::Training` (`OnMenu(8,-1,-1)`, `OnMenu(3,14,4)`): `Screen::EnteringTraining`, then `Screen::Training` until a main menu is built | game |
 | `src/game/FighterReader` | each side's point fighter after an update: its side (chara index), facing, state class, hitstop and its move's hitbox timeline (`ActionFrame`, `ReadActionScript`); the projectiles alive, each with its owner's chara index | game |
 | `src/game/BattleDriver` | `SetUpdateWatch`: one reader told after every update detour call | game |
 | `src/ember/SfxtTraining` | `ember::game::Training` for the runtime (`Request`, `ControlsAvailable`, `ReadPlace`, `SetCall`); the launch from the stored picks and the dummy's action setting; the battle followed for the call by the library's `training::CallFollower`; Back to room; what the shell is asked to open (`TakeTrainingShellOpen`: Training select or the room) | game |
@@ -44,8 +44,9 @@ Present.
 5. The mode's constructor is hooked: the armed launch binds to the mode (`TrainingArm`: waiting, bound, filled). Its
    first step, `TrainingMode Launch Init`, is redirected: MenuFlow's row lookup answers the stage select's `Next` row
    while the launch is bound or filled (a pure lookup, as often as the game asks), and on the row taken (MenuFlow's
-   `taken` event) the bound launch is filled once: Training's create-request with the device list `{d, d, -1, -1}` (one human on side 1 who tags; the
-   game makes the dummy side's two CPU records), writes the four fighters, the stage group (all floors by default), the
+   `taken` event) the bound launch is filled once: Training's create-request with the device list `{0, 0, -1, -1}` (pad
+   entry 0 on both of side 1's slots, as Versus's launch: one human who tags; the game makes the dummy side's two CPU
+   records), writes the four fighters, the stage group (all floors by default), the
    BGM and the VS list, and returns the stage select's `Next` row: `TrainingVersus`, then the battle. No select screen.
    (Letting the chara select state start does not work: its Created handler's Transit Next shows the game's select.
    Filling at `VersusEvent::Created` is too late: the VS screen reads the list as its state is entered.)
@@ -167,7 +168,7 @@ As SFV Ember's (`docs/design/beta10/training.md` there): the library's session (
   one-slot record and playback (as SFV Ember leaves SFV's), the key display and attack data.
 - Not offered (TrainingFeatures off): position save and reset (the game's Reset does it), dummy settings rows (the pause
   menu's), typed replies, Combo check, the remote, the Data panel, hitbox parts.
-- Proven with a virtual pad and keyboard made before the game starts (the game's device 0, Training's player; the pad
+- Proven with a virtual pad and keyboard made before the game starts (pad entry 0, Training's player; the pad
   runs on `ember/training-2`, `notes\sfxt\TRAINING_PARITY.md` §7): F5, F6, F7 standby and recording from the pad, F8
   playback, the dummy's reply ("any", a recorded slot), the pause menu's Change Character back to Training select, F10
   and go now's Enter in a room's Training. A developer's run can also play a recording as Player 1

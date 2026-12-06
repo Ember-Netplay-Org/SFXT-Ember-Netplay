@@ -188,15 +188,10 @@ int main(int argc, char** argv)
 		if (art == FighterArt::Face) faces = found;
 		std::printf("%-16s %d/%d\n", kind, found, roster::FighterCount());
 	}
-	int stages = 0, versus = 0, versusFound = 0;
+	int stages = 0;
 	for (int id = 0; id < roster::StageCount(); ++id) {
 		const roster::Stage& stage = *roster::StageAt(id);
-		const bool found = probe.Row("stage", id, stage.code, stage.name, index.Stage(id));
-		stages += found;
-		if (stage.versus) {
-			++versus;
-			versusFound += found;
-		}
+		stages += probe.Row("stage", id, stage.code, stage.name, index.Stage(id));
 	}
 	const bool random = probe.Row("stage", roster::StageCount(), "RND", "Random", index.RandomStage());
 	std::printf("%-16s %d/%d, Random %s\n", "stage", stages, roster::StageCount(), random ? "found" : "missing");
@@ -217,5 +212,5 @@ int main(int argc, char** argv)
 		[](int id) { return roster::FighterAt(id)->code; }, kRandomFighterToken);
 	WriteBoard(boards, game, files::kStageLayout, roster::StageCount(), roster::StageIdOf,
 		[](int id) { return roster::StageAt(id)->code; }, kRandomStageToken);
-	return faces == roster::FighterCount() && versusFound == versus && emblems == ember::RankingClassCount ? 0 : 1;
+	return faces == roster::FighterCount() && stages == roster::StageCount() && emblems == ember::RankingClassCount ? 0 : 1;
 }

@@ -75,9 +75,9 @@ void TheLaunchIsCheckedAndOnePlayerHoldsSideOne() {
 	bad = Launch();
 	bad.floors = Floors::Fixed(-1);
 	CHECK(CheckTrainingLaunch(bad) == TrainingRefusal::BadStage);
-	// Side 1's two slots one device: one player record who tags; side 2's none: the game's two CPU records.
-	const fill::DeviceSlots slots = TrainingDeviceSlots(2);
-	CHECK(slots[0] == 2 && slots[1] == 2 && slots[2] == -1 && slots[3] == -1);
+	// Side 1's two slots pad entry 0 (the entry the menus read): one player record who tags; side 2's none: the game's
+	// two CPU records.
+	CHECK(kTrainingDeviceSlots[0] == 0 && kTrainingDeviceSlots[1] == 0 && kTrainingDeviceSlots[2] == -1 && kTrainingDeviceSlots[3] == -1);
 }
 
 void EachBattleIsAGenerationAndPausedBattlesDoNotStep() {

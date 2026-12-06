@@ -401,8 +401,8 @@ TEST_CASE("the stage page: Random first, then the game's own order, and only the
 	const std::vector<int> order = StageOrder(stages);
 	std::vector<std::string> codes;
 	for (const int stage : order) codes.emplace_back(roster::StageAt(stage)->code);
-	CHECK(codes == std::vector<std::string>{"JUR", "DET", "UWZ", "HFP", "MSR", "MAD", "BFU", "ELV", "ANT", "PDB"});
-	CHECK(StageOrder({}).size() == catalog::VersusStages().size()); // no board: const.lua's order
+	CHECK(codes == std::vector<std::string>{"JUR", "DET", "UWZ", "HFP", "MSR", "MAD", "BFU", "ELV", "ANT", "PDB", "TRN"});
+	CHECK(StageOrder({}).size() == roster::StageCount()); // no board: const.lua's order
 	const std::vector<sf4e::ui::MenuEntry> mine = StageCards(order, {});
 	CHECK(mine.front().id == kRandomStageCard);
 	CHECK(mine.size() == order.size() + 1);

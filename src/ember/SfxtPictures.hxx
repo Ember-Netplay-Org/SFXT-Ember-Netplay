@@ -18,7 +18,7 @@
 // decoder's first job is the one-time reading of where everything is (the face archive's names, the stage folder, the
 // two select boards).
 //
-// Memory is bounded by the roster, not by a budget: at most 55 faces of 128x128 (64 KB each), the 10 Versus stages' cards
+// Memory is bounded by the roster, not by a budget: at most 55 faces of 128x128 (64 KB each), the 11 stages' cards
 // of 312x176 (215 KB each), the random stage's 128x128 mark and the ten Battle Class emblems of at most 64x64 (16 KB
 // each), about 6 MB of texture in all; and by a count for the
 // costumes' pictures (kLooksKept of 256x320, 3.9 MB), which are Ember's own files (the costume pass), not the game's.
@@ -89,7 +89,7 @@ public:
 	// another revision, or from another file (a custom slot's other colours), is decoded again.
 	sf4e::ui::SelectionImage Look(int fighter, int costume, std::optional<int> customSlot, const std::optional<std::filesystem::path>& file,
 		std::uint32_t revision);
-	// Asks the decoder for every picture the picker shows that is not ready: every face, then every Versus stage and
+	// Asks the decoder for every picture the picker shows that is not ready: every face, then every stage and
 	// Random's. Once all are, the archive the decoder kept for them goes, and the time they took is logged.
 	void Prefetch();
 
