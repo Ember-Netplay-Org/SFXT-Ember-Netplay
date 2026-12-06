@@ -35,8 +35,8 @@ Known limits
 - Your name: the first start gives you one, "Player-" and four digits, so two new players can share a room. Change it
   in Settings (Player).
 - No ranks yet: the Battle Class needs the server side, which is not live for SFxT.
-- No rematch in place yet; every game goes back to the main menu. Replays play from start to end: no stopping,
-  scrubbing or taking over yet.
+- No rematch in place yet; every game goes back to the main menu. Replays cannot be scrubbed, stepped or
+  taken over yet (Esc or a pad's View stops one).
 - Windows only in this package.
 
 When something goes wrong
