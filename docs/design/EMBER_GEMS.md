@@ -8,17 +8,20 @@ builds their own, how the ids reach the other machine and the game, and the one 
 - **Gems row**, one per fighter on the team page. Left and Right step the sets the table's rule allows; Select ("Choose")
   opens the Gems page on that fighter's row. The detail says the table's rule in a sentence (`savegems::RuleLine`).
 - **Gems page** (`SfxtGemChoice`, screen `gem-choice`), opened by the Gems row and straight from the room bar's Gems button
-  (`SelectionStart::Options`). Two rows of cards, the point's over the partner's (Up and Down between them, Left and Right
-  along one): No gems, the five tournament sets, Capcom set 1 and 2 where the fighter has them, each own set that is not
-  empty ("My set 2 · Rushdown"), then "+ New set" while an own set is free. Each card shows its gems' category icons and
-  its name; the set the room match takes is marked "In use". A row shows as many cards as fit, the page of them that holds
-  the focus. The pane shows the focused set's gems in the game's words.
+  (`SelectionStart::Options`). One fighter at a time under two tabs, "Point · Ryu" and "Partner · Ken" (LB and RB; the
+  page opens on the fighter whose row opened it). Two rows of nine to fourteen cards could not be large at 1280x720; one
+  fighter's cards fill the left three fifths of the screen in a grid as large as fits (`FitGallery`), gem icons up to
+  80 px. The order: **"+ New set"** first while an own set is free (always in the same place, no paging to reach it), the
+  player's own sets that are not empty ("My set 2 · Rushdown"), then No gems, the five tournament sets and Capcom set 1
+  and 2 where the fighter has them. Each card shows its gems' category icons (No gems: three empty slots) and its name.
+  The pane, the right two fifths, shows the focused set's gems in the game's words at a larger size.
+  - States: the focus is an outline; the set the room match takes carries a neutral check badge, "In use"; a card the rule
+    does not take stays, dimmed, and the pane says why ("Casual tables only: this table plays the tournament sets.").
   - Select on a card the table takes equips it (`SetPick`) and goes back: to the room when the page was opened from the
-    room bar, to the team page otherwise. A card the rule does not take stays, dimmed, with why ("Casual tables only:
-    this table plays the tournament sets."); Select on it says so and equips nothing.
+    room bar, to the team page otherwise. Select on a refused card says why and equips nothing.
   - Y (hint "Edit" or "Copy to my sets"): an own set opens in the editor; a tournament or Capcom set is copied, with its
     name, into the first free own set, which opens; "+ New set" (Select or Y) opens the first free set.
-  - **Copy sets from game save**, under the rows, asks first (a confirmation): one stray press must not copy hundreds of
+  - **Copy sets from game save**, under the cards, asks first (a confirmation): one stray press must not copy hundreds of
     sets.
 - **Choices** (`gems::Choice`, four bits per fighter in the pick):
 
@@ -38,26 +41,41 @@ builds their own, how the ids reach the other machine and the game, and the one 
 Ember's own pages, not the game's Gem Customize: the game's menus are not needed, and the sets live with the pick. The
 editor is always on one own set of one fighter, opened from the Gems page.
 
-- **Set page**, titled "Ryu · My set 2 · Rushdown": Name (keyboard), Gem 1-3 (Select: the list for that place), "Clear
-  this set" (a confirmation). The pane shows the set's pips and every gem in the game's words. Each change is stored at
-  once (`SetGemSet`).
-- **List page**: Empty first, then the gems under tabs of the game's categories (All, Attack, Defense, Speed, Vitality,
-  Cross Gauge, Assist; LB and RB), each category tab led by its icon (`GameMenu::tabPictures`). Each row is the gem's name and what sets it off; where two gems share both, the row adds
-  what it does, for how long and its cost until the two read apart. A gem the set cannot take is disabled with why
-  ("Needs 3 slots; 1 free.", "This set has it twice already."). The pane shows the focused gem in full and the set with it.
-  A gem chosen goes in and the set page comes back on the next empty place (the same place for Empty or a full set).
+Both editor pages, like the Gems page, are drawn whole by `SfxtGemDraw` (`SfxtGemBoards` lays out the left side,
+`SfxtGemPieces` holds the shared pieces): what they list on the left, the pane on the right two fifths, on a ground darker
+than the menu's backdrop so the game's art behind does not compete with the words.
+
+- **Set page**, titled "Ryu · My set 2 · Rushdown": Name (keyboard), Gem 1-3 (Select: the list for that place, each with
+  its icon at up to 64 px), then **Done** (back to the cards) and "Clear this set" (a confirmation). The pane shows the set's
+  pips and every gem in the game's words, and says "Changes are saved as you make them."
+- **Saving is shown**: each change is stored at once (`SetGemSet`), and after each store the status line names the set
+  ("Saved to My set 2 · Rushdown."), and the header chip turns from "Saves as you edit" to "Saved" (or "Not saved" when
+  the store failed, with the line "This set could not be saved."). Back and Done do the same thing; Done is there so the
+  way out is visible.
+- **List page**: a **search row** first ("Search gems by name, effect or condition"; Y opens it from anywhere on the page,
+  Select on it too, and a pad types through the shared text entry). The rows filter as the player types (the draft, not
+  only the accepted text): every word must appear in the gem's name, effect, condition, cost or category, case ignored.
+  The search works inside the category tabs (All, Attack, Defense, Speed, Vitality, Cross Gauge, Assist; LB and RB, each
+  led by its icon, `GameMenu::tabPictures`), and opening another place clears it. Then Empty, then the gems, by
+  category, name and number, under a heading per category in All. Each row is icon | name | effect | condition, the icon
+  at 40 px; where two gems share all three, the effect adds their cost, then their number, until they read apart. A gem
+  the set cannot take is dimmed and the pane says why ("Needs 3 slots; 1 free.", "This set has it twice already."). The
+  pane shows the focused gem in full (icon 64 px) and "This set with it": the set as Select would leave it. A gem chosen
+  goes in and the set page comes back on the next empty place (the same place for Empty or a full set).
+- **Focus stays in sight**: the list scrolls in its own region under the search row and brings the focused row into view
+  whenever the focus moves; a wheel scroll that hides it moves the focus to the nearest whole row.
 - A set is kept packed, as the game keeps a unit: emptying a place moves the later gems up, and a filled place's detail
   says so.
-- **Back from the editor** equips the set on its fighter where the table takes it ("Ryu carries My set 2 · Rushdown.");
+- **Back or Done from the editor** equips the set on its fighter where the table takes it ("Ryu carries My set 2 · Rushdown.");
   where it does not, the line says it was saved and that only Casual tables play own sets. A set left empty is carried by
   nobody.
 - **Copy sets from game save** (`savegems::CopyFromGameSave`, on the Gems page): each unit the loaded save holds that the
   game's rules allow, with its name, copied into the same-numbered set where that set is empty. Never replaces a set the
   player built.
 - Pictures are the game's own: `CMN/ui/common/gem_icon/gem_icon.emz` (category icons, slot, clock, up and down arrows,
-  32x32, drawn at 32 beside a gem's name and on the cards, 22 beside a line) and the HUD's pips in
-  `CMN/ui/battle/hud/cockpit_bottom.emz` (`gem_cmn.dds`, 17x13 each, drawn half again as large). A seat's gem icons on
-  the room's table card are up to 22 px, smaller only where the fighter's picture is too small for them.
+  32x32: on the Gems page's cards up to 80, in the list's rows 40, beside a gem's name 64 in the list's pane and 44 in the
+  other gem panes, 32 in the team page's pane) and the HUD's pips in `CMN/ui/battle/hud/cockpit_bottom.emz`
+  (`gem_cmn.dds`, 17x13 each, drawn up to twice as large). A seat's gem icons on the room's table card are up to 22 px, smaller only where the fighter's picture is too small for them.
 - Words are the game's own, read from the player's game folder (`SfxtGameText`, `SfxtGemText`: `gem.m4s`,
   `gem_info.m4s`, `gem_menu.m4s`). No game text is copied into Ember; a gem whose words are missing shows its number.
 

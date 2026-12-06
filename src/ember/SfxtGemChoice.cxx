@@ -7,6 +7,7 @@
 #include "ui/MenuRows.hxx"
 
 #include <algorithm>
+#include <string_view>
 
 namespace sfxte::gemchoice {
 
@@ -17,7 +18,7 @@ using pickpages::Slot;
 
 // Ember's words on the page (the gems' own come from the game's files).
 namespace lines {
-constexpr const char* kNewSet = "+ New set";
+constexpr const char* kNewSet = "New set";
 constexpr const char* kNoGems = "Carries no gems.";
 constexpr const char* kBuilds = "Builds ";
 constexpr const char* kForFighter = " for this fighter.";
@@ -66,32 +67,44 @@ bool Shows(gems::Choice choice, const std::optional<gems::Unit>& unit, const Fig
 	return !gems::PresetOf(choice) || unit.has_value();
 }
 
-void AddRow(std::vector<Card>& cards, Slot slot, const picks::SfxtFighter& member, const FighterGemSets& own, gems::Rule rule)
+// A fighter's cards: + New set while an own set is free, the own sets, then No gems, the tournament sets and Capcom's (the
+// choices from Own1 on, then those before it).
+std::vector<Card> RowOf(Slot slot, const picks::SfxtFighter& member, const FighterGemSets& own, gems::Rule rule)
 {
+	std::vector<Card> cards;
+	if (const std::optional<int> free = FirstFree(own))
+		cards.push_back({RowPrefix(slot) + "new", slot, member.id, CardKind::NewSet, gems::OwnChoice(*free), lines::kNewSet});
 	const gems::Choice taken = savegems::FittedIn(member.gems, member.id, own, rule);
-	for (int n = 0; n < gems::kChoices; ++n) {
-		const auto choice = static_cast<gems::Choice>(n);
+	const auto add = [&](gems::Choice choice) {
 		const std::optional<gems::Unit> unit = savegems::UnitIn(choice, member.id, own);
-		if (!Shows(choice, unit, own)) continue;
+		if (!Shows(choice, unit, own)) return;
 		std::optional<std::string> refusal = RuleRefusal(rule, choice);
 		if (!refusal && choice != gems::Choice::None && !unit) refusal = lines::kNoGemsYet;
 		cards.push_back({CardIdOf(slot, choice), slot, member.id, CardKind::Set, choice, savegems::NameIn(choice, own),
 			unit.value_or(gems::kEmptyUnit), std::move(refusal), choice == taken});
-	}
-	if (const std::optional<int> free = FirstFree(own))
-		cards.push_back({RowPrefix(slot) + "new", slot, member.id, CardKind::NewSet, gems::OwnChoice(*free), lines::kNewSet});
+	};
+	const int firstOwn = static_cast<int>(gems::OwnChoice(0));
+	for (int n = firstOwn; n < gems::kChoices; ++n) add(static_cast<gems::Choice>(n));
+	for (int n = 0; n < firstOwn; ++n) add(static_cast<gems::Choice>(n));
+	return cards;
 }
 
-// The card of `slot`'s row a direction from the other row lands on: its marked card, else its first.
-std::string Landing(const std::vector<Card>& cards, Slot slot)
+// The card a fighter's tab opens on: the set in use, else the first.
+std::string Landing(const std::vector<Card>& cards)
 {
-	const Card* first = nullptr;
-	for (const Card& card : cards) {
-		if (card.slot != slot) continue;
-		if (card.equipped) return card.id;
-		if (!first) first = &card;
-	}
-	return first ? first->id : std::string(kCopyButton);
+	const auto equipped = std::find_if(cards.begin(), cards.end(), [](const Card& card) { return card.equipped; });
+	if (equipped != cards.end()) return equipped->id;
+	return cards.empty() ? std::string(kCopyButton) : cards.front().id;
+}
+
+constexpr const char* kFighterTab = "gem-fighter-"; // and the slot's index
+
+// The slot a tab names; none for an id that is no fighter's tab.
+std::optional<Slot> TabSlot(std::string_view id)
+{
+	for (const pickpages::SlotRows& slot : pickpages::kSlots)
+		if (id == kFighterTab + std::to_string(pickpages::SlotIndex(slot.slot))) return slot.slot;
+	return std::nullopt;
 }
 
 std::string DetailOf(const Card& card, const gemtext::Words& words)
@@ -112,6 +125,7 @@ PlayerPick Carrying(PlayerPick pick, Slot slot, gems::Choice choice)
 void OpenEditor(MenuNavigation& nav, Session& session, const Card& card, int set)
 {
 	session.slot = card.slot;
+	session.saved = gempages::SaveState::Untouched;
 	gempages::Open(nav, session.editing, card.fighter, set);
 }
 
@@ -147,7 +161,7 @@ Outcome Edit(const Card& card, MenuNavigation& nav, Session& session, const Cont
 	return {.set = GemSet{card.name, card.unit}};
 }
 
-// Back from the editor, on the Gems page again: the set built is carried where the table takes it; where it does not,
+// Out of the editor, on the Gems page again: the set built is carried where the table takes it; where it does not,
 // the line says which tables do. A set left empty is carried by nobody.
 Outcome AfterEditing(MenuNavigation& nav, const Session& session, const Context& context)
 {
@@ -169,6 +183,12 @@ Outcome AnswerPage(const MenuAction& action, MenuNavigation& nav, Session& sessi
 	const Context& context)
 {
 	if (action.kind == MenuAction::Returned) return {.close = picker.startPage == kPage};
+	if (action.kind == MenuAction::Shortcut)
+		if (const std::optional<Slot> slot = TabSlot(action.id)) {
+			session.slot = *slot;
+			nav.Prefer(Landing(Cards(context.pick, context.own, context.rule, *slot)));
+			return {};
+		}
 	if (!context.editable) return {};
 	if (action.kind == MenuAction::Activate && action.id == kCopyButton) return {.copyFromSave = true};
 	// Select answers the card it was pressed on; Y the card with the focus.
@@ -181,12 +201,9 @@ Outcome AnswerPage(const MenuAction& action, MenuNavigation& nav, Session& sessi
 
 } // namespace
 
-std::vector<Card> Cards(const PlayerPick& pick, const TeamSets& own, gems::Rule rule)
+std::vector<Card> Cards(const PlayerPick& pick, const TeamSets& own, gems::Rule rule, Slot slot)
 {
-	std::vector<Card> cards;
-	for (const pickpages::SlotRows& slot : pickpages::kSlots)
-		AddRow(cards, slot.slot, pick.team.*slot.member, own[pickpages::SlotIndex(slot.slot)], rule);
-	return cards;
+	return RowOf(slot, pick.team.*pickpages::RowsOf(slot).member, own[pickpages::SlotIndex(slot)], rule);
 }
 
 std::string CardIdOf(Slot slot, gems::Choice choice)
@@ -198,22 +215,13 @@ std::vector<MenuEntry> Entries(const std::vector<Card>& cards, const gemtext::Wo
 {
 	std::vector<MenuEntry> entries;
 	entries.reserve(cards.size() + 1);
-	const std::string point = Landing(cards, Slot::Point), partner = Landing(cards, Slot::Partner);
-	for (std::size_t n = 0; n < cards.size(); ++n) {
-		const Card& card = cards[n];
+	for (const Card& card : cards) {
 		MenuEntry entry = sf4e::ui::Row(card.id, card.name, editable ? DetailOf(card, words) : loc::T("selection.locked_detail"), editable);
 		entry.hint = card.kind == CardKind::NewSet ? lines::kBuild : lines::kChoose;
 		entry.userText = gems::OwnOf(card.choice).has_value();
-		entry.left = n > 0 && cards[n - 1].slot == card.slot ? cards[n - 1].id : card.id;
-		entry.right = n + 1 < cards.size() && cards[n + 1].slot == card.slot ? cards[n + 1].id : card.id;
-		entry.up = card.slot == Slot::Point ? card.id : point;
-		entry.down = card.slot == Slot::Point ? partner : std::string(kCopyButton);
 		entries.push_back(std::move(entry));
 	}
-	MenuEntry copy = sf4e::ui::ConfirmRow(kCopyButton, lines::kCopy, editable ? lines::kCopyDetail : loc::T("selection.locked_detail"), editable);
-	copy.up = partner;
-	copy.left = copy.right = copy.down = kCopyButton;
-	entries.push_back(std::move(copy));
+	entries.push_back(sf4e::ui::ConfirmRow(kCopyButton, lines::kCopy, editable ? lines::kCopyDetail : loc::T("selection.locked_detail"), editable));
 	return entries;
 }
 
@@ -229,6 +237,26 @@ const char* EditHint(const Card& card)
 	return card.choice == gems::Choice::None ? nullptr : lines::kCopyToMine;
 }
 
+std::vector<std::pair<std::string, std::string>> FighterTabs(const PlayerPick& pick)
+{
+	std::vector<std::pair<std::string, std::string>> tabs;
+	for (const pickpages::SlotRows& slot : pickpages::kSlots)
+		tabs.emplace_back(kFighterTab + std::to_string(pickpages::SlotIndex(slot.slot)),
+			std::string(slot.name) + gemtext::kSeparator + roster::FighterAt((pick.team.*slot.member).id)->name);
+	return tabs;
+}
+
+int TabOf(const Session& session)
+{
+	return static_cast<int>(pickpages::SlotIndex(session.slot));
+}
+
+void Follow(Session& session, const std::string& focus)
+{
+	for (const pickpages::SlotRows& slot : pickpages::kSlots)
+		if (focus.starts_with(RowPrefix(slot.slot))) session.slot = slot.slot;
+}
+
 void Open(MenuNavigation& nav, Slot slot, const PlayerPick& pick)
 {
 	nav.Push(kPage);
@@ -239,9 +267,13 @@ Outcome Answer(const MenuAction& action, const std::string& screen, MenuNavigati
 	const pickpages::PickerState& picker, const Context& context)
 {
 	if (screen == kPage) return AnswerPage(action, nav, session, picker, context);
-	if (screen == gempages::kSetsPage && action.kind == MenuAction::Returned) return AfterEditing(nav, session, context);
+	// Back and Done leave the editor for the Gems page.
+	if (screen == gempages::kSetsPage && gempages::Leaves(action)) {
+		if (action.kind != MenuAction::Returned) nav.Return();
+		return AfterEditing(nav, session, context);
+	}
 	const gempages::Outcome edited = gempages::Answer(action, screen, nav, session.editing, EditedSet(session, context.own), context.editable);
-	return {.set = edited.store, .notice = edited.notice};
+	return {.set = edited.store, .search = edited.search, .notice = edited.notice};
 }
 
 const GemSet& EditedSet(const Session& session, const TeamSets& own)

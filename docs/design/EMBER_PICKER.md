@@ -3,8 +3,7 @@
 A player of SFxT Ember never sees the game's character select. They build their team in Ember's picker, which must
 read as the same product as SF4 Ember's and SFV Ember's pickers: the same frame, the same navigation, the same place in
 the room, the fighters' faces, costume and colour, a stage with its picture, and Random. SFxT differs in one way: a
-pick is a **team** of two fighters, the point and the partner, each with a costume and a colour (gems are Off for
-now). The team travels in Ember's one-fighter pick through `src/ember/SfxtPick.*` (`docs/design/EMBER_PICKS.md`).
+pick is a **team** of two fighters, the point and the partner, each with a costume, a colour and a gem set (`EMBER_GEMS.md`). The team travels in Ember's one-fighter pick through `src/ember/SfxtPick.*` (`docs/design/EMBER_PICKS.md`).
 
 1. How SF4's and SFV's pickers behave and look, and where they differ.
 2. The SFxT picker: flow, layout at 1280x720, input, the team on a room table, empty states.
@@ -185,7 +184,7 @@ Back: STAGE -> TEAM -> BOARD -> room
   fighter's name (`HeadingFont`, 20·s), "Costume 2" and "Colour 5" (muted, 14·s), and the colour's chip where the game
   gives one (2.6). The marked slot has the focus bar (`barFocus` themes) or the accent edge. While the board has focus,
   the marked slot previews the focused tile's fighter (as SFV's pane shows the focused card); it returns to the stored
-  fighter when focus leaves the board. "Gems  Off" (muted), then "Team and stage" (a `v2::Button`, 48·s).
+  fighter when focus leaves the board. The team's gems (`EMBER_GEMS.md`), then "Team and stage" (a `v2::Button`, 48·s).
 - **Hints.** "Save point" / "Save partner" on A, "Back" on B; the status line names what Select does on the focused
   tile ("Select saves the partner", "Select swaps Point and Partner", "Random picks your point for each game").
 
@@ -201,7 +200,7 @@ Back: STAGE -> TEAM -> BOARD -> room
    |  Partner                       Ken  >  |  +-----------------------------------------+  |
    |  Partner costume            <  2  >    |  |  PARTNER [portrait]  Ken  C2 · colour 5 |  |
    |  Partner colour             <  5  >    |  +-----------------------------------------+  |
-   |  Gems                          Off     |  STAGE                                        |
+   |  Gems                      Attack >    |  STAGE                                        |
    |  Stage           Mishima Estate  >     |  +-----------------------------------------+  |
    |  Floor                      <  2  >    |  |   stage card, 16:9, 380 x 214           |  |
    |  Done                                  |  +-----------------------------------------+  |
@@ -213,7 +212,7 @@ Back: STAGE -> TEAM -> BOARD -> room
 - The rows are `GameMenu` value rows, 48·s each, as SF4's and SFV's look pages. Point and Partner open the board with
   that slot marked. Costume and colour step with Left/Right and Select opens the value panel with every value
   (`OfferSteps`): the game has no picture of a costume or a colour (section 4.4), so a grid of identical faces would be
-  noise. Gems is a disabled row ("Off", detail "Gems are off in Ember for now"). Stage opens the stage page; for P2 its
+  noise. Each fighter's Gems row steps the sets the table allows and opens the Gems page (`EMBER_GEMS.md`). Stage opens the stage page; for P2 its
   detail is "Only P1 chooses". Floor shows only for a stage with more than one (Jurassic Era Research Facility and The
   Half Pipe 2, Mishima Estate 3): "All floors" first, the default (the game's own stage select with no floor chosen: the
   battle starts on floor 1 and breaks through to the next floor after each round won by KO that does not end the match),
@@ -251,7 +250,7 @@ Back: STAGE -> TEAM -> BOARD -> room
   once the game has built them and hand the picker a chip per palette colour (a request to the shell branch, 2.9); a
   colour without a swatch (the costume's own colours) shows its number alone. Colour 1 is the costume's own colours; colours 2 to 59 are the palette
   ids 2 to 59 painted on the whole costume (`EMBER_PICKS.md` "Colours"); the picker shows whatever the catalog offers.
-- Gems: one disabled row, "Off".
+- Gems: a row per fighter and the Gems page, the editor and its searchable list (`EMBER_GEMS.md`).
 
 ### 2.7 Random
 
