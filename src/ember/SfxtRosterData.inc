@@ -64,15 +64,15 @@ constexpr Fighter kFighters[] = {
 };
 
 constexpr Stage kStages[] = {
-	{"TRN", "Training Stage", 1, StageKind::Training, false},
-	{"UWZ", "Urban War Zone", 1, StageKind::Normal, true},
-	{"JUR", "Jurassic Era Research Facility", 2, StageKind::Normal, true},
-	{"ELV", "Cosmic Elevator", 1, StageKind::Normal, true},
-	{"DET", "The Pitstop 109", 1, StageKind::Normal, true},
-	{"HFP", "The Half Pipe", 2, StageKind::Normal, true},
-	{"BFU", "Blast Furnace", 1, StageKind::Normal, true},
-	{"MAD", "Mad Gear Hideout", 1, StageKind::Normal, true},
-	{"MSR", "Mishima Estate", 3, StageKind::Normal, true},
-	{"ANT", "Antarctica", 1, StageKind::MidBoss, true},
-	{"PDB", "Pandora's Box", 1, StageKind::FinalBoss, true},
+	{"TRN", "Training Stage", 1, StageKind::Training},
+	{"UWZ", "Urban War Zone", 1, StageKind::Normal},
+	{"JUR", "Jurassic Era Research Facility", 2, StageKind::Normal},
+	{"ELV", "Cosmic Elevator", 1, StageKind::Normal},
+	{"DET", "The Pitstop 109", 1, StageKind::Normal},
+	{"HFP", "The Half Pipe", 2, StageKind::Normal},
+	{"BFU", "Blast Furnace", 1, StageKind::Normal},
+	{"MAD", "Mad Gear Hideout", 1, StageKind::Normal},
+	{"MSR", "Mishima Estate", 3, StageKind::Normal},
+	{"ANT", "Antarctica", 1, StageKind::MidBoss},
+	{"PDB", "Pandora's Box", 1, StageKind::FinalBoss},
 };

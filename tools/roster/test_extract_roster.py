@@ -94,10 +94,11 @@ class PickSpaceTests(unittest.TestCase):
             with self.assertRaises(er.LuaError, msg=str(table)):
                 er.fighters_of(table)
 
-    def test_stages_say_whether_versus_offers_them(self):
+    def test_stages_keep_their_kind_and_floors(self):
         got = er.stages_of([stage("TRN", kind="TRAINING"), stage("ONE", 2)])
-        self.assertEqual([s["versus"] for s in got], [False, True])
+        self.assertEqual([s["kind"] for s in got], ["TRAINING", "NORMAL"])
         self.assertEqual(got[1]["floors"], 2)
+        self.assertNotIn("versus", got[0])
 
     def test_stages_refuse_unknown_kinds_floors_and_names(self):
         for table in (
@@ -120,7 +121,7 @@ class PickSpaceTests(unittest.TestCase):
         self.assertEqual(er.to_inc(first), er.to_inc(second))
         self.assertNotEqual(first["fingerprint"], er.pick_space(lua + b"-- x\n")["fingerprint"])
         self.assertIn('{"AAA", "Alpha", 3, false},', er.to_inc(first))
-        self.assertIn('{"ONE", "First", 2, StageKind::Normal, true},', er.to_inc(first))
+        self.assertIn('{"ONE", "First", 2, StageKind::Normal},', er.to_inc(first))
 
     def test_the_data_must_have_every_colour_file_of_every_costume(self):
         import tempfile

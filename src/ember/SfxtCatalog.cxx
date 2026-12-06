@@ -20,19 +20,19 @@ namespace sfxte::catalog {
 
 static_assert(kRandomStage == sf4e::selection::RandomStageId, "SFxT's Random stage is the library's");
 
-// The stages Versus offers, by id.
-const std::vector<int>& VersusStages()
+namespace {
+
+// The stages Random draws from: every stage but the Training stage.
+const std::vector<int>& RandomStages()
 {
 	static const std::vector<int> stages = [] {
 		std::vector<int> ids;
 		for (int stage = 0; stage < roster::StageCount(); ++stage)
-			if (roster::StageAt(stage)->versus) ids.push_back(stage);
+			if (roster::StageAt(stage)->kind != roster::StageKind::Training) ids.push_back(stage);
 		return ids;
 	}();
 	return stages;
 }
-
-namespace {
 
 using sf4e::selection::Pick;
 
@@ -67,13 +67,14 @@ bool NormalizePick(Pick& pick, bool, const sf4e::selection::Availability*, const
 	return picks::FitPick(pick);
 }
 
-// Random is a Versus stage drawn by `roll`, each as likely, on all its floors (the game's own default); a valid choice
-// stays, any other is the first Versus stage. Every copy has every stage, so nothing is left out (`unavailable` is always empty).
+// Random is a stage drawn by `roll` from every stage but the Training stage, each as likely, on all its floors (the
+// game's own default); a valid choice stays, any other is the first stage. Every copy has every stage, so nothing is
+// left out (`unavailable` is always empty).
 int ResolveStage(int choice, std::uint32_t roll, const sf4e::selection::RandomPool&, const sf4e::selection::InstalledContent*,
 	const std::vector<std::int64_t>&)
 {
 	if (choice == kRandomStage) {
-		const std::vector<int>& stages = VersusStages();
+		const std::vector<int>& stages = RandomStages();
 		const auto count = static_cast<std::uint32_t>(stages.size());
 		return static_cast<int>(roster::StageChoice(stages[roll % count], roster::Floors::All()));
 	}
@@ -139,7 +140,7 @@ const std::vector<std::int64_t>& VersusStageChoices()
 {
 	static const std::vector<std::int64_t> choices = [] {
 		std::vector<std::int64_t> all;
-		for (const int stage : VersusStages()) {
+		for (int stage = 0; stage < roster::StageCount(); ++stage) {
 			for (const roster::Floors floors : roster::FloorChoices(stage)) all.push_back(roster::StageChoice(stage, floors));
 		}
 		return all;

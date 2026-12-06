@@ -9,7 +9,7 @@
 // Ember's settings ("sfxtPicks", SfxtSettings), as SF4's and SFV's picks are: read once at the first use, and each
 // change queued to the settings' writer, which writes it off the game thread (a pick stepped through quickly is one
 // write). It names fighters and stages by the game's codes, so a roster read from other game data keeps every pick it
-// can; what it cannot keep is fitted (picks::Fitted, the first Versus stage). A settings file that could not be read is never written over by this run's picks.
+// can; what it cannot keep is fitted (picks::Fitted, the first stage choice). A settings file that could not be read is never written over by this run's picks.
 //
 // In a lab build, a test rig's pick file (sfxt-pick.json beside the settings, written before the game starts: the rigs'
 // write-pick.py) is taken at the first use, in place of the saved pick, and removed (UseRigPickFile). Game thread (the

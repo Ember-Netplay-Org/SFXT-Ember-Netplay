@@ -1,7 +1,6 @@
 // The game's pictures as Ember's textures (SfxtPictures.hxx).
 #include "ember/SfxtPictures.hxx"
 
-#include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtDds.hxx"
 #include "ember/SfxtLook.hxx"
 #include "ember/SfxtRanks.hxx"
@@ -191,7 +190,7 @@ void PictureStore::Prefetch()
 	if (warm_ || !Art() || !uploader_) return;
 	std::vector<Key> wanted;
 	for (int fighter = 0; fighter < roster::FighterCount(); ++fighter) wanted.emplace_back(Kind::Face, fighter);
-	for (const int stage : catalog::VersusStages()) wanted.emplace_back(Kind::Stage, stage);
+	for (int stage = 0; stage < roster::StageCount(); ++stage) wanted.emplace_back(Kind::Stage, stage);
 	wanted.emplace_back(Kind::RandomStage, 0);
 	bool all = true;
 	for (const auto& [kind, id] : wanted) {

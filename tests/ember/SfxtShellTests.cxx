@@ -143,7 +143,7 @@ TEST_CASE("Versus stages are packed with their floor choices: all floors, then e
 	std::size_t floors = 0;
 	for (int stage = 0; stage < roster::StageCount(); ++stage) {
 		const roster::Stage* entry = roster::StageAt(stage);
-		if (entry->versus) floors += 1 + (entry->floors > 1 ? static_cast<std::size_t>(entry->floors) : 0);
+		floors += 1 + (entry->floors > 1 ? static_cast<std::size_t>(entry->floors) : 0);
 	}
 	const std::vector<std::int64_t>& choices = catalog::VersusStageChoices();
 	CHECK(choices.size() == floors);
@@ -154,7 +154,7 @@ TEST_CASE("Versus stages are packed with their floor choices: all floors, then e
 		CHECK(catalog.resolveStage(static_cast<int>(choice), 7, {}, nullptr, {}) == choice);
 		CHECK_FALSE(catalog::StageName(choice).empty());
 	}
-	CHECK_FALSE(catalog.validStage(roster::StageChoice(roster::StageIdOf("TRN"), Floors::All()))); // Training is not a Versus stage
+	CHECK(catalog.validStage(roster::StageChoice(roster::StageIdOf("TRN"), Floors::All()))); // the Training stage is offered too
 	CHECK_FALSE(catalog.validStage(roster::StageIdOf("UWZ") * roster::kFloorSlots)); // no fixed floor on a one-floor stage
 	CHECK(catalog.resolveStage(-5, 0, {}, nullptr, {}) == choices.front());
 	const int mishima = roster::StageIdOf("MSR");
@@ -163,7 +163,7 @@ TEST_CASE("Versus stages are packed with their floor choices: all floors, then e
 	CHECK(catalog::StageName(roster::StageChoice(roster::StageIdOf("UWZ"), Floors::All())) == "Urban War Zone");
 }
 
-TEST_CASE("Random resolves to every Versus stage on all its floors, never to Training")
+TEST_CASE("Random resolves to every stage but Training, on all its floors")
 {
 	const ember::GameCatalog& catalog = ember::Catalog();
 	std::set<std::int64_t> landed;
@@ -173,7 +173,13 @@ TEST_CASE("Random resolves to every Versus stage on all its floors, never to Tra
 		CHECK(roster::VersusStageOf(stage)->floors == roster::Floors::All());
 		landed.insert(stage);
 	}
-	CHECK(landed.size() == catalog::VersusStages().size());
+	int pool = 0;
+	for (int stage = 0; stage < roster::StageCount(); ++stage)
+		if (roster::StageAt(stage)->kind != roster::StageKind::Training) ++pool;
+	CHECK(landed.size() == static_cast<std::size_t>(pool));
+	const std::int64_t training = roster::StageChoice(roster::StageIdOf("TRN"), roster::Floors::All());
+	for (std::uint32_t roll = 0; roll <= static_cast<std::uint32_t>(pool) * 2; ++roll)
+		CHECK(catalog.resolveStage(static_cast<int>(catalog::kRandomStage), roll, {}, nullptr, {}) != training);
 }
 
 TEST_CASE("the table rules are the ones SFxT's Versus plays")
@@ -290,7 +296,7 @@ TEST_CASE("the pick file is fitted where it is not a valid team")
 	CHECK(picks::ValidTeam(twice.team));
 	CHECK(twice.team.point.id == roster::FighterIdOf("RYU"));
 	CHECK(twice.team.partner.id != twice.team.point.id);
-	CHECK(twice.stage == catalog::VersusStageChoices().front());
+	CHECK(twice.stage == roster::StageChoice(roster::StageIdOf("TRN"), roster::Floors::All()));
 	const PlayerPick unknown = PickFromJson(nlohmann::json::parse(R"({"point":{"fighter":"XXX","costume":9},"partner":{"fighter":"KEN","colour":-3}})")).pick;
 	CHECK(picks::ValidTeam(unknown.team));
 	CHECK(unknown.team.partner.id == roster::FighterIdOf("KEN"));

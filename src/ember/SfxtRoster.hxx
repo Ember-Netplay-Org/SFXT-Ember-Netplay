@@ -38,7 +38,6 @@ struct Stage {
 	const char* name;
 	int floors;
 	StageKind kind;
-	bool versus; // Versus offers it (everything but the Training stage; not verified)
 };
 
 // The most costumes any fighter has (const.lua's costume_num is at most 3).
@@ -73,7 +72,7 @@ struct StageFloor {
 std::vector<Floors> FloorChoices(int stage);
 // The stage choice for a stage and one of its floor choices, or -1.
 std::int64_t StageChoice(int stage, Floors floors);
-// The stage and floor choice a choice names, if Versus offers it.
+// The stage and floor choice a choice names, for any stage the game has.
 std::optional<StageFloor> VersusStageOf(std::int64_t choice);
 
 // The sha256 of the const.lua the roster was generated from, and the fingerprint
