@@ -229,7 +229,7 @@ TEST_CASE("only a copy with the same game data, exe, battle layout and build pla
 {
 	Replay replay;
 	replay.header = SampleHeader();
-	replay.frames = SampleFrames();
+	replay.frames = SampleFrames(60);
 	const Copy here = testing::SampleCopy();
 	CHECK_FALSE(Unplayable(replay, here));
 	const auto refused = [&](void (*change)(Copy&), const char* named) {
