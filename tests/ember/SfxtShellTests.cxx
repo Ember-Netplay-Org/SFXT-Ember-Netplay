@@ -195,6 +195,7 @@ TEST_CASE("the identity is SFxT Ember's own, with nobody else's hosts or reposit
 	CHECK(std::string(product.roomLinkPrefix).empty());
 	CHECK(std::string(product.accountService) == SFXT_TEST_ACCOUNT_SERVICE);
 	CHECK(product.links == nullptr);
+	CHECK(product.roomsOnOwnServiceOnly);
 	CHECK(product.branding.markSize == 128);
 	CHECK(Lower(product.appDataFolder) == "sfxtember");
 	const std::vector<std::string> names = {product.branding.productName, product.branding.shortName, product.branding.gameName,

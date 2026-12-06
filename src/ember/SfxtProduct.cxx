@@ -131,6 +131,9 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 	SF4E_ACCOUNT_SERVICE,
 	// No outbound links.
 	nullptr,
+	// Public rooms are on SFxT's own bridge alone: the helper's trusted services are shared with SF4 Ember, whose bridge
+	// refuses an SFxT room, so another selected service is never asked (IdentityPanel::RoomService).
+	true,
 };
 
 } // namespace
