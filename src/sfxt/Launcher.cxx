@@ -62,6 +62,7 @@
 #include "FirstStart.hxx"
 #include "GameCheck.hxx"
 #include "GameChoice.hxx"
+#include "LauncherLinks.hxx"
 #include "LeftOvers.hxx"
 #include "StartSignal.hxx"
 #include "LauncherSettings.hxx"
@@ -71,6 +72,8 @@
 #include "DropInCore.hxx"
 #include "ember/SfxtLauncherWindow.hxx"
 #include "netplay/SettingsStore.hxx"
+#include "platform/LaunchLink.hxx"
+#include "platform/LinkScheme.hxx"
 
 namespace {
 
@@ -574,7 +577,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	OpenLog();
 
 	std::wstring named, renderPng;
-	std::string renderPage;
+	std::string renderPage, joinUri;
 	int renderWidth = 940, renderHeight = 720;
 	int argc = 0;
 	wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -592,6 +595,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		else if (!wcscmp(argv[i], L"--no-patch")) launch.usePatch = false;
 		else if (!wcscmp(argv[i], L"--remember-game")) rememberGame = true;
 		else if (!wcscmp(argv[i], L"--choose-game")) chooseGame = true;
+		else if (!wcscmp(argv[i], sfxt::launcherlinks::kJoinLinkOption)) joinUri = i + 1 < argc ? sfxt::patch::Narrow(argv[++i]) : std::string();
 		else if (!wcscmp(argv[i], L"--render-page") && i + 2 < argc) renderPage = sfxt::patch::Narrow(argv[++i]), renderPng = argv[++i];
 		else if (!wcscmp(argv[i], L"--render-size") && i + 1 < argc) swscanf_s(argv[++i], L"%dx%d", &renderWidth, &renderHeight);
 		else named = wcscmp(argv[i], L"--game") ? argv[i] : i + 1 < argc ? argv[++i] : L"";
@@ -602,13 +606,30 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	const window::CheckFolder check = [&](const std::wstring& folder) { return CheckFolder(folder, haveManifest ? &manifest : nullptr); };
 	if (!renderPage.empty()) return RenderPage(renderPage, renderPng, renderWidth, renderHeight, sfxt::gamechoice::FolderOf(named), check);
 
+	// A link from the browser (ember-sfxt://...): never logged but by its kind, as SF4 Ember's launcher does.
+	const sf4e::launch_link::Link link = sfxt::launcherlinks::Read(joinUri);
+	if (!joinUri.empty() && link.Empty()) Log(L"ignored a link that is not an SFxT Ember room, tournament match, public room or Discord connect link");
+	SecureZeroMemory(joinUri.data(), joinUri.size());
+
 	// One game per player (OneGame.hxx): before anything of a game folder is touched.
-	if (!xlive::SeveralGamesMeant(Environment(L"SFXT_INSTANCE").c_str()) && !xlive::ClaimOneGame()) {
+	const bool severalGames = xlive::SeveralGamesMeant(Environment(L"SFXT_INSTANCE").c_str());
+	if (!severalGames && !xlive::ClaimOneGame()) {
 		const DWORD other = xlive::OtherProcessNamed(kGameExe, GetCurrentProcessId());
 		Log(L"already running: %s (process %lu, 0: still being started); not started again", kGameExe, other);
+		// A link goes to the running game, which asks the player before it acts on it.
+		if (const char* handedOver = sf4e::platform::DeliverLaunchLink(link)) {
+			Log(L"handed the %hs to the running game", handedOver);
+			sfxt::launcherlinks::FocusGame(other);
+			return 0;
+		}
 		MessageBoxW(nullptr, xlive::AlreadyRunningText(kGameExe, other).c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
 		return 1;
 	}
+	// The browser's links open this launcher from now on (not for the test copies that run several at once), and the one
+	// that started this start reaches the game through its environment, which the runtime reads once and clears.
+	if (!severalGames) sf4e::platform::RegisterJoinScheme();
+	sf4e::platform::PassLaunchLink(link);
+	if (!link.Empty()) Log(L"started with a %hs", sfxt::launcherlinks::Kind(link));
 	char built[MAX_PATH];
 	strcpy_s(built, dll);
 	strcat_s(built, "SfxtSidecar.dll");
