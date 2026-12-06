@@ -2,6 +2,7 @@
 #include "ember/DevRoom.hxx"
 
 #include "battle/NetplayBattle.hxx"
+#include "ember/DevLoopback.hxx"
 #include "ember/DevPublicRoom.hxx"
 #include "ember/DevTraining.hxx"
 
@@ -13,6 +14,7 @@
 #include "game/MenuFlow.hxx"
 #include "sfxt/Sfxt.hxx"
 
+#include "netplay/OwnService.hxx"
 #include "session/RoomQueries.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 
@@ -123,6 +125,12 @@ std::optional<Plan> ReadPlan() {
 	plan.matches = matches;
 	const char* trust = std::getenv("SFXT_DEV_TRUST");
 	plan.trust = plan.door == Door::Public || (trust && std::strcmp(trust, "1") == 0);
+	// The trust and public-room steps act on the own service for real: only a lab build made against a service on this PC.
+	if (plan.trust && !IsLoopbackOrigin(sf4e::netplay::OwnServiceOrigin)) {
+		sfxt::Log("dev room: refused: SFXT_DEV_ROOM=public-* and SFXT_DEV_TRUST act on the own service, %s, which is not on this "
+			"PC; build the lab with -DEMBER_SERVICE=http://127.0.0.1:<port>: off", sf4e::netplay::OwnServiceOrigin);
+		return std::nullopt;
+	}
 	wchar_t file[MAX_PATH] = {};
 	const DWORD length = GetEnvironmentVariableW(L"SFXT_DEV_INVITE", file, MAX_PATH);
 	if (plan.door == Door::Private && (!length || length >= MAX_PATH)) {
