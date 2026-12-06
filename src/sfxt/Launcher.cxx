@@ -73,7 +73,7 @@
 #include "DropInCore.hxx"
 #include "ember/SfxtBackdrop.hxx"
 #include "ember/SfxtLauncherWindow.hxx"
-#include "launcher/update/github_release_client.hxx"
+#include "common/ReleaseVersion.hxx"
 #include "netplay/SettingsStore.hxx"
 #include "platform/DesyncCourier.hxx"
 #include "platform/LaunchLink.hxx"
@@ -683,7 +683,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	if (const std::wstring settingsDir = sf4e::netplay::SettingsStore::DefaultDirectory(); !settingsDir.empty()) {
 		if (!sf4e::reports::TurnReportsOnOnce(settingsDir, "sfxtProblemReportsOnByDefault"))
 			Log(L"problem reports: SFxT Ember's default (on) could not be applied; the saved setting stays as it is");
-		const char* channel = sf4e::reports::ReportChannel(sf4e::launcher::ResolveUpdateChannel(std::nullopt, SFXT_EMBER_VERSION));
+		const char* channel = sf4e::reports::ReportChannel(sf4e::updates::ResolveUpdateChannel(std::nullopt, SFXT_EMBER_VERSION));
 		courier.emplace(desync::IntakeSetup(settingsDir, channel, [](const std::string& line) { Log(L"%hs", line.c_str()); }));
 	}
 
