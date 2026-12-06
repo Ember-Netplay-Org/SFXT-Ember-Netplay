@@ -23,7 +23,7 @@ public:
 		game_.SetSignalWatch(&coverage_); // the stage's posts on live frames: each counts once
 	}
 
-	void Begin(unsigned battle, const battle::Seat& seat) override {
+	void Begin(unsigned battle, const netplay::Seat& seat) override {
 		battle_ = battle;
 		newest_ = INT_MIN;
 		coverage_.Begin();

@@ -22,7 +22,10 @@
 //   Alone          no session: the battle runs the game's own update until it is gone; when it is to leave early (Leave,
 //                  a failure before the result) the match flow is asked to leave every update
 // The System's destructor (BattleGone) ends the match: Idle again, with its Ending to take.
-// A watcher's battle (SessionPlan::watching) goes through the same phases on P1's stream: its steps play the frames P1
+// A replay's battle (netplay::ReplaySeat, ember/ReplayPlayback) goes through the same phases on the file's frames, with no
+// peer: its session runs at once, its result is taken on the frame it is played, and once the last frame is played the
+// battle leaves (LeaveReason::ReplayEnded).
+// A watcher's battle (netplay::WatcherSeat) goes through the same phases on P1's stream: its steps play the frames P1
 // streamed, its result is taken on the frame it is played, and a stall after it is P1's stream gone quiet. P1's session
 // stays after its result while it still streams to watchers (EndSession), until the room's drain releases it.
 //
@@ -51,19 +54,6 @@
 #include "netplay/RollbackSession.hxx"
 
 namespace sfxt::battle {
-
-// What the room grants once every member's battle has loaded.
-struct SessionPlan {
-	int localSide = 0;                         // 0: P1. This machine's GGPO player
-	int inputDelay = 2;
-	std::uint16_t localPort = 0;
-	netplay::RollbackSession::Endpoint remote; // the other fighter, through the room's link
-	// This machine watches (docs/design/EMBER_SPECTATE.md, "The watching session"): `remote` is P1's stream; the side and the delay do not apply.
-	bool watching = false;
-	// P1's: the room's watchers it streams to, and how long it waits for one to synchronize.
-	std::vector<netplay::WatcherStreams::Watcher> watchers;
-	std::uint64_t watcherSyncDeadlineMs = 0;
-};
 
 enum class BattlePhase { Idle, Armed, Loaded, Synchronizing, Running, Finished, Alone };
 const char* Name(BattlePhase phase);
@@ -116,9 +106,10 @@ public:
 	bool Arm(std::uint32_t seed);
 	// The match is dropped before its battle came (its Ending: NotPlayed).
 	void Disarm();
-	// Every member's battle has loaded: the session starts. False (the reason in *why) when no battle waits for it or
-	// GGPO refused; the caller then leaves the match.
-	bool StartSession(const SessionPlan& plan, std::string* why);
+	// Every member's battle has loaded: the session starts on this machine's seat in the match (netplay/SessionSeat: a
+	// fighter or a watcher, as the room grants it). False (the reason in *why) when no battle waits for it, or the seat
+	// or GGPO refused; the caller then leaves the match.
+	bool StartSession(const netplay::Seat& seat, std::string* why);
 	// The room or the player ends the match: the session closes and the battle leaves for the main menu (an outro after
 	// the result is cut short). Before the battle came, the match is dropped.
 	void Leave(game::LeaveReason reason);
@@ -127,7 +118,7 @@ public:
 	// CancelLocalMatch, which aborts a live one) to end. In every other phase nothing happens: an armed match is the
 	// room's to drop, a synchronizing or running session is live, so the teardown aborts it.
 	void MatchGone();
-	// The session P1 kept for its watchers after the match's result (EndSession) closes: the room's drain of them is over.
+	// The session P1 drains for its watchers after the match's result (EndSession) closes: the room's drain of them is over.
 	void ReleaseWatchers();
 	// P1's: the match slots of the watchers its session dropped or lost since the last call (the room ends their links).
 	std::vector<std::size_t> TakeDroppedWatchers() { return session_.TakeDroppedWatchers(); }
@@ -152,7 +143,7 @@ public:
 	std::optional<Ending> TakeEnding();
 	// This battle's confirmed checkpoints so far, in frame order (the desync check's and the log's).
 	std::span<const netplay::Checkpoint> Checkpoints() const { return checkpoints_; }
-	// This machine's side (SessionPlan::localSide) and the round of the match now, for a desync's report.
+	// This machine's side (a fighter's FighterSeat::side, 0 otherwise) and the round of the match now, for a desync's report.
 	int LocalSide() const { return localSide_; }
 	std::optional<int> Round() const { return game_.Round(); }
 
@@ -174,8 +165,10 @@ private:
 	void End(Ending::Kind kind);
 	void CloseSession();
 	// The battle is done with its session: it closes, or, after this match's result while P1 still streams to watchers,
-	// stays for them until ReleaseWatchers (RollbackSession::KeepForWatchers).
+	// drains for them until ReleaseWatchers (RollbackSession::DrainWatchers).
 	void EndSession();
+	// The lab's save watch ends this session's battle (both ends of a session).
+	void EndSaveWatch();
 	void LogPacing(const char* when) const;
 
 	GameBattle& game_;
@@ -201,7 +194,7 @@ private:
 	std::vector<netplay::Checkpoint> checkpoints_;
 	int nextPaceLine_ = 0;
 	unsigned sessions_ = 0;                  // sessions started by this process (the save watch's battle number)
-	bool watching_ = false;                  // the save watch has begun this session's battle
+	bool saveWatchOpen_ = false;             // the save watch has begun this session's battle
 };
 
 } // namespace sfxt::battle

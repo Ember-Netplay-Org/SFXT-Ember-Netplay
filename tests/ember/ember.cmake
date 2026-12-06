@@ -3,15 +3,17 @@
 sfxt_add_unit_test(NAME SfxtPick LABELS unit SOURCES SfxtPickTests.cxx SfxtGemsTests.cxx doctest_main.cxx
     LIBS sfxt_ember_adapter doctest::doctest STD 20 TIMEOUT 30)
 # SFxT Ember's shell side (src/ember): the catalog, the identity, the pick store's format, the player's name, the gem text,
-# the game's M4S text tables, the menu backdrop's pictures and the desync report's text (SfxtDesyncReport). It links the
+# the game's M4S text tables, the menu backdrop's pictures, the desync report's text (SfxtDesyncReport) and the replays
+# folder as the Replays screen lists it (ReplayFolder, with the replay tests' fixtures). It links the
 # shell's library (the runtime's own seams with it) and the sidecar's log stand-in (log_stub.cxx), but runs no game.
 sfxt_add_unit_test(NAME SfxtShell LABELS unit
     SOURCES SfxtShellTests.cxx SfxtGemTextTests.cxx SfxtGameTextTests.cxx SfxtBackdropTests.cxx SfxtDesyncReportTests.cxx
-        doctest_main.cxx
+        SfxtReplaysTests.cxx doctest_main.cxx
         "${SFXT_TESTS_DIR}/sidecar/log_stub.cxx"
     LIBS sfxt_ember doctest::doctest STD 20 TIMEOUT 30)
 # The account service the build names (cmake/sfxt_70_ember_shell.cmake), which the identity test expects.
 target_compile_definitions(SfxtShellTest PRIVATE "SFXT_TEST_ACCOUNT_SERVICE=\"${EMBER_ACCOUNT_ORIGIN}\"")
+target_include_directories(SfxtShellTest PRIVATE "${SFXT_TESTS_DIR}/battle")
 # SFxT's picker walked without a frame (src/ember/SfxtPickPages, SfxtPickStore): the game's board shape under the pad,
 # the slots, the swap rule, Random, the team and stage pages, the openings and the pick file with its gem sets; the Gems
 # page and the gem editor's pages (SfxtGemChoice, SfxtGemPages); and its picture store on a game folder the test builds, with a fake uploader

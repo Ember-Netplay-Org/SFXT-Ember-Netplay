@@ -1,0 +1,68 @@
+#pragma once
+
+// A replay played again (docs/design/EMBER_REPLAYS.md, "Playback"): the file is read and checked against this copy (its
+// game data, exe, battle layout and build: replay::Unplayable), its Versus launch is made again from the main menu (the
+// fighters, costumes, gems, stage and rules, with the room's seed), and its battle plays the recorded frames under the
+// rollback core with no peer (NetplayBattle on a netplay::ReplaySeat). The battle leaves once the file's last frame is
+// played; a file that ended early stops where its frames stop. Back at the main menu the playback is over. No seek, no
+// takeover, no meter.
+//
+// The checkpoints the battle confirms are compared with the file's own as they come: a replay that plays apart from its
+// recording is logged once, with the first frame that differs. "replay:" lines in sfxt.log name the file.
+//
+// RoomBattle owns it, beside the room's matches on the one NetplayBattle: a replay starts only when no match is armed
+// or playing, and none starts while it plays. Game thread.
+
+#include "battle/NetplayBattle.hxx"
+#include "battle/ReplayFile.hxx"
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace sfxte {
+
+class ReplayPlayback {
+public:
+	// `battle` plays the replays; `battleId` is its rollback state's layout (BattleGame::BuildId), part of this copy.
+	void Install(sfxt::battle::NetplayBattle& battle, std::string battleId);
+
+	// Plays the replay at `path` from the main menu: nothing when it starts, else why it cannot (as a player reads it;
+	// logged too).
+	std::optional<std::string> Play(const std::filesystem::path& path);
+	// Each outer tick: the session once the battle has loaded, the checkpoints compared, the end.
+	void Poll();
+	// A replay is being played, from Play until the main menu is back after its battle.
+	bool Playing() const { return playing_.has_value(); }
+	// Installed: replays can be played.
+	bool Ready() const { return battle_ != nullptr; }
+
+	// How the last replay played, once it is over: the frame it ended on, and the first checkpoint that differed from
+	// its recording, if one did. Taken once.
+	struct Played {
+		int frames = 0;
+		std::optional<int> apartFrom;
+	};
+	std::optional<Played> TakePlayed();
+
+private:
+	// The replay being played.
+	struct Current {
+		std::string name;                          // the file's name, for the log
+		sfxt::replay::Replay replay;               // its frames move into the session when the battle has loaded
+		std::size_t compared = 0;                  // the battle's checkpoints compared so far
+		std::optional<int> apartFrom;              // the first checkpoint that differed (logged once)
+		bool started = false;                      // the session started on the frames
+		std::optional<sfxt::battle::Ending> ended; // the battle ended; over once the main menu is back
+	};
+	void Compare(Current& current) const;
+	Played Finish(const Current& current, const sfxt::battle::Ending& ending);
+
+	sfxt::battle::NetplayBattle* battle_ = nullptr;
+	std::string battleId_;
+	std::optional<Current> playing_;
+	std::optional<Played> played_;
+};
+
+} // namespace sfxte

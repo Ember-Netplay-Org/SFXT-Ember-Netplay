@@ -63,6 +63,7 @@ enum class LeaveReason {
 	PauseChosen, // a pause menu item was chosen on this machine (it should never open)
 	LaunchFault, // the Request could not be built as the launch says
 	Developer,   // a developer's command
+	ReplayEnded, // a replay played its last recorded frame
 };
 const char* Describe(LeaveReason reason);
 

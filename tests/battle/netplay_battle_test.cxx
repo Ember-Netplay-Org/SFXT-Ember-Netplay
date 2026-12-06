@@ -7,11 +7,16 @@
 //   match     a whole match at delay 2: the same result on both, taken on a confirmed frame only; every checkpoint
 //             equal; the outro steps on; leaving after the result keeps it a finished match
 //   failure   a state failure on one machine (its input ring wiped mid-match): its session fails, the battle leaves alone
+//   replay    a whole match recorded on P1 as it is played (docs/design/EMBER_REPLAYS.md), then played again on a third
+//             machine with no peer (netplay::ReplaySeat): every checkpoint equal frame for frame, the same result, the
+//             battle leaves once the file's last frame is played; the file cut short (a crash while it was written)
+//             plays to its cut and stops there
 
 #include <winsock2.h>
 #include <windows.h>
 #include <mmsystem.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -22,6 +27,7 @@
 #include "FakeSfxt.hxx"
 #include "ImpairedLink.hxx"
 #include "battle/NetplayBattle.hxx"
+#include "battle/ReplayRecorder.hxx"
 #include "test_support.hxx"
 
 using namespace sfxt_test;
@@ -29,7 +35,8 @@ using sfxt::battle::BattlePhase;
 using sfxt::battle::Ending;
 using sfxt::battle::MatchFlow;
 using sfxt::battle::NetplayBattle;
-using sfxt::battle::SessionPlan;
+using sfxt::netplay::Checkpoint;
+using sfxt::netplay::FighterSeat;
 using sfxt::game::LeaveAnswer;
 using sfxt::game::LeaveReason;
 using sfxt::netplay::testbed::ImpairedLink;
@@ -137,13 +144,13 @@ void AMatchDroppedBeforeItsBattleIsNotPlayed() {
 	CHECK_EQ(m.battle.updates, 1);
 }
 
-// A plan whose local side is not 0 or 1 is refused before anything indexes the remotes by it; the battle still waits.
+// A seat whose side is not 0 or 1 is refused before anything indexes GGPO's players by it; the battle still waits.
 void APlanWithNoRealSideIsRefused() {
 	Machine m;
 	CHECK(m.netplay.Arm(kSeed));
 	m.Launch();
-	SessionPlan plan;
-	plan.localSide = 2;
+	FighterSeat plan;
+	plan.side = 2;
 	std::string why;
 	CHECK(!m.netplay.StartSession(plan, &why));
 	CHECK(why.find("local side 2") != std::string::npos);
@@ -157,10 +164,9 @@ void APeerThatNeverSynchronisesHoldsTheBattleUntilItIsLeft() {
 	CHECK(m.netplay.Arm(kSeed));
 	m.Launch();
 	ImpairedLink nobody({0, 0, 0}); // its relay answers nothing: no peer behind it
-	SessionPlan plan;
-	plan.localSide = 1;
-	plan.localPort = nobody.PeerPort(1);
-	plan.remote = {"127.0.0.1", nobody.PeerPort(0)};
+	FighterSeat plan;
+	plan.side = 1;
+	plan.link = {nobody.PeerPort(1), {"127.0.0.1", nobody.PeerPort(0)}};
 	std::string why;
 	CHECK(m.netplay.StartSession(plan, &why));
 	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
@@ -210,10 +216,9 @@ void ABattleHeldForAMatchThatIsGoneLeaves() {
 	CHECK(m.netplay.Arm(kSeed));
 	m.Launch();
 	ImpairedLink nobody({0, 0, 0});
-	SessionPlan plan;
-	plan.localSide = 0;
-	plan.localPort = nobody.PeerPort(0);
-	plan.remote = {"127.0.0.1", nobody.PeerPort(1)};
+	FighterSeat plan;
+	plan.side = 0;
+	plan.link = {nobody.PeerPort(0), {"127.0.0.1", nobody.PeerPort(1)}};
 	std::string why;
 	CHECK(m.netplay.StartSession(plan, &why));
 	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
@@ -243,11 +248,10 @@ struct Pair {
 			Machine& m = machines[side];
 			CHECK(m.netplay.Arm(kSeed));
 			m.Launch();
-			SessionPlan plan;
-			plan.localSide = side;
+			FighterSeat plan;
+			plan.side = side;
 			plan.inputDelay = delay;
-			plan.localPort = link.PeerPort(side);
-			plan.remote = {"127.0.0.1", link.RelayPort()};
+			plan.link = {link.PeerPort(side), {"127.0.0.1", link.RelayPort()}};
 			std::string why;
 			CHECK(m.netplay.StartSession(plan, &why));
 		}
@@ -370,6 +374,154 @@ void AStateFailureLatchesAndTheBattleLeaves() {
 	CHECK(pair.machines[0].netplay.Session().FailureReason().empty());
 }
 
+
+// The replay's header as RoomBattle's recording writes it: the launch both machines made (the seed in it), the copy.
+sfxt::replay::Header ReplayHeader() {
+	sfxt::replay::Header header;
+	header.product = "SFxT Ember";
+	header.version = "test";
+	header.copy = {"build", "exe", "data", "battle"};
+	const auto fighter = [](const char* code) {
+		sfxt::game::LaunchFighter f;
+		f.code = {code[0], code[1], code[2], '\0'};
+		return f;
+	};
+	header.launch.teams[0] = {fighter("RYU"), fighter("KEN")};
+	header.launch.teams[1] = {fighter("KAZ"), fighter("NIN")};
+	header.launch.stage = {'U', 'W', 'Z', '\0'};
+	header.launch.seed = kSeed;
+	return header;
+}
+
+// A whole match on the pair at delay 2, recorded on P1 as RoomBattle's recording does (its InputHistory followed every
+// tick), with the outro after its result; the file's bytes.
+std::string RecordAMatch() {
+	Pair pair(2);
+	std::string bytes;
+	sfxt::battle::ReplayRecorder recorder;
+	CHECK(recorder.Begin(ReplayHeader(), [&bytes](std::string_view record) { bytes.append(record); return true; }));
+	recorder.Session({0, 2, {"player1", "player2"}});
+	const NetplayBattle& p1 = pair.machines[0].netplay;
+	int outroEnd = -1;
+	CHECK(pair.RunUntil([&] {
+		recorder.Follow(p1.Session().Inputs(), p1.Checkpoints());
+		if (outroEnd < 0 && !pair.results[0].empty()) {
+			const sfxt::battle::BattleResult& r = pair.results[0].front();
+			recorder.Result({r.stateFrame, r.confirmedInput, r.winnerSide, {r.roundsWon[0], r.roundsWon[1]}});
+			outroEnd = p1.Session().Frame() + 120;
+		}
+		return outroEnd >= 0 && p1.Session().Frame() >= outroEnd;
+	}, std::chrono::seconds(60)));
+	recorder.Finish({sfxt::replay::EndKind::Finished, {}}, p1.Checkpoints());
+	CHECK(recorder.Lost().empty());
+	for (Machine& m : pair.machines) {
+		m.netplay.Leave(LeaveReason::Aborted);
+		m.Gone();
+	}
+	return bytes;
+}
+
+struct Playback {
+	std::vector<Checkpoint> checkpoints;
+	std::optional<sfxt::battle::BattleResult> result;
+	std::optional<Ending> ending;
+	int frames = 0; // the session's frame when the battle left
+};
+
+// `replay` played on a fresh machine as ember/ReplayPlayback plays it: armed on its seed, its battle launched, the
+// session started on a ReplaySeat; stepped until the battle leaves. Its controller holds buttons the whole time: a
+// replay plays the recorded inputs only.
+Playback PlayBack(const sfxt::replay::Replay& replay) {
+	Machine m("replay");
+	CHECK(m.netplay.Arm(replay.header.launch.seed));
+	m.Launch();
+	std::string why;
+	CHECK(m.netplay.StartSession(sfxt::netplay::ReplaySeat{replay.frames}, &why));
+	CHECK(m.netplay.Session().Running());
+	Flow::leaves.clear();
+	Playback played;
+	const auto deadline = Clock::now() + std::chrono::seconds(60);
+	while (m.netplay.Phase() != BattlePhase::Alone) {
+		CHECK(Clock::now() < deadline);
+		m.battle.hardware = {};
+		m.battle.hardware[NetplayBattle::kLocalPadSlot] = static_cast<std::uint16_t>(kForward | kPunch);
+		m.Update();
+		m.netplay.BeforeLimiter();
+		if (const auto result = m.netplay.TakeResult()) {
+			CHECK(!played.result);
+			played.result = result;
+		}
+	}
+	CHECK(Flow::leaves == std::vector<LeaveReason>{LeaveReason::ReplayEnded});
+	CHECK(!m.netplay.Session().Failed());
+	played.frames = m.netplay.Session().Frame();
+	played.checkpoints.assign(m.netplay.Checkpoints().begin(), m.netplay.Checkpoints().end());
+	m.Update(); // alone: the game's own update
+	m.Gone();
+	played.ending = m.netplay.TakeEnding();
+	return played;
+}
+
+// The checkpoints both confirmed (up to the earlier of their last frames) are the same, frame for frame; the playback
+// confirmed all of the recording's but the last at most (the file's last frame's, which only its next frame confirms).
+void CheckSameCheckpoints(const std::vector<Checkpoint>& recorded, const std::vector<Checkpoint>& played) {
+	CHECK(!recorded.empty() && !played.empty());
+	const int common = (std::min)(recorded.back().frame, played.back().frame);
+	const auto upTo = [common](const std::vector<Checkpoint>& all) {
+		std::vector<Checkpoint> some;
+		for (const Checkpoint& c : all)
+			if (c.frame <= common) some.push_back(c);
+		return some;
+	};
+	const std::vector<Checkpoint> a = upTo(recorded), b = upTo(played);
+	CHECK(a == b);
+	CHECK(a.size() + 1 >= recorded.size());
+}
+
+void AMatchPlayedAgainReachesItsRecordedStates() {
+	const std::string bytes = RecordAMatch();
+	sfxt::replay::Replay full;
+	std::string why;
+	CHECK(sfxt::replay::Decode(bytes, &full, &why));
+	CHECK(full.stopped.empty() && !sfxt::replay::EndedEarly(full) && full.result && full.session);
+	CHECK(full.frames.size() > static_cast<std::size_t>(full.result->stateFrame));
+	CHECK(full.checkpoints.size() >= 20);
+	const Playback played = PlayBack(full);
+	CHECK_EQ(played.frames, static_cast<int>(full.frames.size()));
+	CheckSameCheckpoints(full.checkpoints, played.checkpoints);
+	CHECK(played.result && played.result->stateFrame == full.result->stateFrame && played.result->winnerSide == full.result->winnerSide);
+	CHECK(played.result->roundsWon[0] == full.result->roundsWon[0] && played.result->roundsWon[1] == full.result->roundsWon[1]);
+	CHECK(played.ending && played.ending->kind == Ending::Kind::Finished && played.ending->sessionStarted);
+	std::printf("replay: %zu frames, %zu checkpoints, result at %d; played %zu checkpoints alike\n", full.frames.size(),
+	            full.checkpoints.size(), full.result->stateFrame, played.checkpoints.size());
+
+	// Cut where half its frames are read (the file's shortest such prefix: a game that stopped while writing it): it
+	// reads ended early and plays to its cut, alike up to there, and stops.
+	const auto framesIn = [&bytes](std::size_t length) {
+		sfxt::replay::Replay cut;
+		std::string error;
+		return sfxt::replay::Decode(std::string_view(bytes).substr(0, length), &cut, &error) ? cut.frames.size() : std::size_t{0};
+	};
+	std::size_t low = 0, high = bytes.size();
+	while (low < high) {
+		const std::size_t mid = low + (high - low) / 2;
+		if (framesIn(mid) >= full.frames.size() / 2) high = mid;
+		else low = mid + 1;
+	}
+	sfxt::replay::Replay cut;
+	CHECK(sfxt::replay::Decode(std::string_view(bytes).substr(0, low), &cut, &why));
+	CHECK(sfxt::replay::EndedEarly(cut) && !cut.end);
+	CHECK(!cut.frames.empty() && cut.frames.size() < full.frames.size());
+	const Playback partial = PlayBack(cut);
+	CHECK_EQ(partial.frames, static_cast<int>(cut.frames.size()));
+	CheckSameCheckpoints(cut.checkpoints, partial.checkpoints);
+	const bool resultBeforeTheCut = full.result->stateFrame < static_cast<int>(cut.frames.size());
+	CHECK(partial.result.has_value() == resultBeforeTheCut);
+	CHECK(partial.ending && partial.ending->kind == (resultBeforeTheCut ? Ending::Kind::Finished : Ending::Kind::Left));
+	std::printf("replay cut at byte %zu of %zu: %zu frames played, %zu checkpoints alike\n", low, bytes.size(), cut.frames.size(),
+	            partial.checkpoints.size());
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -389,6 +541,8 @@ int main(int argc, char** argv) {
 		AWholeMatchFinishesAlikeOnBothMachines();
 	} else if (!std::strcmp(which, "failure")) {
 		AStateFailureLatchesAndTheBattleLeaves();
+	} else if (!std::strcmp(which, "replay")) {
+		AMatchPlayedAgainReachesItsRecordedStates();
 	} else {
 		CHECK(!"unknown case");
 	}

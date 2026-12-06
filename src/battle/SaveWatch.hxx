@@ -6,23 +6,15 @@
 // a session's Begin and End. Game thread only.
 
 #include "netplay/BattleGame.hxx"
-
-#include <string>
+#include "netplay/SessionSeat.hxx"
 
 namespace sfxt::battle {
-
-// Who this copy is in the session: a fighter's GGPO player (0: P1) or a watcher, which has no side.
-struct Seat {
-	int side = 0;
-	bool watching = false;
-	// "P1", "P2" or "a watcher": how the lab's logs name this copy.
-	std::string Label() const { return watching ? "a watcher" : "P" + std::to_string(side + 1); }
-};
 
 class SaveWatch {
 public:
 	virtual ~SaveWatch() = default;
-	virtual void Begin(unsigned battle, const Seat& seat) = 0;
+	// `seat`: who this copy is in the session (netplay::Label names it in the logs).
+	virtual void Begin(unsigned battle, const netplay::Seat& seat) = 0;
 	virtual void Fed(const netplay::FrameInputs& inputs) = 0;
 	virtual void Saved(int slot, int frame) = 0;
 	virtual void End() = 0;

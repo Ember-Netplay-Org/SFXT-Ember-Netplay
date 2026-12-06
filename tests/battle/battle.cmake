@@ -21,11 +21,12 @@ sfxt_test_locks(SfxtBattleSessionDelay2 loopback_udp_ports)
 sfxt_test_labels(SfxtBattleSessionDelay2 ggpo)
 
 # NetplayBattle (package A3) over the fake battle: its phases as the room drives them (no peer), a whole match on two
-# machines through the impaired link (real GGPO), and a state failure that latches and leaves.
-# Without an argument the phases; "match" and "failure" the two-machine cases.
+# machines through the impaired link (real GGPO), a state failure that latches and leaves, and a match recorded on P1
+# and played again from its replay file with no peer (and cut short, to its cut).
+# Without an argument the phases; "match", "failure" and "replay" the two-machine cases.
 sfxt_add_unit_test(NAME SfxtNetplayBattle LABELS ggpo SOURCES netplay_battle_test.cxx
     LIBS sfxt_battle_fake ws2_32 winmm STD 20 TIMEOUT 60 LOCKS loopback_udp_ports)
-foreach(case match failure)
+foreach(case match failure replay)
     set(test SfxtNetplayBattle_${case})
     add_test(NAME ${test} COMMAND SfxtNetplayBattleTest ${case})
     set_tests_properties(${test} PROPERTIES TIMEOUT 120)

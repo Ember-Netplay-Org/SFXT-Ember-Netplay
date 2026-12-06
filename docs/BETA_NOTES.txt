@@ -41,3 +41,5 @@ When something goes wrong
 - Send %APPDATA%\sfxt\sfxt.log (and sfxt.prev.log if the game was started again since) with a line about what
   happened. A desync or a crash is written there ("crash:", "hang:", the checkpoint that differed). Nothing is sent
   anywhere by itself.
+- If the game crashed during a match, send that match's replay too: Replays marks it Ended early, and its Show in
+  folder opens %APPDATA%\sfxt\replays with the file.

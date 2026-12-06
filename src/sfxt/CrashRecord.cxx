@@ -17,6 +17,7 @@
 #include <string>
 #include <variant>
 
+#include "CrashNote.hxx"
 #include "Instance.hxx"
 #include "Sfxt.hxx"
 #include "StackScan.hxx"
@@ -145,6 +146,8 @@ void Record(const char* kind, EXCEPTION_POINTERS* pointers, const char* message)
 	stack::ForEachCaller(words, stack::Words(esp, words), [](int offset, const char* at) { Log("crash:   [esp+%x] %s", offset, at); });
 	Log("crash: record %ls; %s%ls", ember::Product().crashLog, dumped ? "dump " : pointers ? "no dump written" : "no dump (no fault context)",
 	    dumped ? s_dumpPath : L"");
+	// The match being recorded when the game crashed: its replay ends here, and is what a report of this crash wants.
+	if (const wchar_t* replay = RecordingReplay().Get()) Log("crash: this match's replay, ended early: %ls", replay);
 	FlushLog(false);
 }
 

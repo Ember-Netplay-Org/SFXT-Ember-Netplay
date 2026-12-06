@@ -31,6 +31,7 @@
 
 #include <imgui.h>
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -101,6 +102,8 @@ struct Shell {
 	sf4e::ui::MenuPads::Taken openRequest;
 	// At the game's main menu last frame, and entered it with Ember not yet opened for that visit.
 	bool atMenu = false, menuOpenPending = false, wasShown = false;
+	// The replays started and ended so far (SfxtReplays' Status: logOpens, returns), as this shell last followed them.
+	std::uint64_t replayStarts = 0, replayEnds = 0;
 };
 
 Shell& TheShell()
@@ -130,6 +133,18 @@ void BeginFrame()
 	if (shell.menuOpenPending && presentation.Available()) {
 		shell.menuOpenPending = false;
 		if (!presentation.Visible()) presentation.Open("the main menu");
+	}
+	// A replay played from Replays (SfxtReplays): Ember's menu steps aside for it, and comes back on Replays once the
+	// main menu is back, as SF4 Ember's overlay does around the game's battle log.
+	if (snapshot.replays.logOpens != shell.replayStarts) {
+		shell.replayStarts = snapshot.replays.logOpens;
+		presentation.Close("a replay plays");
+	}
+	if (snapshot.replays.returns != shell.replayEnds) {
+		shell.replayEnds = snapshot.replays.returns;
+		shell.menuOpenPending = false;
+		presentation.Open("the replay ended");
+		shell.host.Shell().ShowReplays();
 	}
 	shell.host.Summon(snapshot, presentation.Available(), [&](const char* why) { presentation.Open(why); });
 	// What Training asks of the shell (SfxtTraining), once the shell can open: Training select (Home's Training row, the

@@ -1,0 +1,123 @@
+// A replay played again (ReplayPlayback.hxx).
+#include "ember/ReplayPlayback.hxx"
+
+#include "ember/ReplayFolder.hxx"
+#include "ember/ReplayRecording.hxx"
+#include "game/MenuFlow.hxx"
+#include "game/VersusLaunch.hxx"
+#include "sfxt/Sfxt.hxx"
+
+#include "platform/Utf8.hxx"
+
+#include <algorithm>
+#include <utility>
+
+namespace sfxte {
+
+namespace {
+
+namespace replay = sfxt::replay;
+using sfxt::battle::BattlePhase;
+
+} // namespace
+
+void ReplayPlayback::Install(sfxt::battle::NetplayBattle& battle, std::string battleId)
+{
+	battle_ = &battle;
+	battleId_ = std::move(battleId);
+}
+
+std::optional<std::string> ReplayPlayback::Play(const std::filesystem::path& path)
+{
+	const std::string name = sf4e::platform::WideToUtf8(path.filename().wstring());
+	const auto refuse = [&name](std::string why) -> std::optional<std::string> {
+		sfxt::Log("replay: %s cannot be played: %s", name.c_str(), why.c_str());
+		return why;
+	};
+	if (!battle_) return refuse("the rollback core is not installed");
+	if (playing_) return refuse("a replay is already playing");
+	played_.reset();
+	if (battle_->Phase() != BattlePhase::Idle || !sfxt::game::MainMenuInFront()) return refuse("a replay plays from the main menu, with no match on");
+	std::string why;
+	const std::optional<std::string> bytes = replays::ReadFile(path, &why);
+	if (!bytes) return refuse(why);
+	Current current{name};
+	if (!replay::Decode(*bytes, &current.replay, &why)) return refuse("it is not a replay this build reads: " + why);
+	if (const std::optional<std::string> unplayable = replay::Unplayable(current.replay, ThisCopy(battleId_))) return refuse(*unplayable);
+	const sfxt::game::BattleLaunch& launch = current.replay.header.launch;
+	sfxt::game::DisarmLaunch(); // a launch an earlier entry left armed is stale
+	if (const std::optional<sfxt::game::LaunchRefusal> refusal = sfxt::game::ArmLaunch(launch)) {
+		return refuse(std::string("its match cannot be launched here: ") + sfxt::game::Describe(*refusal));
+	}
+	if (const std::optional<sfxt::game::EnterRefusal> refusal = sfxt::game::EnterVersus()) {
+		sfxt::game::DisarmLaunch();
+		return refuse(std::string("its match cannot start: ") + sfxt::game::Describe(*refusal));
+	}
+	battle_->Arm(launch.seed);
+	const replay::Replay& armed = current.replay;
+	sfxt::Log("replay: playing %s: %zu frames, %zu checkpoints%s%s%s", name.c_str(), armed.frames.size(), armed.checkpoints.size(),
+	          replay::EndedEarly(armed) ? ", ended early" : "", armed.stopped.empty() ? "" : "; the file stops: ", armed.stopped.c_str());
+	playing_ = std::move(current);
+	return std::nullopt;
+}
+
+void ReplayPlayback::Poll()
+{
+	if (!playing_) return;
+	Current& current = *playing_;
+	sfxt::battle::NetplayBattle& battle = *battle_;
+	if (battle.Phase() == BattlePhase::Armed && sfxt::game::TakeEnterFailed()) {
+		sfxt::Log("replay: %s: Versus did not start", current.name.c_str());
+		battle.Disarm();
+	}
+	if (battle.Phase() == BattlePhase::Loaded && !current.started) {
+		current.started = true;
+		std::string why;
+		if (!battle.StartSession(sfxt::netplay::ReplaySeat{std::move(current.replay.frames)}, &why)) {
+			sfxt::Log("replay: %s: the session did not start: %s", current.name.c_str(), why.c_str());
+			battle.Leave(sfxt::game::LeaveReason::Aborted);
+		}
+	}
+	Compare(current);
+	if (const std::optional<sfxt::battle::BattleResult> result = battle.TakeResult()) {
+		sfxt::Log("replay: %s: result at frame %d: winner side %d, rounds %d-%d", current.name.c_str(), result->stateFrame,
+		          result->winnerSide + 1, result->roundsWon[0], result->roundsWon[1]);
+	}
+	if (const std::optional<sfxt::battle::Ending> ending = battle.TakeEnding()) current.ended = ending;
+	// Over once the main menu is back, or at once for a battle that never loaded.
+	if (current.ended && (sfxt::game::CurrentScreen() == sfxt::game::Screen::MainMenu || !current.started)) {
+		played_ = Finish(current, *current.ended);
+		playing_.reset();
+	}
+}
+
+void ReplayPlayback::Compare(Current& current) const
+{
+	const std::span<const sfxt::netplay::Checkpoint> played = battle_->Checkpoints();
+	const std::vector<sfxt::netplay::Checkpoint>& recorded = current.replay.checkpoints;
+	for (; current.compared < played.size(); ++current.compared) {
+		const sfxt::netplay::Checkpoint& checkpoint = played[current.compared];
+		const auto same = std::lower_bound(recorded.begin(), recorded.end(), checkpoint.frame,
+		                                   [](const sfxt::netplay::Checkpoint& c, int frame) { return c.frame < frame; });
+		if (current.apartFrom || same == recorded.end() || same->frame != checkpoint.frame || same->hash == checkpoint.hash) continue;
+		current.apartFrom = checkpoint.frame;
+		sfxt::Log("replay: %s plays apart from its recording from checkpoint %d (%016llx here, %016llx recorded)", current.name.c_str(),
+		          checkpoint.frame, static_cast<unsigned long long>(checkpoint.hash), static_cast<unsigned long long>(same->hash));
+	}
+}
+
+ReplayPlayback::Played ReplayPlayback::Finish(const Current& current, const sfxt::battle::Ending& ending)
+{
+	sfxt::game::DisarmLaunch();
+	const Played played{battle_->Session().Frame(), current.apartFrom};
+	sfxt::Log("replay: %s played to frame %d (%s, %zu checkpoints compared%s)", current.name.c_str(), played.frames,
+	          sfxt::battle::Name(ending.kind), current.compared, current.apartFrom ? ", apart from its recording" : ", all as recorded");
+	return played;
+}
+
+std::optional<ReplayPlayback::Played> ReplayPlayback::TakePlayed()
+{
+	return std::exchange(played_, std::nullopt);
+}
+
+} // namespace sfxte

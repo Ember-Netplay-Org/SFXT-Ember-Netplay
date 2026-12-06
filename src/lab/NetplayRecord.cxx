@@ -17,9 +17,9 @@ public:
 	              netplay::LogSink log)
 		: record_(game, std::move(dataDir), detail, std::move(dumps), std::move(log)) {}
 
-	void Begin(unsigned battle, const battle::Seat& seat) override {
+	void Begin(unsigned battle, const netplay::Seat& seat) override {
 		char header[96];
-		std::snprintf(header, sizeof header, "netplay session %u, this copy %s", battle, seat.Label().c_str());
+		std::snprintf(header, sizeof header, "netplay session %u, this copy %s", battle, netplay::Label(seat).c_str());
 		record_.Begin(battle, header);
 	}
 	void Fed(const netplay::FrameInputs& inputs) override { record_.Fed(inputs); }

@@ -52,6 +52,8 @@ struct SessionPair {
 	ImpairedLink link;
 	// Every checkpoint each side published, taken as it is, as the verifier does.
 	std::vector<Checkpoint> checkpoints[2];
+	// Every frame's final inputs on each side, read as they become final, as a replay's recorder reads them.
+	std::vector<FrameInputs> inputs[2];
 
 	// `watchers`: P1 also streams to these (watcher_session_test.cxx).
 	SessionPair(ImpairedLink::Shape shape, int delayP1, int delayP2, std::vector<WatcherStreams::Watcher> watchers = {},
@@ -59,14 +61,13 @@ struct SessionPair {
 	{
 		const int delays[2] = {delayP1, delayP2};
 		for (int side = 0; side < 2; ++side) {
-			RollbackSession::Config config;
-			config.localPlayer = side;
-			config.localPort = link.PeerPort(side);
-			config.remotes[1 - side] = {"127.0.0.1", link.RelayPort()};
-			config.inputDelay = delays[side];
-			config.watchers = watchers;
-			config.watcherSyncDeadlineMs = watcherSyncDeadlineMs;
-			config.log = StderrLog(side ? "P2" : "P1");
+			FighterSeat seat;
+			seat.side = side;
+			seat.inputDelay = delays[side];
+			seat.link = {link.PeerPort(side), {"127.0.0.1", link.RelayPort()}};
+			seat.watchers = watchers;
+			seat.watcherSyncDeadlineMs = watcherSyncDeadlineMs;
+			const RollbackSession::Config config{seat, StderrLog(side ? "P2" : "P1")};
 			std::string error;
 			if (!sessions[side].Start(config, &error)) {
 				std::fprintf(stderr, "P%d did not start: %s\n", side + 1, error.c_str());
@@ -92,6 +93,7 @@ struct SessionPair {
 		link.Pump();
 		for (RollbackSession& session : sessions) session.Poll();
 		TakeCheckpoints();
+		TakeInputs();
 	}
 
 	// One tick: each side below `frames` steps on its scripted input, in an
@@ -146,6 +148,18 @@ private:
 	{
 		for (int side = 0; side < 2; ++side) {
 			while (const std::optional<Checkpoint> taken = sessions[side].TakeConfirmedCheckpoint()) checkpoints[side].push_back(*taken);
+		}
+	}
+
+	void TakeInputs()
+	{
+		for (int side = 0; side < 2; ++side) {
+			const InputHistory& history = sessions[side].Inputs();
+			while (static_cast<int>(inputs[side].size()) < history.Final()) {
+				const FrameInputs* read = history.At(static_cast<int>(inputs[side].size()));
+				CHECK(read != nullptr);
+				inputs[side].push_back(*read);
+			}
 		}
 	}
 

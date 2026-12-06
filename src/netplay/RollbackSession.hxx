@@ -17,24 +17,46 @@
 //   exits the process when it does).
 // * Saves go into the game's preallocated slots through SavePool; GGPO only
 //   holds pointers into the pool.
-// * Every frame, live or replayed, runs through PlayFrame: GGPO is told
+// * Every frame, live or replayed, runs through PlayFrame: the backend is told
 //   whether the game ignores the frame's inputs (ggpo_set_inputs_ignored, so
-//   no rollback starts there) and the game gets GameInputs. A live frame's
-//   inputs come from a FrameSource (the peers through GGPO, or P1's watcher
-//   stream); AdvanceLive is the one path every source runs.
+//   no rollback starts there) and the game gets GameInputs. AdvanceLive is the
+//   one path every live frame runs.
 // * Checkpoints (CheckpointLog) are hashed as they are saved and published once
-//   GGPO has confirmed them, between GGPO calls.
+//   confirmed, between GGPO calls. The inputs each frame was played on
+//   (InputHistory, noted in PlayFrame, so for every seat and every rollback)
+//   are final the same way: what a replay records.
 // * ggpo_idle(0) before each local input and from Poll; never a non-zero
 //   timeout (the fork sleeps on one). The timesync event is only logged:
 //   FramePacer paces from the rift.
 // * The disconnect tolerance is the library's (GgpoDisconnectTolerance).
-// * Watchers (docs/design/EMBER_SPECTATE.md, "Who streams"): P1 streams every confirmed frame
-//   to the room's watchers (WatcherStreams), whose links never touch the
-//   fight. A watching session (Mode::Watch) plays that stream: the same
-//   confirmed inputs, so the same states. It saves every frame as a fighter's
-//   GGPO does, so the game's presentation keeps its regime, but never loads,
-//   and it hashes the checkpoints from those saves (RollbackSessionWatch.cxx;
-//   docs/design/EMBER_SPECTATE.md, "The watching session").
+//
+// Seats and roles. The seat (SessionSeat.hxx: a fighter, a watcher, the
+// synctest, a replay) is chosen once, at Start, and makes the session's role: one
+// object that owns everything that differs by seat, the backend it opens,
+// its state, its whole step and the parts of a live frame, its poll, its share
+// of GGPO's events, which frames it has confirmed, its link's readings. The
+// session itself has no seat of its own to branch on.
+//   Fighter   GGPO's peer backend: this machine's input in, both fighters'
+//             out, predicted and rolled back. P1 also streams every confirmed
+//             frame to the room's watchers (WatcherStreams), whose links never
+//             touch the fight (RollbackSessionFight.cxx).
+//   Watcher   GGPO's spectator backend on P1's stream (docs/design/
+//             EMBER_SPECTATE.md, "The watching session"): the same confirmed
+//             inputs, so the same states. It saves every frame as a fighter's
+//             GGPO does, so the game's presentation keeps its regime, but never
+//             loads, and hashes the checkpoints from those saves
+//             (RollbackSessionWatch.cxx).
+//   SyncTest  GGPO's own synctest backend (RollbackSessionFight.cxx).
+//   Replay    no GGPO and no peer (docs/design/EMBER_REPLAYS.md, "Playback"):
+//             a replay file's inputs from frame 0 to the last, saved and
+//             hashed as a watcher's are, so a match played again reaches the
+//             states (and the checkpoints) it reached when it was recorded;
+//             then each step answers Ended (RollbackSessionReplay.cxx).
+//
+// The session's life (Life): closed, live, draining (P1's fight is over and
+// the session stays only so its watchers get the frames still on their way),
+// failing (a failure latched inside a GGPO call, closed once it returns).
+// Only a live session's callbacks reach the game.
 //
 // The session sets nothing process-wide. GGPO's assertion handler is the
 // host's crash path's to set (SFV Ember's rule), and the tests' own.
@@ -46,25 +68,25 @@
 // Where the class lives: RollbackSession.cxx holds its life (Start, Close, a
 // failure) and the outer frame (Step, Poll) with the link's readings;
 // RollbackSessionCallbacks.cxx holds GGPO's callbacks and what they reach (the
-// save pool, a rollback's frames, GGPO's events).
+// save pool, a rollback's frames, GGPO's events); each role has its file.
 
 #include "BattleGame.hxx"
 #include "CheckpointLog.hxx"
+#include "InputHistory.hxx"
 #include "NetplayLog.hxx"
 #include "SavePool.hxx"
+#include "SessionSeat.hxx"
 #include "SfxtInput.hxx"
-#include "WatcherStreams.hxx"
 
 #include "GgpoTimeline.hxx"
 #include "RollbackHud.hxx"
 #include "sf4e__GgpoAbortLatch.hxx"
 #include "sf4e__GgpoGate.hxx"
-#include "SpectatorPolicy.hxx"
 
 #include <ggponet.h>
 
-#include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -74,29 +96,8 @@ namespace sfxt::netplay {
 
 class RollbackSession {
 public:
-	struct Endpoint {
-		std::string host; // dotted IPv4: GGPO takes nothing else
-		std::uint16_t port = 0;
-	};
 	struct Config {
-		int localPlayer = 0; // GGPO player index of this machine (0 = P1)
-		int players = kMaxMachines;
-		std::uint16_t localPort = 0;
-		std::array<Endpoint, kMaxMachines> remotes{}; // by player index; the local one unused
-		int inputDelay = 2;                           // frames, 0 .. sf4e::InputDelayWireCeiling
-		// GgpoSyncTest: GGPO's own synctest backend replays syncTestDistance
-		// frames every frame and compares the saves' Local hashes; a smoke of
-		// the real callback path (SyncTester is the synctest proper). All
-		// players are local, and the remotes, the delay and the tolerance do
-		// not apply.
-		// Watch: this machine watches; remotes[0] is P1, whose stream it plays.
-		// The local player, the delay and the watchers do not apply.
-		enum class Mode { Peer, GgpoSyncTest, Watch } mode = Mode::Peer;
-		int syncTestDistance = 0;
-		// P1 of a peer session also streams to these (P2 ignores them), and
-		// waits this long for one to synchronize once a fighter has.
-		std::vector<WatcherStreams::Watcher> watchers;
-		std::uint64_t watcherSyncDeadlineMs = sf4e::SpectatorPolicy::SyncDeadlineMs;
+		Seat seat;
 		LogSink log; // "session:" lines, the 15 s "net:" window
 	};
 
@@ -107,6 +108,7 @@ public:
 		PredictionStall, // too far ahead of the other machine (a watcher: P1's next frame has not come); no frame ran
 		Skipped,         // GGPO refused this frame for a passing reason (logged)
 		Failed,          // the session failed during this step and is closed
+		Ended,           // a replay's last recorded frame is played: no frame ran, and none will
 	};
 	// Why a session ended other than by Close, for the notice the player sees.
 	enum class Failure {
@@ -128,7 +130,7 @@ public:
 		bool warning = false;           // GGPO reported the peer interrupted, not yet resumed
 		bool stalled = false;           // the last step hit GGPO's prediction barrier
 		int disconnectCountdownMs = -1; // while warned: time until GGPO drops the peer
-		int appliedDelay = -1;          // the input delay GGPO took, -1 when it refused it
+		int appliedDelay = -1;          // the input delay GGPO took, -1 when it refused it (or the seat has none)
 		int pingMs = -1;
 	};
 	struct Stats {
@@ -140,8 +142,11 @@ public:
 		int deepest = 0;               // most frames one rollback went back
 		std::uint64_t timesyncEvents = 0;
 		int timesyncFramesAhead = 0;   // the last event's, logged only
-		std::uint64_t caughtUp = 0;    // a watcher's frames played beyond one per step (SpectatorCatchUp)
-		int largestBacklog = 0;        // a watcher's most frames received and not played yet
+	};
+	// A watcher's catching up (SpectatorCatchUp).
+	struct CatchUp {
+		std::uint64_t caughtUp = 0; // frames played beyond one per step
+		int largestBacklog = 0;     // most frames received and not played yet
 	};
 
 	explicit RollbackSession(BattleGame& game);
@@ -149,8 +154,8 @@ public:
 	RollbackSession(const RollbackSession&) = delete;
 	RollbackSession& operator=(const RollbackSession&) = delete;
 
-	// Starts GGPO (the game's save slots first). False with the reason in
-	// *error, and no session, when the config or GGPO refuses.
+	// Starts the seat's backend (the game's save slots first). False with the
+	// reason in *error, and no session, when the seat or GGPO refuses.
 	bool Start(const Config& config, std::string* error);
 	// One outer battle frame: pumps the network, adds the local input and plays
 	// at most one frame, plus whatever rollback GGPO asks for; then the game's
@@ -167,16 +172,18 @@ public:
 	// one before it. Only with no session live.
 	void Forget();
 
-	bool Live() const { return session_ != nullptr; }
-	bool Running() const { return session_ && run_.gate.phase == sf4e::gate::PHASE_RUNNING; }
+	// Open: live, draining, or failing until the GGPO call on the stack returns.
+	bool Live() const { return life_ != Life::Closed; }
+	bool Running() const { return Live() && run_.gate.phase == sf4e::gate::PHASE_RUNNING; }
 	bool Failed() const { return run_.failure != Failure::None; }
 	Failure GetFailure() const { return run_.failure; }
 	std::string_view FailureReason() const { return run_.failureReason; }
 	// The GGPO frame the game holds the state of, so the input the next Step
 	// plays. Kept after Close until the next Start.
 	int Frame() const { return run_.timeline.Held() < 0 ? 0 : run_.timeline.Held(); }
-	// GGPO's last frame whose inputs every machine has given, or -1. A
-	// watcher plays only such frames: the last one it played.
+	// The last frame whose inputs are final, or -1: GGPO's last frame every
+	// machine has given; for a watcher or a replay, the last one it played; the
+	// synctest confirms none.
 	int LastConfirmedFrame() const;
 	// The synchronised inputs, prompt bits included, of the newest frame played.
 	const FrameInputs& LastInputs() const { return run_.lastInputs; }
@@ -188,22 +195,29 @@ public:
 	sf4e::RollbackHud::Totals RollbackTotals() const { return run_.hud.Session(); }
 	// The oldest confirmed checkpoint not taken yet, in frame order.
 	std::optional<Checkpoint> TakeConfirmedCheckpoint() { return run_.checkpoints.Take(); }
+	// The inputs the game got on each frame, final once confirmed (a replay's frames); kept after Close until the next
+	// Start.
+	const InputHistory& Inputs() const { return run_.inputs; }
 	const Stats& GetStats() const { return run_.stats; }
 
-	// Watchers (docs/design/EMBER_SPECTATE.md, "Who streams").
-	bool Watching() const { return config_.mode == Config::Mode::Watch; }
+	// The seat the last Start took; kept after Close until the next Start.
+	const Seat& SessionSeat() const { return config_.seat; }
+	bool Watching() const { return std::holds_alternative<WatcherSeat>(config_.seat); }
 	// A watcher's frames received from P1 and not played yet; -1 when not a
 	// live watching session.
 	int WatchedBacklog() const;
+	// A watcher's catching up so far; none for another seat.
+	std::optional<CatchUp> WatcherCatchUp() const;
 	// P1's watcher streams still served.
-	std::size_t ServedWatchers() const { return session_ ? run_.watchers.Count() : 0; }
+	std::size_t ServedWatchers() const;
 	// The match slots of the watchers P1 dropped or lost since the last call.
-	std::vector<std::size_t> TakeDroppedWatchers() { return run_.watchers.TakeDropped(); }
-	// P1's fight is over and the session stays only so its watchers get the
-	// frames still on their way: the other fighter leaving is expected, and
-	// GGPO's callbacks no longer reach the game. Close ends it.
-	void KeepForWatchers();
-	bool KeptForWatchers() const { return session_ && run_.keptForWatchers; }
+	std::vector<std::size_t> TakeDroppedWatchers();
+	// P1's fight is over: the session drains, staying only so its watchers get
+	// the frames still on their way; the other fighter leaving is expected,
+	// and GGPO's callbacks no longer reach the game. Close ends it. False (and
+	// nothing changes) when no watcher is served, or the session is not live.
+	bool DrainWatchers();
+	bool Draining() const { return life_ == Life::Draining; }
 
 private:
 	class ActiveScope; // RollbackSession.cxx
@@ -227,60 +241,89 @@ private:
 	void AdvanceFromRollback();
 	void Event(const GGPOEvent& info);
 
-	// Start's GGPO half for each mode: null, or why GGPO refused.
-	const char* StartPeer(GGPOSessionCallbacks& callbacks);
-	const char* StartSyncTest(GGPOSessionCallbacks& callbacks);
-	// Where a live frame's inputs come from. The fight's source is GGPO's peer
-	// backend (and its synctest); a watcher's is P1's stream, which it plays
-	// without predicting or loading. A source owns everything that differs
-	// (what runs before the inputs are read, how a missing frame ends the step,
-	// what follows the frame), so AdvanceLive has no mode of its own. Recorded
-	// frames (a replay player) are a third source. A source holds no state of
-	// its own: the session's Run does.
-	class FrameSource {
+	// The seat's part of the session (see the header comment). A role holds its
+	// own state and reaches the session it was made for through the frame
+	// machinery below; it lives from the Start that made it until the next
+	// Start (or Forget), so what it read stays readable after Close.
+	class Role {
 	public:
-		virtual ~FrameSource() = default;
+		explicit Role(RollbackSession& session) : s_(session) {}
+		virtual ~Role() = default;
+		Role(const Role&) = delete;
+		Role& operator=(const Role&) = delete;
+
+		// Opens the backend (into the session's GGPO handle): null, or why it refused.
+		virtual const char* Open(GGPOSessionCallbacks& callbacks) = 0;
+		// The session is live: the start's line.
+		virtual void Started() = 0;
 		// A whole step: what runs before the frame, the frame (AdvanceLive), what a watcher does when it is behind.
-		virtual StepResult Step(RollbackSession& session, const SfxtInput& local) const = 0;
-		// Before the frame's inputs are read, and the frame's inputs. Nothing: go on; else the result that ends the step.
-		virtual std::optional<StepResult> Begin(RollbackSession& session, const SfxtInput& local) const = 0;
-		virtual std::optional<StepResult> Inputs(RollbackSession& session, FrameInputs& synced) const = 0;
-		// Tells the backend whether the game ignores this frame's inputs; a source with no backend to tell does nothing.
-		virtual void TellInputsIgnored(RollbackSession&, bool) const {}
-		// After the game played frame `frame`: the backend's advance, and any save it does not make.
-		virtual std::optional<StepResult> End(RollbackSession& session, int frame) const = 0;
+		virtual StepResult Step(const SfxtInput& local) = 0;
+		// A live frame's parts: before its inputs are read, its inputs (nothing: go on; else the result that ends the
+		// step), and after the game played frame `frame` (the backend's advance, and any save it does not make).
+		virtual std::optional<StepResult> Begin(const SfxtInput& local) = 0;
+		virtual std::optional<StepResult> Inputs(FrameInputs& synced) = 0;
+		virtual std::optional<StepResult> End(int frame) = 0;
+		// Tells the backend whether the game ignores this frame's inputs; a backend that never predicts needs no word.
+		virtual void TellInputsIgnored(bool) {}
+		// The frame end's poll.
+		virtual void Poll() = 0;
+		// GGPO's event as this role sees it first: true when the event is the role's alone (the session's common
+		// handling then skips it).
+		virtual bool TakeEvent(const GGPOEvent&) { return false; }
+		// The last frame whose inputs are final, or -1.
+		virtual int LastConfirmed() const = 0;
+		// GGPO saved `frame` into `slot`: its checkpoint hashed when one is due (the synctest: GGPO's checksum).
+		virtual void Saved(int slot, int frame, int* checksum);
+		// Why GGPO may not load a save in this role; null: it may.
+		virtual const char* RefusesLoad() const { return nullptr; }
+		// The session closed: the role's own close line, if it has one.
+		virtual void Closed() const {}
+		// Readings a seat without them answers with none.
+		virtual std::optional<Rift> ReadRift() const { return std::nullopt; }
+		virtual int AppliedDelay() const { return -1; }
+		virtual int Backlog() const { return -1; }
+		virtual std::optional<CatchUp> Catching() const { return std::nullopt; }
+		virtual std::size_t ServedWatchers() const { return 0; }
+		virtual std::vector<std::size_t> TakeDroppedWatchers() { return {}; }
+
+	protected:
+		RollbackSession& s_;
 	};
-	class PeerFrames;    // RollbackSession.cxx
-	class WatchedFrames; // RollbackSessionWatch.cxx
-	static const FrameSource& PeerSource();
-	static const FrameSource& WatchedSource();
-	const FrameSource& Source() const { return Watching() ? WatchedSource() : PeerSource(); }
-	// One live frame from `source`: nothing when it was played, else the
-	// result that ends the step.
-	std::optional<StepResult> AdvanceLive(const FrameSource& source, const SfxtInput& local);
-	// The watching session's start (RollbackSessionWatch.cxx) and the save of
-	// each frame it plays, which GGPO's spectator backend does not make.
-	const char* StartWatch(GGPOSessionCallbacks& callbacks);
-	bool SaveWatched(int frame);
-	// The callbacks touch nothing of the game: the session failed, or is kept
-	// only for P1's watchers.
-	bool Inert() const { return Failed() || run_.keptForWatchers; }
-	// One frame on GGPO's synchronised inputs, live or replayed.
+	class GgpoPlayRole; // RollbackSessionFight.cxx: what the two below share (GGPO's predicting backends)
+	class FighterRole;  // RollbackSessionFight.cxx
+	class SyncTestRole; // RollbackSessionFight.cxx
+	class WatcherRole;  // RollbackSessionWatch.cxx
+	class ReplayRole;   // RollbackSessionReplay.cxx
+	static std::unique_ptr<Role> FighterFor(RollbackSession& session, const FighterSeat& seat);
+	static std::unique_ptr<Role> SyncTestFor(RollbackSession& session, const SyncTestSeat& seat);
+	static std::unique_ptr<Role> WatcherFor(RollbackSession& session, const WatcherSeat& seat);
+	static std::unique_ptr<Role> ReplayFor(RollbackSession& session, const ReplaySeat& seat);
+	std::unique_ptr<Role> RoleFor(const Seat& seat);
+
+	// The frame machinery the roles share.
+	// One live frame from the role: nothing when it was played, else the result that ends the step.
+	std::optional<StepResult> AdvanceLive(const SfxtInput& local);
+	// One frame on the synchronised inputs, live or replayed.
 	void PlayFrame(const FrameInputs& synced, FramePass pass);
+	// The save of each frame a role that never rolls back plays, which no GGPO
+	// backend makes for it: state `frame` into the slots in turn, its checkpoint
+	// hashed when one is due (RollbackSessionCallbacks.cxx).
+	bool SaveForward(int frame);
 	// ggpo_idle(0); false when a failure latched inside it closed the session.
 	bool Idle(int diagOp);
 	// How a step ends after a GGPO call that returned `result`, or nothing when
 	// it goes on. A failure latched inside the call is completed first.
 	std::optional<StepResult> Refusal(GGPOErrorCode result, const char* call, int diagCallSite);
-	// After the GGPO calls of a Step or Poll: confirmed checkpoints, the window.
+	// After the GGPO calls of a Step or Poll: confirmed checkpoints and inputs, the window.
 	void AfterGgpoCalls(double stepMs);
+	// The callbacks touch nothing of the game: the session is not live (failing, or draining for P1's watchers).
+	bool Inert() const { return life_ != Life::Live; }
 
 	void Fail(Failure kind, std::string_view reason);
 	// Fails with the game's StateFailure, if it has one; true when it did.
 	bool FailedByGame();
 	bool DrainPendingAbort();
 	void CloseNow();
-	int RemoteHandle() const;
 
 	// The 15 s "net:" line: what changed since the window started.
 	struct Window {
@@ -291,29 +334,29 @@ private:
 	};
 	void LogWindow(std::uint64_t nowMs);
 
+	enum class Life { Closed, Live, Draining, Failing };
+
 	BattleGame& game_;
 	Config config_;
-	GGPOSession* session_ = nullptr;
+	std::unique_ptr<Role> role_;
+	Life life_ = Life::Closed;
+	GGPOSession* session_ = nullptr; // the role's GGPO backend, while one is open
 	SavePool pool_;
-	// Everything one session keeps, reset as one by Start, and read after
+	// What every seat's session keeps, reset as one by Start, and read after
 	// Close until the next Start (the failure, the frame, the totals).
 	struct Run {
-		std::array<GGPOPlayerHandle, kMaxMachines> handles{};
 		sf4e::gate::GgpoGateModel gate{};
 		sf4e::gate::AbortLatch latch;
 		sf4e::statehash::GgpoTimeline timeline;
 		CheckpointLog checkpoints;
+		InputHistory inputs;
 		mutable sf4e::RollbackHud hud; // Recent() drops the bursts that expired
 		Stats stats;
 		Window window;
 		FrameInputs lastInputs{};
 		Failure failure = Failure::None;
 		std::string failureReason;
-		int appliedDelay = -1;
 		int disconnectTimeoutMs = 0; // the open interruption's, 0 when none
-		WatcherStreams watchers;                // P1's
-		sf4e::SpectatorStreamWatch streamWatch; // a watcher's: P1's stream must start running in time
-		bool keptForWatchers = false;
 	};
 	Run run_;
 };

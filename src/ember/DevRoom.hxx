@@ -40,16 +40,19 @@
 
 namespace sfxt::battle {
 class NetplayBattle;
-struct SessionPlan;
 } // namespace sfxt::battle
+
+namespace sfxt::netplay {
+struct GgpoLink;
+} // namespace sfxt::netplay
 
 namespace sfxte {
 
 // Every Ember tick once the runtime runs (EmberHost).
 void TickDevRoom();
 
-// The session's plan, moved for SFXT_DEV_GGPO_PROXY when it is set (RoomBattle, before the session starts).
-void RouteThroughDevProxy(sfxt::battle::SessionPlan& plan);
+// The session's link, moved for SFXT_DEV_GGPO_PROXY when it is set (RoomBattle, before the session starts).
+void RouteThroughDevProxy(sfxt::netplay::GgpoLink& link);
 
 // SFXT_PACE=<dead zone frames>,<gain>,<smoothing> (rung R5): the pacer's knobs, once at the install; unset, the
 // battle's own (netplay::PaceTuning).
