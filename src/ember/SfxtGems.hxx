@@ -68,7 +68,7 @@ struct GemRecord {
 	std::array<GemEffect, 3> effects;
 	GemCondition condition;
 	GemPenalty penalty;
-	const char* nameKey; // empty for the 2013 gems the game names by family and level
+	const char* nameKey; // empty for Challenge mode's gems (InGemMenu)
 	int flag;
 	int level;
 	int number; // the number the game's lists show
@@ -82,6 +82,11 @@ struct SampleUnits {
 // Every gem the game has, in id order; null for an id it does not have.
 std::span<const GemRecord> All();
 const GemRecord* Find(std::uint16_t id);
+// Whether the game's Gem Customize offers the gem: every gem its text table names. The 37 it leaves unnamed (ids 306 to
+// 344 but 309 and 310; every gem that lasts 99 seconds is among them) are Challenge mode's: their one name is a family
+// name ("Iron Wall", gem.m4s ID_GMC_NAM_0300 to 0309) that only the mission, trial and tutorial windows
+// (dan_window.m4s) use.
+bool InGemMenu(const GemRecord& gem);
 // The sha256 of the SFTK.exe the data came from.
 const char* SourceSha256();
 

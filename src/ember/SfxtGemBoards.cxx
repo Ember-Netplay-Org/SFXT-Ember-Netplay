@@ -21,16 +21,19 @@ namespace {
 
 using pieces::S;
 
-// The Gems page's cards (logical pixels): three icons across the top, at most this large (two and a half times the
-// game's 32), the name under them; a card's height for its width (FitGallery: a third of the width for the icons, the
-// rest fixed), its narrowest and widest, the gap between two; the copy button under them.
+// The Gems page's cards (logical pixels): three icons across the top, at most this large (three times the game's 32),
+// the name under them in room for two lines; a card's height for its width as FitGallery reckons it (a third of the
+// width for the icons, the rest fixed: the pads, the gap and the caption, less what the icons' share leaves to the pads
+// and gaps across), its narrowest and widest for that reckoning (DrawChoiceCards then widens the columns to the side's
+// width), the gap between two; the copy button under them.
 constexpr float kCardPad = 14;
 constexpr float kIconGap = 8;
-constexpr float kLargestIcon = 80;
+constexpr float kLargestIcon = 96;
+constexpr float kCaptionText = 46;
 constexpr float kCardIconShare = 1.f / 3;
-constexpr float kCardCaption = 68;
+constexpr float kCardCaption = 2 * kCardPad + kIconGap + kCaptionText - (2 * kCardPad + 2 * kIconGap) / 3;
 constexpr float kNarrowestCard = 120;
-constexpr float kWidestCard = 284;
+constexpr float kWidestCard = 3 * (kLargestIcon + 2 * kCardPad + kIconGap + kCaptionText - kCardCaption);
 constexpr float kCardGap = 12;
 constexpr float kCardName = 18;
 constexpr float kBadgeText = 14;
@@ -78,19 +81,22 @@ void Plus(ImDrawList* draw, ImVec2 at, float side)
 	draw->AddLine(ImVec2(at.x + mid, at.y + mid - arm), ImVec2(at.x + mid, at.y + mid + arm), ink, thick);
 }
 
-// A Gems page card: its three places along the top (a gem's category icon, the empty slot where it has none, a plus on
-// + New set), its name under them, over "In use" on the set the room match takes; a set the table refuses dimmed.
+// A Gems page card: its three places spread along the top (a gem's category icon, the empty slot where it has none, a
+// plus on + New set), as large as the card's width and height leave them; its name under them, over "In use" on the set
+// the room match takes; a set the table refuses dimmed.
 void DrawCard(ImDrawList* draw, const gemchoice::Card& card, v2::Box b, bool focused, bool hovered)
 {
 	const float s = S(), pad = kCardPad * s, gap = kIconGap * s;
 	const auto& colours = v2::Colors();
-	const float icon = std::floor((std::min)(kLargestIcon * s, (b.W() - 2 * pad - 2 * gap) / 3));
+	const float icon = std::floor((std::min)({kLargestIcon * s, (b.W() - 2 * pad - 2 * gap) / 3,
+		b.H() - (2 * kCardPad + kIconGap + kCaptionText) * s}));
+	const float step = (b.W() - 2 * pad - icon) / (gempages::kPlaces - 1);
 	v2::CardGround(draw, b, false, hovered);
 	const ImVec2 top(b.min.x + pad, b.min.y + pad);
 	if (card.kind == gemchoice::CardKind::NewSet) Plus(draw, top, icon);
 	else
 		for (int place = 0; place < gempages::kPlaces; ++place) {
-			const ImVec2 at(top.x + static_cast<float>(place) * (icon + gap), top.y);
+			const ImVec2 at(top.x + static_cast<float>(place) * step, top.y);
 			if (const gems::GemRecord* gem = gems::Find(card.unit[static_cast<std::size_t>(place)])) pieces::Picture(draw, pieces::IconOf(*gem), at, icon);
 			else pieces::EmptySlot(draw, at, icon);
 		}
@@ -219,10 +225,12 @@ void DrawChoiceCards(const std::vector<MenuEntry>& entries, MenuNavigation& nav,
 	const v2::Box button = v2::CutBottom(room, kButtonHeight * s, 16 * s);
 	const sf4e::ui::GalleryGrid grid = sf4e::ui::FitGallery(cards.size(), room.W(), room.H(), gap, kCardIconShare, kCardCaption * s,
 		kNarrowestCard * s, kWidestCard * s);
+	// The columns share the whole width: where the fit is bound by the height, the cards grow wider, not taller.
 	const std::size_t across = static_cast<std::size_t>((std::max)(1, grid.columns));
+	const float wide = std::floor((room.W() - gap * static_cast<float>(across - 1)) / static_cast<float>(across));
 	for (std::size_t n = 0; n < cards.size(); ++n) {
-		const ImVec2 at(room.min.x + static_cast<float>(n % across) * (grid.width + gap), room.min.y + static_cast<float>(n / across) * (grid.height + gap));
-		const v2::Box b{at, ImVec2(at.x + grid.width, at.y + grid.height)};
+		const ImVec2 at(room.min.x + static_cast<float>(n % across) * (wide + gap), room.min.y + static_cast<float>(n / across) * (grid.height + gap));
+		const v2::Box b{at, ImVec2(at.x + wide, at.y + grid.height)};
 		const bool hovered = sf4e::ui::PressEntry(nav, entries, entries[n], b, action).hovered;
 		DrawCard(draw, cards[n], b, entries[n].id == nav.Focus(), hovered);
 	}

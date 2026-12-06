@@ -252,6 +252,7 @@ std::vector<ListedGem> Listed(const gemtext::Words& words)
 	};
 	std::vector<Telling> tellings;
 	for (const gems::GemRecord& gem : gems::All()) {
+		if (!gems::InGemMenu(gem)) continue;
 		const int category = gemtext::CategoryOf(gem);
 		gemtext::GemSheet sheet = gemtext::SheetOf(gem, words);
 		std::string effect;
