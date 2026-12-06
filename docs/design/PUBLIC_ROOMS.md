@@ -97,7 +97,9 @@ version and refusing another game or version, its listing showing each member's 
 
 End to end, on one Linux machine with two lab copies (the laptop rig, `~/sf4/scratch/sfxt/int/int-pair.sh`):
 
-1. Build a lab copy with `-DEMBER_SERVICE=http://127.0.0.1:<port>`, the Linux room host
+1. Build a lab copy with `scripts/build.ps1 -Lab -LabService http://127.0.0.1:<port>` (`-Lab` also names a local account
+   service, `http://127.0.0.1:47924`, so its friends never reach production; the dev room refuses a service that is not on
+   this PC), the Linux room host
    (`scripts/build-room-host-linux.sh <library checkout>`), and the library's `ember-bridge`, `ember-rooms` and `sf4-net`.
 2. Start a local bridge (`ember-bridge init`, then `game: sfxt`, `private_room_points: true` and a rooms block with
    `supervisor_url`), and a supervisor whose `builds` has `"sfxt/<version>/"` pointing at the room host.
