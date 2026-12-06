@@ -49,6 +49,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <detours/detours.h>
@@ -462,6 +463,13 @@ constexpr DWORD kWordWaitMs = 120000;
 // As the game ends, how long the launcher waits for the desync courier's last look (a report written just before).
 constexpr std::chrono::milliseconds kLastReportsWait{15000};
 
+// The menu backdrop's movie frames, decoded here on the game's request and never in the game, for as long as `service`
+// lasts (SfxtBackdrop.hxx, docs/design/EMBER_BACKDROP.md). Without it the backdrop shows the game's stills.
+void ServeMovieFrames(sf4e::platform::movie_frames::MovieFrameService& service, DWORD pid, const std::wstring& dir) {
+	if (!service.Start(pid, dir, sfxte::backdrop::Catalog().frames, [](const std::string& line) { Log(L"%hs", line.c_str()); }))
+		Log(L"movie frames: the mailbox could not be made; the backdrop shows the game's stills");
+}
+
 // One start of the game from `dir` (its check passed): Ember's left-overs moved, the data lined up and the language
 // served, then the game started with the sidecar and Ember's xlive, and watched until the sidecar's word or its end.
 Outcome PlayFrom(const std::wstring& dir, const Launch& launch) {
@@ -502,11 +510,8 @@ Outcome PlayFrom(const std::wstring& dir, const Launch& launch) {
 	}
 	Log(L"started %lu", pi.dwProcessId);
 	CloseHandle(pi.hThread);
-	// The menu backdrop's movie frames, decoded here on the game's request and never in the game, for as long as this
-	// start lasts (SfxtBackdrop.hxx, docs/design/EMBER_BACKDROP.md). Without it the backdrop shows the game's stills.
 	sf4e::platform::movie_frames::MovieFrameService movieFrames;
-	if (!movieFrames.Start(pi.dwProcessId, dir, sfxte::backdrop::Catalog().frames, [](const std::string& line) { Log(L"%hs", line.c_str()); }))
-		Log(L"movie frames: the mailbox could not be made; the backdrop shows the game's stills");
+	ServeMovieFrames(movieFrames, pi.dwProcessId, dir);
 	const auto ended = [&](gc::Finding finding) {
 		DWORD code = 0;
 		GetExitCodeProcess(pi.hProcess, &code);
@@ -581,6 +586,64 @@ std::optional<window::Question> Preflight(const std::wstring& folder, const wind
 	return std::nullopt;
 }
 
+namespace desync = sf4e::reports::desync;
+
+// A link from the browser (ember-sfxt://...) in `uri`, which is wiped: never logged but by its kind, as SF4 Ember's
+// launcher does.
+sf4e::launch_link::Link ReadLaunchLink(std::string& uri) {
+	const sf4e::launch_link::Link link = sfxt::launcherlinks::Read(uri);
+	if (!uri.empty() && sf4e::launch_link::Empty(link))
+		Log(L"ignored a link that is not an SFxT Ember room, tournament match, public room or Discord connect link");
+	SecureZeroMemory(uri.data(), uri.size());
+	return link;
+}
+
+// One game per player (OneGame.hxx), before anything of a game folder is touched: the exit code when this launcher stops
+// here (0: its link went to the running game, which asks the player before it acts on it; 1: the game already runs),
+// nothing when this start goes on. Test copies (`severalGames`) claim nothing.
+std::optional<int> ClaimTheGame(const sf4e::launch_link::Link& link, bool severalGames) {
+	if (severalGames || xlive::ClaimOneGame()) return std::nullopt;
+	const DWORD other = xlive::OtherProcessNamed(kGameExe, GetCurrentProcessId());
+	Log(L"already running: %s (process %lu, 0: still being started); not started again", kGameExe, other);
+	if (const char* handedOver = sf4e::platform::DeliverLaunchLink(link)) {
+		Log(L"handed the %hs to the running game", handedOver);
+		sfxt::launcherlinks::FocusGame(other);
+		return 0;
+	}
+	MessageBoxW(nullptr, xlive::AlreadyRunningText(kGameExe, other).c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
+	return 1;
+}
+
+// The browser's links open this launcher from now on (not for the test copies that run several at once), and the one
+// that started this start reaches the game through its environment, which the runtime takes once (TakeLaunchLink).
+void PassOnLaunchLink(const sf4e::launch_link::Link& link, bool severalGames) {
+	if (!severalGames) sf4e::platform::RegisterJoinScheme();
+	sf4e::platform::PassLaunchLink(link);
+	if (!sf4e::launch_link::Empty(link)) Log(L"started with a %hs", sf4e::launch_link::Describe(link));
+}
+
+// The desync courier's setup (the library's DesyncCourier, docs/design/DESYNC_REPORTS.md in the library): the reports the
+// game writes down go out from here; problem reports are on unless the player turned them off. Nothing without a
+// settings folder.
+std::optional<desync::CourierSetup> ReportCourierSetup() {
+	const std::wstring settingsDir = sf4e::netplay::SettingsStore::DefaultDirectory();
+	if (settingsDir.empty()) return std::nullopt;
+	if (!sf4e::reports::TurnReportsOnOnce(settingsDir, "sfxtProblemReportsOnByDefault"))
+		Log(L"problem reports: SFxT Ember's default (on) could not be applied; the saved setting stays as it is");
+	const char* channel = sf4e::reports::ReportChannel(sf4e::updates::ResolveUpdateChannel(std::nullopt, SFXT_EMBER_VERSION));
+	return desync::IntakeSetup(settingsDir, channel, [](const std::string& line) { Log(L"%hs", line.c_str()); });
+}
+
+// One start (PlayFrom) with the courier sending during the game and, once it ends well, a last look for a desync written
+// just before it closed; past the wait that report goes with the next launcher.
+Outcome PlayWithReports(const std::wstring& dir, const Launch& launch, std::optional<desync::DesyncCourier>& courier) {
+	if (courier) courier->Start();
+	const Outcome outcome = PlayFrom(dir, launch);
+	if (outcome.finding.check == gc::GameCheck::Ok && courier && !courier->Settle(kLastReportsWait))
+		Log(L"desync report: the last look did not end in time; what waits goes next time");
+	return outcome;
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
@@ -624,30 +687,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	const window::CheckFolder check = [&](const std::wstring& folder) { return CheckFolder(folder, haveManifest ? &manifest : nullptr); };
 	if (!renderPage.empty()) return RenderPage(renderPage, renderPng, renderWidth, renderHeight, sfxt::gamechoice::FolderOf(named), check);
 
-	// A link from the browser (ember-sfxt://...): never logged but by its kind, as SF4 Ember's launcher does.
-	const sf4e::launch_link::Link link = sfxt::launcherlinks::Read(joinUri);
-	if (!joinUri.empty() && link.Empty()) Log(L"ignored a link that is not an SFxT Ember room, tournament match, public room or Discord connect link");
-	SecureZeroMemory(joinUri.data(), joinUri.size());
-
-	// One game per player (OneGame.hxx): before anything of a game folder is touched.
+	const sf4e::launch_link::Link link = ReadLaunchLink(joinUri);
 	const bool severalGames = xlive::SeveralGamesMeant(Environment(L"SFXT_INSTANCE").c_str());
-	if (!severalGames && !xlive::ClaimOneGame()) {
-		const DWORD other = xlive::OtherProcessNamed(kGameExe, GetCurrentProcessId());
-		Log(L"already running: %s (process %lu, 0: still being started); not started again", kGameExe, other);
-		// A link goes to the running game, which asks the player before it acts on it.
-		if (const char* handedOver = sf4e::platform::DeliverLaunchLink(link)) {
-			Log(L"handed the %hs to the running game", handedOver);
-			sfxt::launcherlinks::FocusGame(other);
-			return 0;
-		}
-		MessageBoxW(nullptr, xlive::AlreadyRunningText(kGameExe, other).c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
-		return 1;
-	}
-	// The browser's links open this launcher from now on (not for the test copies that run several at once), and the one
-	// that started this start reaches the game through its environment, which the runtime reads once and clears.
-	if (!severalGames) sf4e::platform::RegisterJoinScheme();
-	sf4e::platform::PassLaunchLink(link);
-	if (!link.Empty()) Log(L"started with a %hs", sfxt::launcherlinks::Kind(link));
+	if (const std::optional<int> stopped = ClaimTheGame(link, severalGames)) return *stopped;
+	PassOnLaunchLink(link, severalGames);
 	char built[MAX_PATH];
 	strcpy_s(built, dll);
 	strcat_s(built, "SfxtSidecar.dll");
@@ -676,16 +719,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		else Log(L"fast boot: could not write %s", env.c_str());
 	}
 	launch.xlive = ChooseXlive(launch.self);
-	// The desync reports the game writes down go out from here (the library's DesyncCourier, docs/design/DESYNC_REPORTS.md
-	// in the library), during each game and once more as it ends; problem reports are on unless the player turned them off.
-	namespace desync = sf4e::reports::desync;
 	std::optional<desync::DesyncCourier> courier;
-	if (const std::wstring settingsDir = sf4e::netplay::SettingsStore::DefaultDirectory(); !settingsDir.empty()) {
-		if (!sf4e::reports::TurnReportsOnOnce(settingsDir, "sfxtProblemReportsOnByDefault"))
-			Log(L"problem reports: SFxT Ember's default (on) could not be applied; the saved setting stays as it is");
-		const char* channel = sf4e::reports::ReportChannel(sf4e::updates::ResolveUpdateChannel(std::nullopt, SFXT_EMBER_VERSION));
-		courier.emplace(desync::IntakeSetup(settingsDir, channel, [](const std::string& line) { Log(L"%hs", line.c_str()); }));
-	}
+	if (std::optional<desync::CourierSetup> setup = ReportCourierSetup()) courier.emplace(std::move(*setup));
 
 	// The game folder (GameChoice.hxx): the one chosen before, or named for this start; the folder page when there is none
 	// or the player asked to change it, the problem page whenever a preflight or a start fails (GameCheck.hxx).
@@ -733,13 +768,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 			return 0;
 		}
 		pages.Close(); // the window goes before the game comes
-		if (courier) courier->Start();
-		const Outcome outcome = PlayFrom(folder, launch);
-		if (outcome.finding.check == gc::GameCheck::Ok) {
-			// A desync just before the game closed is sent now; past the wait it goes with the next launcher.
-			if (courier && !courier->Settle(kLastReportsWait)) Log(L"desync report: the last look did not end in time; what waits goes next time");
-			return static_cast<int>(outcome.exitCode);
-		}
+		const Outcome outcome = PlayWithReports(folder, launch, courier);
+		if (outcome.finding.check == gc::GameCheck::Ok) return static_cast<int>(outcome.exitCode);
 		ask = window::Question{outcome.finding, folder};
 	}
 }

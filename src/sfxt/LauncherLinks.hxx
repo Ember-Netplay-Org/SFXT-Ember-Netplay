@@ -23,17 +23,9 @@ inline sf4e::launch_link::Link Read(const std::string& uri) {
 	return sf4e::launch_link::Parse(uri, [](const std::string&) { return std::string(); });
 }
 
-// What the launcher's log says of a start or a hand-over from a link: the kind, never a code or an ID.
-inline const char* Kind(const sf4e::launch_link::Link& link) {
-	if (!link.room.empty()) return "room link";
-	if (link.match.Valid()) return "tournament match link";
-	if (link.publicRoom.Valid()) return "public room link";
-	if (!link.connectBridge.empty()) return "Discord connect link";
-	return "no link";
-}
-
 // After a link was handed to the running game (platform::DeliverLaunchLink): the player started this from a browser, which
-// is still in front, so the game's window (process `pid`, none when 0) is brought forward, or its taskbar button flashes.
+// is still in front, so the game's window (process `pid`, none when 0) is brought forward, or its taskbar button flashes
+// (the library's launcher/WindowForward.hxx).
 void FocusGame(unsigned long pid);
 
 } // namespace launcherlinks

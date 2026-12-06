@@ -1,6 +1,8 @@
 // The launcher's bringing forward of a game that is already running, after a link was handed to it (LauncherLinks.hxx).
 #include "LauncherLinks.hxx"
 
+#include "launcher/WindowForward.hxx"
+
 #include <windows.h>
 
 namespace sfxt {
@@ -25,23 +27,11 @@ BOOL CALLBACK TakeWindowOf(HWND window, LPARAM parameter) {
 
 } // namespace
 
-// The browser that took the click started this process, so Windows lets it change the foreground window; when it does
-// not, the taskbar button flashes.
 void FocusGame(unsigned long pid) {
 	if (!pid) return;
 	Search search{pid};
 	EnumWindows(TakeWindowOf, reinterpret_cast<LPARAM>(&search));
-	if (!search.window) return;
-	AllowSetForegroundWindow(pid);
-	if (IsIconic(search.window)) {
-		// What the taskbar sends to a minimized window; the wait is bounded so a game that does not answer cannot hold us.
-		DWORD_PTR ignored = 0;
-		SendMessageTimeoutW(search.window, WM_SYSCOMMAND, SC_RESTORE, 0, SMTO_ABORTIFHUNG, 1000, &ignored);
-	}
-	SetForegroundWindow(search.window);
-	if (GetForegroundWindow() == search.window) return;
-	FLASHWINFO flash{sizeof(flash), search.window, FLASHW_ALL | FLASHW_TIMERNOFG, 0, 0};
-	FlashWindowEx(&flash);
+	if (search.window) sf4e::launcher::BringForward(search.window, pid);
 }
 
 } // namespace launcherlinks
