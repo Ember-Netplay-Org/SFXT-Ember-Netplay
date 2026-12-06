@@ -21,6 +21,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace sfxte {
 
@@ -40,9 +41,9 @@ private:
 	void OpenEditor(const picks::SfxtFighter& member);
 	// What the last visit saved, into the team.
 	void TakeEditedColours();
-	// The gem pages (the Gems page, the editor and its list), one frame: drawn, and what the player did stored (the pick,
-	// a set, the game save's sets copied in).
-	void DrawGems(const std::string& screen, bool editable);
+	// The gem pages (the Gems page, the editor and its list), one frame: drawn with the parent's shortcut `hints` (less
+	// its Options), and what the player did stored (the pick, a set, the game save's sets copied in).
+	void DrawGems(const std::string& screen, bool editable, const std::vector<sf4e::ui::LegendHint>& hints);
 	// A line on the status line for a few seconds.
 	void Notice(std::string text);
 	// What the status line says now: the last notice while it lasts, else `status`.

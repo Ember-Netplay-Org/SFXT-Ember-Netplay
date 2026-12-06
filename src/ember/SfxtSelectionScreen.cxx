@@ -26,6 +26,8 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace sfxte {
@@ -123,11 +125,6 @@ const std::vector<gempages::ListedGem>& ListedGems()
 	return listed;
 }
 
-bool IsGemPage(const std::string& screen)
-{
-	return screen == gemchoice::kPage || screen == gempages::kSetsPage || screen == gempages::kListPage;
-}
-
 // The editor's titles: "Ryu · My set 2 · Rushdown" over its rows, "Ryu · My set 2 · Gem 3" over the list.
 std::string EditorTitle(const gemchoice::Session& session, const gemchoice::TeamSets& own, bool setsPage)
 {
@@ -174,6 +171,167 @@ void FillGems(const PlayerPick& pick, sf4e::ui::ShellView& view)
 	view.fighterOptionsButton = pickpages::words::kGems;
 	view.fighterOptionsName = names;
 	view.seatMarks[view.room.localMember] = MarksOf(savegems::UnitsOf(team));
+}
+
+// One frame of a picker page: all the menu shows of it. A page builds a whole one and ShowPage puts every part on the
+// menu, so nothing one page set stays for the next frame's.
+struct PageView {
+	std::string title, status;
+	std::vector<MenuEntry> entries;
+	std::vector<sf4e::ui::LegendHint> hints;
+	sf4e::ui::GameMenu::Detail detail;
+	sf4e::ui::GameMenu::Body body;
+	// The page's own pane beside the rows (`detail` draws it), this wide (unscaled); 0: the menu's own detail.
+	float paneWidth = 0;
+	std::vector<std::pair<std::string, std::string>> tabs;
+	std::vector<sf4e::ui::SelectionImage> tabPictures;
+	int tab = -1;
+};
+
+// The page on the menu with `status` on the status line; what the player did.
+MenuAction ShowPage(sf4e::ui::GameMenu& menu, const PageView& view, const std::string& status)
+{
+	menu.shortcutHints = view.hints;
+	menu.customDetail = view.paneWidth > 0;
+	menu.paneWidth = view.paneWidth;
+	menu.tabs = view.tabs;
+	menu.tabPictures = view.tabPictures;
+	menu.tab = view.tab;
+	return menu.Draw(view.title.c_str(), view.entries, status.c_str(), view.detail, 1, {}, view.body);
+}
+
+// What the pick pages (the board, the team page, the stage cards) read this frame.
+struct PickFrame {
+	const PlayerPick& pick;
+	const Looks& looks;
+	pickpages::Rights rights;
+	Slot marked;
+	const art::Board& board;
+	const pickpages::GemRows& gemRows;
+	const std::vector<sf4e::ui::LegendHint>& hints;
+};
+
+// The team page: its value rows, and the team and the stage's card beside them, as wide as the board's pane.
+PageView TeamPage(const PickFrame& frame, sf4e::ui::MenuNavigation&)
+{
+	PageView view;
+	view.title = TeamName(frame.pick);
+	view.status = loc::T(frame.rights.editable ? "selection.status_adjust" : "selection.locked_detail");
+	view.entries = pickpages::TeamRows(frame.pick, frame.rights, frame.gemRows);
+	view.hints = frame.hints;
+	view.paneWidth = pickdraw::kPaneWidth;
+	view.detail = [&frame](const std::string& focus) { pickdraw::DrawTeamPane(frame.pick, focus, frame.gemRows); };
+	return view;
+}
+
+PageView StagePage(const PickFrame& frame, sf4e::ui::MenuNavigation& nav)
+{
+	PageView view;
+	view.title = loc::T("selection.stage_title");
+	view.entries = pickpages::StageCards(StageOrderNow(), frame.rights);
+	view.status = DetailOf(view.entries, nav.Focus());
+	view.hints = frame.hints;
+	view.body = [&frame](const std::vector<MenuEntry>& cards, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
+	                     const sf4e::ui::MenuVisualFeedback&) { pickdraw::DrawStageCards(cards, navigation, action, height, frame.pick); };
+	return view;
+}
+
+// The board with the team pane; a focus on no entry of it (a first visit) starts on the marked slot's fighter.
+PageView BoardPage(const PickFrame& frame, sf4e::ui::MenuNavigation& nav)
+{
+	PageView view;
+	view.title = loc::T("screen.selection");
+	view.entries = pickpages::BoardEntries(frame.board, frame.pick, frame.marked, frame.rights);
+	if (!EntryOf(view.entries, nav.Focus())) nav.Prefer(pickpages::CardOf(frame.pick, frame.marked));
+	view.status = DetailOf(view.entries, nav.Focus());
+	view.hints = frame.hints;
+	view.body = [&frame](const std::vector<MenuEntry>& cards, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
+	                     const sf4e::ui::MenuVisualFeedback&) {
+		pickdraw::DrawBoard(cards, navigation, action, height,
+		                    {frame.board, frame.pick, frame.marked, frame.looks, frame.rights.editable, frame.gemRows});
+	};
+	return view;
+}
+
+using PickPage = PageView (*)(const PickFrame&, sf4e::ui::MenuNavigation&);
+// The pick pages by screen id; the board answers every other id (its own, and the shell's first visit).
+constexpr std::pair<std::string_view, PickPage> kPickPages[] = {{pickpages::kTeam, TeamPage}, {pickpages::kStagePage, StagePage}};
+
+PickPage PickPageOf(std::string_view screen)
+{
+	for (const auto& [id, page] : kPickPages)
+		if (id == screen) return page;
+	return BoardPage;
+}
+
+// What the gem pages (the Gems page, the editor and its list) read this frame.
+struct GemFrame {
+	const gemchoice::Session& session;
+	const gemchoice::TeamSets& own;
+	const std::vector<gemchoice::Card>& cards;
+	const gemtext::Words& words;
+	const GemSet& edited;
+	bool editable;
+	// The parent's shortcut hints without its Options (Y): on the gem pages Y is the page's own.
+	std::vector<sf4e::ui::LegendHint> hints;
+};
+
+// The Gems page: a card per fighter's sets, with the focused card's edit hint first on Y.
+PageView GemCardsPage(const GemFrame& frame, sf4e::ui::MenuNavigation& nav)
+{
+	PageView view;
+	view.title = pickpages::words::kGems;
+	view.entries = gemchoice::Entries(frame.cards, frame.words, frame.editable);
+	view.status = DetailOf(view.entries, nav.Focus());
+	view.hints = frame.hints;
+	const gemchoice::Card* focused = gemchoice::CardWithId(frame.cards, nav.Focus());
+	if (const char* hint = focused && frame.editable ? gemchoice::EditHint(*focused) : nullptr)
+		if (std::optional<sf4e::ui::LegendHint> edit = sf4e::ui::ShortcutHint(sf4e::ui::MenuInput::Options, hint))
+			view.hints.insert(view.hints.begin(), std::move(*edit));
+	view.body = [&frame](const std::vector<MenuEntry>& shown, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
+	                     const sf4e::ui::MenuVisualFeedback&) { gemdraw::DrawChoiceCards(shown, navigation, action, height, frame.cards); };
+	return view;
+}
+
+// The editor: the set's rows and the set's pane.
+PageView GemSetsPage(const GemFrame& frame, sf4e::ui::MenuNavigation& nav)
+{
+	PageView view;
+	view.title = EditorTitle(frame.session, frame.own, true);
+	view.entries = gempages::SetRows(frame.edited, frame.words, frame.editable);
+	view.status = DetailOf(view.entries, nav.Focus());
+	view.hints = frame.hints;
+	view.paneWidth = pickdraw::kPaneWidth;
+	view.detail = [&frame](const std::string&) { gemdraw::DrawSetPane(frame.session.editing, frame.edited); };
+	return view;
+}
+
+// The editor's list: every gem, under its kind's tabs, and the focused gem's pane.
+PageView GemListPage(const GemFrame& frame, sf4e::ui::MenuNavigation& nav)
+{
+	PageView view;
+	view.title = EditorTitle(frame.session, frame.own, false);
+	view.entries = gempages::ListRows(frame.session.editing, frame.edited, ListedGems(), frame.editable);
+	view.status = DetailOf(view.entries, nav.Focus());
+	view.hints = frame.hints;
+	view.paneWidth = pickdraw::kPaneWidth;
+	view.tabs = gempages::ListTabs(frame.words);
+	view.tabPictures = gemdraw::TabPictures();
+	view.tab = gempages::TabOf(frame.session.editing);
+	view.detail = [&frame](const std::string& focus) { gemdraw::DrawListPane(frame.session.editing, frame.edited, focus); };
+	return view;
+}
+
+using GemPage = PageView (*)(const GemFrame&, sf4e::ui::MenuNavigation&);
+constexpr std::pair<std::string_view, GemPage> kGemPages[] = {
+	{gemchoice::kPage, GemCardsPage}, {gempages::kSetsPage, GemSetsPage}, {gempages::kListPage, GemListPage}};
+
+// The gem page `screen` names; null for a pick page.
+GemPage GemPageOf(std::string_view screen)
+{
+	for (const auto& [id, page] : kGemPages)
+		if (id == screen) return page;
+	return nullptr;
 }
 
 } // namespace
@@ -245,47 +403,16 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	if (sf4e::ui::TakeEmbeddedFresh()) pickpages::Open(embedded.openOn, CurrentPick(whose_), nav, state_);
 	menu_.rootName = loc::T("screen.selection");
 	menu_.exitName = embedded.exitName;
-	menu_.shortcutHints = embedded.shortcutHints;
-	menu_.customDetail = false;
-	menu_.paneWidth = 0;
-	menu_.tabs.clear();
-	menu_.tabPictures.clear();
-	menu_.tab = -1;
 	TakeEditedColours();
 	const std::string screen = nav.Screen();
-	if (IsGemPage(screen)) return DrawGems(screen, rights.editable);
+	if (GemPageOf(screen)) return DrawGems(screen, rights.editable, embedded.shortcutHints);
 	const PlayerPick pick = CurrentPick(whose_);
 	const Looks& looks = RememberedLooks(whose_);
-	std::string title = menu_.rootName, status;
-	std::vector<MenuEntry> entries;
-	sf4e::ui::GameMenu::Detail detail;
-	sf4e::ui::GameMenu::Body body;
 	const art::Board board = BoardNow(whose_);
 	const pickpages::GemRows gemRows = GemRowsOf(pick);
-	const pickdraw::BoardView boardView{board, pick, state_.marked, looks, rights.editable, gemRows};
-	if (screen == pickpages::kTeam) {
-		entries = pickpages::TeamRows(pick, rights, gemRows);
-		title = TeamName(pick);
-		status = loc::T(rights.editable ? "selection.status_adjust" : "selection.locked_detail");
-		// The team and the stage's card beside the rows, as wide as the board's pane.
-		menu_.customDetail = true;
-		menu_.paneWidth = pickdraw::kPaneWidth;
-		detail = [&pick, &gemRows](const std::string& focus) { pickdraw::DrawTeamPane(pick, focus, gemRows); };
-	} else if (screen == pickpages::kStagePage) {
-		entries = pickpages::StageCards(StageOrderNow(), rights);
-		title = loc::T("selection.stage_title");
-		status = DetailOf(entries, nav.Focus());
-		body = [&pick](const std::vector<MenuEntry>& cards, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
-				   const sf4e::ui::MenuVisualFeedback&) { pickdraw::DrawStageCards(cards, navigation, action, height, pick); };
-	} else {
-		entries = pickpages::BoardEntries(board, pick, state_.marked, rights);
-		// A focus on no entry of the board (a first visit) starts on the marked slot's fighter.
-		if (!EntryOf(entries, nav.Focus())) nav.Prefer(pickpages::CardOf(pick, state_.marked));
-		status = DetailOf(entries, nav.Focus());
-		body = [&boardView](const std::vector<MenuEntry>& cards, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
-				   const sf4e::ui::MenuVisualFeedback&) { pickdraw::DrawBoard(cards, navigation, action, height, boardView); };
-	}
-	const MenuAction action = menu_.Draw(title.c_str(), entries, StatusNow(status).c_str(), detail, 1, {}, body);
+	const PickFrame frame{pick, looks, rights, state_.marked, board, gemRows, embedded.shortcutHints};
+	const PageView view = PickPageOf(screen)(frame, nav);
+	const MenuAction action = ShowPage(menu_, view, StatusNow(view.status));
 	if (action.kind == MenuAction::Shortcut) sf4e::ui::ForwardMenuAction(action);
 	const pickpages::Outcome outcome = pickpages::Answer(action, screen, nav, state_, pick, rights, looks, gemRows);
 	if (outcome.store) SetPick(*outcome.store, whose_);
@@ -309,44 +436,16 @@ void PickScreen::TakeEditedColours()
 	Notice("Colours saved: " + pickpages::CostumeName(result->editedCostume) + ", Custom " + std::to_string(result->editedSlot + 1));
 }
 
-void PickScreen::DrawGems(const std::string& screen, bool editable)
+void PickScreen::DrawGems(const std::string& screen, bool editable, const std::vector<sf4e::ui::LegendHint>& hints)
 {
 	auto& nav = menu_.navigation;
 	const PlayerPick pick = CurrentPick(whose_);
 	const gems::Rule rule = savegems::TableRule();
 	const gemchoice::TeamSets own{GemSetsOf(pick.team.point.id), GemSetsOf(pick.team.partner.id)};
 	const std::vector<gemchoice::Card> cards = gemchoice::Cards(pick, own, rule);
-	const gemtext::Words& words = gemtext::GameWords();
-	const GemSet& edited = gemchoice::EditedSet(gems_, own);
-	menu_.shortcutHints = WithoutOptions(sf4e::ui::EmbeddedReturnContext().shortcutHints);
-	std::vector<MenuEntry> entries;
-	std::string title;
-	sf4e::ui::GameMenu::Detail detail;
-	sf4e::ui::GameMenu::Body body;
-	if (screen == gemchoice::kPage) {
-		entries = gemchoice::Entries(cards, words, editable);
-		title = pickpages::words::kGems;
-		const gemchoice::Card* focused = gemchoice::CardWithId(cards, nav.Focus());
-		if (const char* hint = focused && editable ? gemchoice::EditHint(*focused) : nullptr)
-			if (std::optional<sf4e::ui::LegendHint> edit = sf4e::ui::ShortcutHint(sf4e::ui::MenuInput::Options, hint))
-				menu_.shortcutHints.insert(menu_.shortcutHints.begin(), std::move(*edit));
-		body = [&cards](const std::vector<MenuEntry>& shown, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
-				   const sf4e::ui::MenuVisualFeedback&) { gemdraw::DrawChoiceCards(shown, navigation, action, height, cards); };
-	} else {
-		const bool setsPage = screen == gempages::kSetsPage;
-		entries = setsPage ? gempages::SetRows(edited, words, editable) : gempages::ListRows(gems_.editing, edited, ListedGems(), editable);
-		title = EditorTitle(gems_, own, setsPage);
-		menu_.customDetail = true;
-		menu_.paneWidth = pickdraw::kPaneWidth;
-		if (setsPage) detail = [this, &edited](const std::string&) { gemdraw::DrawSetPane(gems_.editing, edited); };
-		else {
-			menu_.tabs = gempages::ListTabs(words);
-			menu_.tabPictures = gemdraw::TabPictures();
-			menu_.tab = gempages::TabOf(gems_.editing);
-			detail = [this, &edited](const std::string& focus) { gemdraw::DrawListPane(gems_.editing, edited, focus); };
-		}
-	}
-	const MenuAction action = menu_.Draw(title.c_str(), entries, StatusNow(DetailOf(entries, nav.Focus())).c_str(), detail, 1, {}, body);
+	const GemFrame frame{gems_, own, cards, gemtext::GameWords(), gemchoice::EditedSet(gems_, own), editable, WithoutOptions(hints)};
+	const PageView view = GemPageOf(screen)(frame, nav);
+	const MenuAction action = ShowPage(menu_, view, StatusNow(view.status));
 	// The parent's shortcuts go on to it, all but Y (the page's own) and a tab of the list.
 	if (action.kind == MenuAction::Shortcut && action.id.empty() && action.delta != sf4e::ui::MenuInput::Options)
 		sf4e::ui::ForwardMenuAction(action);
