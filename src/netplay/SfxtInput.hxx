@@ -91,18 +91,17 @@ constexpr bool IntroSkipAsked(const FrameInputs& inputs, int machines = kMaxMach
 // their asks. A predicted prompt is a copy of the machine's last real one, so
 // its stamp is a real ask's; the prediction window above makes the wait
 // sufficient for both machines to hold both stamps, and then they compute the
-// same answer (see the test's predicted-copy case). The arithmetic wraps at
-// 16 bits, as the stamp does.
+// same answer (see the test's predicted-copy case). Each ask's age wraps at
+// 16 bits, as the stamp does, and the youngest ask decides.
 constexpr bool IntroSkipDecision(const FrameInputs& inputs, int frame, int machines = kMaxMachines)
 {
 	if (!IntroSkipAsked(inputs, machines)) return false;
-	std::uint16_t latest = 0;
 	for (int machine = 0; machine < machines; ++machine) {
 		const std::uint16_t stamp = SkipIntroStamp(inputs.machine[static_cast<std::size_t>(machine)]);
-		if (stamp > latest) latest = stamp;
+		const std::uint16_t age = static_cast<std::uint16_t>(static_cast<std::uint16_t>(frame) - stamp);
+		if (age < static_cast<std::uint16_t>(kIntroSkipConfirmLag)) return false;
 	}
-	const std::uint16_t age = static_cast<std::uint16_t>(static_cast<std::uint16_t>(frame) - latest);
-	return age >= static_cast<std::uint16_t>(kIntroSkipConfirmLag);
+	return true;
 }
 
 // What a frame gives the battle: the pads the game sees, and whether the frame

@@ -110,6 +110,14 @@ TEST_CASE("the stamp's arithmetic wraps at 16 bits")
 	CHECK(IntroSkipDecision(Synced(asks), 7));
 }
 
+TEST_CASE("asks on both sides of the stamp's wrap wait for the later one")
+{
+	// Asked at 65535 and 2 (65538 wrapped): the later ask is 2, so frame 12 is its tenth, and 11 is not.
+	const View asks{SkipIntroPrompt(65535), SkipIntroPrompt(65538)};
+	CHECK_FALSE(IntroSkipDecision(Synced(asks), 65547));
+	CHECK(IntroSkipDecision(Synced(asks), 65548));
+}
+
 TEST_CASE("the prompt bits never reach the game's pads, and an ignored frame's pads are zero")
 {
 	FrameInputs synced = Synced({SkipIntroPrompt(5), SkipIntroPrompt(8)}, 0x0010);
