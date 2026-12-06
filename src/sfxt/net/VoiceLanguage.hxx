@@ -48,12 +48,12 @@ inline const char* SeedLanguage(const char* cfg, const char* registry) {
 // Chinese); CHT and anything else is empty, which leaves Automatic to Windows (Ember has no Traditional Chinese).
 inline const char* InterfaceLanguage(const char* game) {
 	if (!game) return "";
-	struct Name { const char *game, *interface; };
+	struct Name { const char *game, *ember; }; // not "interface": windows.h defines it as struct
 	constexpr Name kNames[] = {{"JPN", "JPN"}, {"ENG", "ENG"}, {"FRA", "FRA"}, {"ITA", "ITA"}, {"GER", "GER"},
 	                           {"SPA", "SPA"}, {"KOR", "KOR"}, {"RUS", "RUS"}, {"POL", "POL"}, {"CZE", "CZE"},
 	                           {"POR", "BRA"}, {"CHS", "CHI"}};
 	for (const Name& name : kNames)
-		if (!strncmp(game, name.game, 3)) return name.interface;
+		if (!strncmp(game, name.game, 3)) return name.ember;
 	return "";
 }
 
