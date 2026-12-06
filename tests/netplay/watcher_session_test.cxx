@@ -140,9 +140,9 @@ void Report(const char* name, const Watcher& watcher)
 
 void WatchesInStep()
 {
-	constexpr int kFrames = 3000;
+	constexpr int kFrames = 3000, kDelay = 2;
 	Watcher watcher;
-	SessionPair pair(kBadLink, 2, 2, {watcher.AsP1Sees()});
+	SessionPair pair(kBadLink, kDelay, kDelay, {watcher.AsP1Sees()});
 	watcher.Start(pair.link.PeerPort(0));
 	CHECK_EQ(pair.sessions[0].ServedWatchers(), std::size_t{1});
 	CHECK_EQ(pair.sessions[1].ServedWatchers(), std::size_t{0}); // only P1 streams
@@ -166,7 +166,9 @@ void WatchesInStep()
 	CHECK_EQ(watcher.game.LiveHash(HashScope::Peers), pair.games[0].LiveHash(HashScope::Peers));
 	CHECK_EQ(pair.sessions[0].ServedWatchers(), std::size_t{1});
 	CHECK(pair.sessions[0].TakeDroppedWatchers().empty());
-	CHECK_EQ(w.WatchedBacklog(), 0);
+	// P1 streams its inputs kDelay frames ahead of the frame it plays, so up to kDelay of them may have arrived past the
+	// last frame watched, depending on when the link delivered them.
+	CHECK(w.WatchedBacklog() >= 0 && w.WatchedBacklog() <= kDelay);
 	Report("watch", watcher);
 }
 
