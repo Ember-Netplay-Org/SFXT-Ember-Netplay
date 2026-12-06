@@ -1,9 +1,12 @@
 #pragma once
 
 // The game's Direct3D 9 device, as an overlay draws on it: Direct3DCreate9, then the first device's CreateDevice, Present,
-// Reset and its swap chain's Present, hooked once (every device shares d3d9.dll's code). VSync is turned off at the
-// device's creation and at each Reset, as SF4 Ember's fD3D::BuildPresentParameters does: with it on, Present waits for a
-// vblank, so a pacing shift of a few milliseconds costs a whole refresh. The frame limiter keeps 60 fps.
+// Reset and its swap chain's Present, hooked once (every device shares d3d9.dll's code). The caller's present-parameters
+// policy is applied at the device's creation and at each Reset (SF4 Ember's rule: vertical sync off, as fD3D::
+// BuildPresentParameters does; with it on, Present waits for a vblank, so a pacing shift of a few milliseconds costs a
+// whole refresh, and the frame limiter keeps 60 fps). It also makes the player's Borderless device (DisplayPolicy), where
+// the game asked for full screen. While Present keeps failing, one line every 5 s says the state the game's window and
+// device are in (an exclusive device a focus loss took, H2 of the black screen note).
 //
 // A finished frame reaches the overlay once, just before it is shown: through the device's Present (the usual place),
 // through the swap chain's own Present when the game presents that way, or at the game's frame end (FrameEnded) when
@@ -22,6 +25,9 @@ namespace sfxt::game {
 struct D3D9Frames {
 	// The game's device was made, on `window` (its focus window, which takes the input). Again for a device made later.
 	void (*created)(IDirect3DDevice9* device, HWND window) = nullptr;
+	// The game's present parameters just before a device is made and before each Reset, never null: the caller's policy
+	// (the display module's Borderless and vertical sync, game/DisplayPolicy).
+	void (*presentParameters)(D3DPRESENT_PARAMETERS* params) = nullptr;
 	// One finished frame, on the device that presents it, just before it is shown.
 	void (*present)(IDirect3DDevice9* device) = nullptr;
 	// Before the device's Reset (a window size or display mode change): what lives in the default pool goes now.
