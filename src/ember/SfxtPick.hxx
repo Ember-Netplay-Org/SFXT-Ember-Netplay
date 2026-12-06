@@ -95,7 +95,8 @@ sf4e::selection::SeatPayload ToPayload(const SeatTeam& seat);
 // kPayloadBytes long gives ten 0 ids, no units and Default voices; ValidSeat refuses it.
 SeatTeam FromSeat(const sf4e::selection::Pick& pick, const sf4e::selection::SeatPayload& payload);
 // The gem units a seat's payload carries (point, partner); none for a payload that is not kPayloadBytes long or whose
-// units do not unpack (its voice bits aside). What another member's board shows of the seat (room::Member::seatPayload).
+// units do not unpack. The payload's spare bits (the voices) are ignored. What another member's board shows of the seat
+// (room::Member::seatPayload).
 std::optional<gems::TeamUnits> UnitsIn(const sf4e::selection::SeatPayload& payload);
 
 bool ValidFighter(const SfxtFighter& fighter);
