@@ -4,6 +4,7 @@
 #include "ember/PlayerName.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtCostumes.hxx"
+#include "ember/SfxtDisplayWindow.hxx"
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPickStore.hxx"
@@ -14,6 +15,7 @@
 #include "ember/SfxtTrainingHost.hxx"
 #include "game/D3D9Hooks.hxx"
 #include "game/FramePart.hxx"
+#include "game/GameErrorBox.hxx"
 #include "game/HookSet.hxx"
 #include "game/MainMenuItems.hxx"
 #include "game/MenuFlow.hxx"
@@ -87,6 +89,20 @@ SfxtTick s_tick;
 void NoteD3D9(const char* line)
 {
 	sfxt::Log("%s", line);
+}
+
+// The device's own steps, the display window's and the overlay's together: the Borderless parameters before each Reset
+// and the window laid out after it, and the overlay's drawing and release around the same device.
+void DeviceCreated(IDirect3DDevice9* device, HWND window)
+{
+	display::DeviceCreated(device, window);
+	overlay::DeviceCreated(device, window);
+}
+
+void DeviceReset(IDirect3DDevice9* device, HRESULT result)
+{
+	display::ResetFinished(device, result);
+	overlay::AfterReset(device, result);
 }
 
 // The runtime's spdlog lines, in sfxt.log.
@@ -319,9 +335,13 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 	s_layer = layer;
 	sfxt::game::SetMenuPadOwner(&HoldsMenuPads);
 	// The game's LIVE Battle item leads into its own online menus, which Ember's offline xlive leaves searching forever:
-	// Ember takes it (game/MainMenuItems).
+	// Ember takes it (game/MainMenuItems). Its error box becomes visible and logged (game/GameErrorBox).
 	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&sfxt::game::RunningExe());
-	if (exe) sfxt::game::RouteLiveBattleItem(hooks, sfxt::game::PortAddressesFor(*exe).liveBattle, &TakeMainMenuItem);
+	if (exe) {
+		const sfxt::game::PortAddresses& port = sfxt::game::PortAddressesFor(*exe);
+		sfxt::game::RouteLiveBattleItem(hooks, port.liveBattle, &TakeMainMenuItem);
+		sfxt::game::AttachErrorBox(hooks, port.errors, &NoteD3D9);
+	}
 	// The game's Quit leaves the room through ExitProcess's detour.
 	s_exitProcess = reinterpret_cast<ExitProcessFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));
 	hooks.AttachSystem(reinterpret_cast<void**>(&s_exitProcess), reinterpret_cast<void*>(&ExitProcessDetour), "ExitProcess");
@@ -333,10 +353,11 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 	ui.closing = &Exit;
 	overlay::SetOverlayUi(std::move(ui));
 	sfxt::game::D3D9Frames frames;
-	frames.created = &overlay::DeviceCreated;
+	frames.created = &DeviceCreated;
 	frames.present = &Frame;
 	frames.beforeReset = &overlay::BeforeReset;
-	frames.afterReset = &overlay::AfterReset;
+	frames.afterReset = &DeviceReset;
+	frames.presentParameters = &display::PresentParameters;
 	frames.note = &NoteD3D9;
 	sfxt::game::AttachD3D9(hooks, frames, presentHook);
 }

@@ -69,6 +69,8 @@ public:
 	{
 		view.canReady = view.canReady && snapshot.atMainMenu;
 		view.build = *ReadBuildId();
+		// Borderless fills the monitor at the game's own resolution (SfxtDisplayWindow): its row says so.
+		view.borderlessDetail = "player.borderless_detail_window";
 		picker_.FillView(snapshot, view);
 		view.dummySummary = dummyScreen_.Summary();
 		if (s_standInView) s_standInView(view);

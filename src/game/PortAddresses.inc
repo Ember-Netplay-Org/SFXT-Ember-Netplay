@@ -91,3 +91,16 @@ OFFSET(liveBattle, busyOffset, 0x1F0, 0x1DC)
 // writes: `[node+28h] = 1`, `|= 101h` for 'default', `|= 7` for costume_num 3); both read from the exes (13d70093, the
 // unpacked Steam exe): the same 29 bytes but the SEH handler's and the cookie's addresses.
 CODE(costumes, authorizedFill, 0x7E4710, 0x7DFAD0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 90 00 00 00 A1 ?? ?? ?? ?? 33 C5")
+
+// The app's error box (GameErrorBox.hxx): the app object's vtable slot 63 method, MessageBoxW(game window, text,
+// caption, 0x1010), the box shown when a non-recoverable display error ends the game. Read from both exes (13d70093 and
+// the unpacked Steam exe, 2026-12-06): the bytes are the same but the MessageBoxW call through its import table
+// (`FF 15`, an absolute address), hence the ??s. The object's fields the box's own code reads: the game window at
+// +0x6EC (`8B 81 EC 06 00 00`), the text at +0x150 (a UTF-16 buffer, `8D 91 50 01 00 00`) and the caption at +0x350
+// (`8D 81 50 03 00 00`); quit-with-code (C 0x57B870 / S 0x57BB40) stores the error code at +0x28 (`89 46 28`, both
+// builds).
+CODE(errors, errorBox, 0x56D2A0, 0x56CDF0, "68 10 10 00 00 8D 81 50 03 00 00 50 8B 81 EC 06 00 00 8D 91 50 01 00 00 52 50 FF 15 ?? ?? ?? ??")
+OFFSET(errors, window, 0x6EC, 0x6EC)
+OFFSET(errors, text, 0x150, 0x150)
+OFFSET(errors, caption, 0x350, 0x350)
+OFFSET(errors, code, 0x28, 0x28)
