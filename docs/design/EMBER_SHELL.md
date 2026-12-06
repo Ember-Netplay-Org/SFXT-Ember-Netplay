@@ -109,6 +109,10 @@ Room on screen: ImGui lays out in the game's backbuffer pixels (`ImGui_ImplWin32
 `ImGui::GetMainViewport()` is the whole picture.
 
 - An embedded selection screen draws inside the shell's page (`GameMenu`'s body and detail pane).
+- A page that lays out its own list and pane (SFxT's gem pages, `EMBER_GEMS.md`) is one `GameMenu` body: it places every
+  row itself (`PressEntry`, so the pad moves by where rows are drawn), cuts its pane from the right of the body (two fifths
+  of it), and leaves the cursor where the body started. Rows that scroll live in the body's own child region, which brings
+  the focused row into view when the focus moves. Its saving state goes in `GameMenu::headerChips`, beside the title.
 - A screen that needs the whole picture draws on the viewport or the foreground draw list.
 
 ## Input ownership
