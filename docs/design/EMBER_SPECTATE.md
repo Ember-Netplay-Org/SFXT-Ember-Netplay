@@ -116,4 +116,4 @@ hashes and the view goes on.
 `watch` (every frame played, no load, every frame saved, checkpoints equal P1's), `drop` (a silent watcher is dropped and the
 fight is never held), `late` (a watcher that never comes), `keep` (P1 keeps its session after the other fighter leaves).
 The lab's records (`SFXT_LAB_FRAMES`, the coverage line, `SFXT_PRESENT_PROBE`) name a watcher "a watcher", not "P1"
-(`battle::Seat`).
+(`netplay::Label` of the seat).

@@ -55,13 +55,19 @@ struct TeamPicks {
 	bool operator==(const TeamPicks&) const = default;
 };
 
+// The copy of Ember and of the game a replay was recorded on; a playback needs all of it alike (Unplayable).
+struct Copy {
+	std::string build;  // the room's build id (ReadBuildId)
+	std::string exe;    // the game's exe build (game::Name of RunningExe)
+	std::string data;   // the game data's fingerprint: its patch and version, voices, sim, guests (GameData.hxx)
+	std::string battle; // the rollback state's layout (BattleGame::BuildId)
+	bool operator==(const Copy&) const = default;
+};
+
 struct Header {
 	std::string product;         // "SFxT Ember"
 	std::string version;         // Ember's version
-	std::string build;           // the room's build id (ReadBuildId): a playback needs the same
-	std::string exe;             // the game's exe build (game::Name of RunningExe)
-	std::string data;            // the game data's fingerprint: its patch and version, voices, sim, guests (GameData.hxx)
-	std::string battle;          // the rollback state's layout (BattleGame::BuildId)
+	Copy copy;
 	std::uint64_t startedAt = 0; // UTC seconds, as the launch was armed
 	std::array<TeamPicks, 2> teams{};
 	std::int64_t stageChoice = -1; // the room's stage choice (the roster's)
@@ -113,6 +119,9 @@ struct Replay {
 // The match did not end as a match: no End record (the game or the PC stopped while it was recorded), or one that is
 // not Finished. Such a replay is listed "ended early" and plays to where its frames stop.
 bool EndedEarly(const Replay& replay);
+// Why the copy `here` cannot play `replay` (the reason as a player reads it), or nothing: it has frames, and was
+// recorded on this game data, exe, battle layout and build.
+std::optional<std::string> Unplayable(const Replay& replay, const Copy& here);
 
 // The file's first bytes: the magic, the format and the header record.
 std::string EncodeStart(const Header& header);

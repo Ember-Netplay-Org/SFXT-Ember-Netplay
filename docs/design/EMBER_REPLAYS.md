@@ -84,8 +84,8 @@ as runs it is a few tens of kilobytes.
 
 - `RollbackSession::PlayFrame`, the one path every live and replayed frame takes, notes the frame's `GameInputs` under
   its GGPO frame number (`Frame()`); a rollback's new play of a frame replaces the old one.
-- `RollbackSession::AfterGgpoCalls` confirms `LastConfirmedFrame() + 1` beside the checkpoints, in the same peer-mode
-  block: a frame is final once played and every machine's input for it is in, which is only known between GGPO calls
+- `RollbackSession::AfterGgpoCalls` confirms the role's `LastConfirmed() + 1` beside the checkpoints, while the session
+  is live: a frame is final once played and every machine's input for it is in, which is only known between GGPO calls
   (inside one, a rollback may still play a confirmed frame again), the rule `CheckpointLog` follows.
 - A ring of the newest 512 frames, no allocation per frame. A final frame never changes; a frame played out of order
   (already final, past the next, deeper than the ring) is refused and counted. A reader keeps its own place and reads
@@ -157,42 +157,46 @@ it once crash replays are a routine ask; until then the name in the log is enoug
 
 ## 5. Playback (piece 2)
 
-A replay plays by re-running its launch and feeding its recorded inputs to the battle under the rollback core, through
-**the same frame path spectating uses**. Spectating (`ember/spectate`, `D:\sf4-wt\sfxt-spectate`, WIP at aecdc01e) adds
-`RollbackSession::Config::Mode::Watch`: the watcher's session plays only confirmed frames, from P1's GGPO spectator
-stream, one per step and more while behind (`SpectatorCatchUp`), saves every frame where a fighter's GGPO does (so the
-game's presentation keeps its regime), never loads, and hashes the checkpoints from those saves
-(`RollbackSessionWatch.cxx`: `StepWatched`, `PlayWatchedFrame`, `SaveWatched`).
+A replay plays by re-running its launch and feeding its recorded inputs to the battle under the rollback core, with no
+GGPO and no peer. The session is built around **one role per seat** (`RollbackSession.hxx`, "Seats and roles"): the
+room's side chooses a typed seat (`netplay::Seat`, `src/netplay/SessionSeat.hxx`: `FighterSeat`, `WatcherSeat`,
+`SyncTestSeat`, `ReplaySeat`), and `Start` turns it into the session's role, the one object that owns everything that
+differs by seat. A replay is the third role beside the fighter and the watcher.
 
-A replay is that, with the frames from the file instead of from GGPO. Plan:
+1. **One frame path.** Every role's live frame goes through `RollbackSession::AdvanceLive`: the role's `Begin`, its
+   `Inputs` for the frame, `PlayFrame` (the `InputHistory` note and `game_.Advance(GameInputs(...))`, the hook of
+   section 3, so for every role), then the role's `End`. Nothing of the frame body is per role.
+2. **The replay's role** (`RollbackSessionReplay.cxx`, `ReplaySeat{frames}`). Opens no backend; the session runs from
+   `Start` (there is no peer to wait for). Each step plays the next recorded frame; its saves are the watcher's
+   (`SaveForward`: frame 0 before the first input, then each next frame after the one before), so the game's
+   presentation keeps a fighter's regime and the checkpoints are hashed from those saves. It never predicts and never
+   loads; every frame it plays is final (`LastConfirmed` is the last one played). After the file's last frame every
+   step answers `StepResult::Ended` and plays nothing: the end of the frames is a normal end, not a failure.
+3. **The battle side.** `NetplayBattle` arms a replay as it arms a room match (`Arm(seed)`, then
+   `StartSession(ReplaySeat)` once its battle has loaded); its phases are unchanged, its result is taken on the frame it
+   is played. On `Ended` the battle leaves (`LeaveReason::ReplayEnded`): a finished match's file holds the outro to the
+   battle's end, an ended-early file stops where its frames stop, and the match flow takes the game back to the menu.
+   The ending is `Finished` when the result was played, `Left` otherwise.
+4. **The copy check.** `replay::Unplayable(replay, here)` refuses before anything is armed, with the reason a player
+   reads: other game data, another exe, another battle layout, another build, a file that names no build, a file with
+   no frames. The header's `copy` (`replay::Copy`: build, exe, data, battle) is what `ReplayRecording::ThisCopy` writes,
+   so the same function makes both sides.
+5. **The playback** (`src/ember/ReplayPlayback`, owned by `RoomBattle` beside the room's matches on the one
+   `NetplayBattle`). `Play(path)` from the main menu with no match on: reads the file (bounded), `Decode`,
+   `Unplayable`, then the header's launch through `ArmLaunch` and `EnterVersus` as a room's launch goes (the custom
+   colours' palette ids draw with this PC's Customize palette: presentation only), and `Arm(launch.seed)`. Its `Poll`
+   starts the session on the file's frames once the battle has loaded, compares each checkpoint the battle confirms
+   with the file's own (the first difference is logged once, with its frame and both hashes), and is over once the
+   main menu is back. While it plays, `RoomBattle` arms no room match and reports no live session.
+6. Transport: none yet. No seek, no takeover, no meter. Pause, seek and step back (row 40) need snapshots on
+   `SavePool`; later.
 
-1. **One frame path, two sources.** Lift the body of `PlayWatchedFrame` after its `ggpo_synchronize_input` into one
-   function that plays one confirmed frame on given inputs: note it in `InputHistory` (so a watched match can be
-   recorded too, later), `game_.Advance(GameInputs(...), Live)`, the save of the next frame, the checkpoint. The watcher
-   feeds it from GGPO's spectator backend; a replay feeds it from the file. Whichever of the two branches merges second
-   makes the extraction; the frame body is not copied.
-2. **A replay mode with no GGPO session.** `Mode::Replay` in `RollbackSession`: `Start` takes the replay's frames (a
-   source object the session reads, `ReplayFrames`: the next frame's inputs or "no more"), creates no GGPO session, and
-   `Step` plays the next frame from it through the shared path. `Running()` is true from the start (there is no peer to
-   wait for); the end of the frames is a normal end, not a failure. The `Live()`/`session_` checks that mean "a GGPO
-   session exists" move to one predicate the replay mode answers.
-3. **The battle side.** `NetplayBattle` arms a replay as it arms a room match (`Arm(seed)`, then `StartSession` with a
-   plan that names the replay instead of the peer); its phases are unchanged. After the last recorded frame of a
-   `Finished` replay the battle plays on alone (the outro reads no input), as `Alone` does after a result today; an
-   ended-early replay leaves at its last frame with a notice.
-4. **Checks.** At each recorded checkpoint the playback compares its own hash: equal all the way is a faithful playback;
-   the first difference is logged with its frame (a playback on another build is refused before it starts: build id,
-   exe, battle layout).
-5. **Launch.** The header's `launch` goes through `game::CheckLaunch` and `ArmLaunch` as a room's launch does; the custom
-   colours' palette ids draw with this PC's Customize palette (presentation only; the simulation never reads it).
-6. **A frameless replay** (a crash while loading) arms its launch and stops at the first frame: it proves whether the
-   launch alone crashes.
-7. Transport: pause and Stop watching only (the library's transport without seek). Seek and step back (row 40) need
-   snapshots on `SavePool`; later.
-
-Tests: a recorded two-session match (the core tests' scripted pads) played back through `Mode::Replay` on a fresh
-`MockBattle` reaches every recorded checkpoint; the same on `tests/battle`'s fake battle through `NetplayBattle`; an
-ended-early file plays to its last frame and ends without failure.
+Tests (`tests/battle/netplay_battle_test.cxx`, case `replay`, test `SfxtNetplayBattle_replay`): a whole match on the
+two-machine harness, recorded on P1 by `ReplayRecorder` from its `InputHistory` as `RoomBattle` records it, decoded,
+then played on a fresh fake battle through `NetplayBattle` on a `ReplaySeat` with the controller held down: every
+checkpoint equal frame for frame, the same result, the battle leaves on `ReplayEnded` at the file's last frame and the
+match ends `Finished`. The same file cut where half its frames are read plays to exactly its cut, alike up to there,
+and stops. `replay_file_test.cxx` covers `Unplayable`.
 
 ## 6. The Replays service and screen (piece 3)
 
@@ -216,8 +220,10 @@ ended-early file plays to its last frame and ends without failure.
 | Module | Owns | Thread |
 |---|---|---|
 | `src/netplay/InputHistory` | the inputs each frame was played on, final once confirmed, in a ring | game |
-| `src/netplay/RollbackSession` | notes every played frame (`PlayFrame`), confirms between GGPO calls (`AfterGgpoCalls`), `Inputs()` | game |
+| `src/netplay/RollbackSession` | notes every played frame (`PlayFrame`), confirms between GGPO calls (`AfterGgpoCalls`), `Inputs()`; the replay's role plays a file's frames (`RollbackSessionReplay.cxx`) | game |
+| `src/netplay/SessionSeat` | the typed seat (`ReplaySeat` among them) and why one cannot start | pure |
 | `src/battle/ReplayFile`, `ReplayHeader` | the format: records, their order, the JSON header, `Decode`, `EndedEarly` | pure |
 | `src/battle/ReplayRecorder` | one recording into a sink: batches, checkpoints with their batch, the end | game |
 | `src/ember/ReplayRecording` | a room match's file in the data folder, its writer thread, its log lines | game (writes on its thread) |
-| `src/ember/RoomBattle` | when each step of the recording happens | game |
+| `src/ember/ReplayPlayback` | one replay played again: the file read and checked, its launch, its session, the comparison | game |
+| `src/ember/RoomBattle` | when each step of the recording happens; the playback beside the room's matches | game |

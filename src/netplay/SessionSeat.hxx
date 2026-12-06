@@ -5,8 +5,11 @@
 //   FighterSeat   this machine fights as GGPO player `side` over `link`; P1 (side 0) also streams to the room's watchers
 //   WatcherSeat   this machine watches: `link` reaches P1's stream (docs/design/EMBER_SPECTATE.md, "The watching session")
 //   SyncTestSeat  GGPO's own synctest backend over the session's callbacks, both players local (the tests and the lab)
+//   ReplaySeat    a replay played again: the inputs of each frame as recorded, with no GGPO and no peer
+//                 (docs/design/EMBER_REPLAYS.md, "Playback")
 // RollbackSession::Start takes a seat as it is; a seat that cannot start says why (Refusal).
 
+#include "SfxtInput.hxx"
 #include "WatcherStreams.hxx"
 
 #include "SpectatorPolicy.hxx"
@@ -51,13 +54,17 @@ struct SyncTestSeat {
 	int distance = 1; // frames GGPO's synctest replays every frame, at least one
 };
 
-using Seat = std::variant<FighterSeat, WatcherSeat, SyncTestSeat>;
+struct ReplaySeat {
+	std::vector<FrameInputs> frames; // the inputs the game got on each frame from frame 0 (a replay file's); at least one
+};
+
+using Seat = std::variant<FighterSeat, WatcherSeat, SyncTestSeat, ReplaySeat>;
 
 // Why `seat` cannot start a session, or nothing.
 std::optional<std::string> Refusal(const Seat& seat);
-// "P1", "P2", "a watcher", "the synctest": how logs name this machine.
+// "P1", "P2", "a watcher", "the synctest", "a replay": how logs name this machine.
 std::string Label(const Seat& seat);
-// The seat's link to the other end, or null (the synctest has none).
+// The seat's link to the other end, or null (the synctest and a replay have none).
 GgpoLink* LinkOf(Seat& seat);
 
 } // namespace sfxt::netplay

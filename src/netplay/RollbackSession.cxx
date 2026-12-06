@@ -1,7 +1,7 @@
 // RollbackSession: the session's life (Start, Close, a failure), the outer
 // frame (Step, Poll) and the frame machinery the roles share, with the link's
 // readings. GGPO's callbacks live in RollbackSessionCallbacks.cxx; the roles in
-// RollbackSessionFight.cxx and RollbackSessionWatch.cxx.
+// RollbackSessionFight.cxx, RollbackSessionWatch.cxx and RollbackSessionReplay.cxx.
 
 #include "RollbackSession.hxx"
 
@@ -64,6 +64,7 @@ std::unique_ptr<RollbackSession::Role> RollbackSession::RoleFor(const Seat& seat
 {
 	if (const auto* fighter = std::get_if<FighterSeat>(&seat)) return FighterFor(*this, *fighter);
 	if (const auto* watcher = std::get_if<WatcherSeat>(&seat)) return WatcherFor(*this, *watcher);
+	if (const auto* replay = std::get_if<ReplaySeat>(&seat)) return ReplayFor(*this, *replay);
 	return SyncTestFor(*this, std::get<SyncTestSeat>(seat));
 }
 

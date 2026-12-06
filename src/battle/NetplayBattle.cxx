@@ -219,6 +219,8 @@ int NetplayBattle::Step() {
 		nextPaceLine_ += kPaceLineFrames;
 		LogPacing("15 s");
 	}
+	// A replay's frames are all played: the battle leaves (finished when its result was taken on the way).
+	if (step == StepResult::Ended) Leave(game::LeaveReason::ReplayEnded);
 	return game_.LastUpdateResult();
 }
 

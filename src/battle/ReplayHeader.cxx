@@ -160,8 +160,8 @@ std::string HeaderJson(const Header& header)
 {
 	json teams = json::array();
 	for (const TeamPicks& team : header.teams) teams.push_back({{"point", team.point}, {"partner", team.partner}});
-	const json value = {{"product", header.product}, {"version", header.version}, {"build", header.build}, {"exe", header.exe},
-		{"data", header.data}, {"battle", header.battle}, {"startedAt", header.startedAt}, {"teams", std::move(teams)}, {"stageChoice", header.stageChoice},
+	const json value = {{"product", header.product}, {"version", header.version}, {"build", header.copy.build}, {"exe", header.copy.exe},
+		{"data", header.copy.data}, {"battle", header.copy.battle}, {"startedAt", header.startedAt}, {"teams", std::move(teams)}, {"stageChoice", header.stageChoice},
 		{"gameRule", header.gameRule}, {"launch", LaunchJson(header.launch)}};
 	// A text that is not UTF-8 (none is expected: Ember's version, ids and codes) is written with its bad bytes replaced.
 	return value.dump(-1, ' ', false, json::error_handler_t::replace);
@@ -174,8 +174,8 @@ bool HeaderFromJson(std::string_view text, Header* out)
 	Header header;
 	const json* teams = Sides(value, "teams");
 	if (!teams || !ReadText(value, "product", &header.product) || !ReadText(value, "version", &header.version) ||
-		!ReadText(value, "build", &header.build) || !ReadText(value, "exe", &header.exe) || !ReadText(value, "data", &header.data) ||
-		!ReadText(value, "battle", &header.battle) ||
+		!ReadText(value, "build", &header.copy.build) || !ReadText(value, "exe", &header.copy.exe) ||
+		!ReadText(value, "data", &header.copy.data) || !ReadText(value, "battle", &header.copy.battle) ||
 		!ReadNumber(value, "startedAt", &header.startedAt) || !ReadNumber(value, "stageChoice", &header.stageChoice) ||
 		!ReadNumber(value, "gameRule", &header.gameRule) || !ReadLaunch(value, &header.launch))
 		return false;

@@ -66,6 +66,7 @@ const char* Describe(LeaveReason reason) {
 	case LeaveReason::PauseChosen: return "a pause item was chosen";
 	case LeaveReason::LaunchFault: return "launch fault";
 	case LeaveReason::Developer: return "developer";
+	case LeaveReason::ReplayEnded: return "the replay ended";
 	}
 	return "?";
 }

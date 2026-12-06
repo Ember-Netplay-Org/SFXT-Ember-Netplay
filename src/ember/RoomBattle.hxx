@@ -23,13 +23,16 @@
 // while the runtime drains them (SpectatorStreams, SetDrainingSpectators).
 //
 // Every match a fighter plays is recorded as it is played (ReplayRecording: the header at Enter, the session, the frames
-// each Poll, the result, the end at Close), into the data folder's replays folder (docs/design/EMBER_REPLAYS.md).
+// each Poll, the result, the end at Close), into the data folder's replays folder (docs/design/EMBER_REPLAYS.md). A
+// replay is played again on the same battle between matches (ReplayPlayback, polled first each tick): no room match
+// enters while it plays, and its session is not the room's (Live and the link's readings see none).
 //
 // Installed once (InstallRoomBattles) after the sidecar's own hooks; until then, and when the install failed, every
 // room match is refused with UnsupportedMatch. Game thread.
 
 #include "battle/BattleStack.hxx"
 #include "battle/NetplayBattle.hxx"
+#include "ember/ReplayPlayback.hxx"
 #include "ember/ReplayRecording.hxx"
 #include "ember/RoomBattleInstall.hxx"
 #include "game/VersusLaunch.hxx"
@@ -56,8 +59,9 @@ public:
 	             const std::filesystem::path& dataDir);
 	// Every outer tick (EmberHost's GameTick::PollBattle).
 	void Poll();
-	// The netplay battle, for the desync check; null before Install.
-	const sfxt::battle::NetplayBattle* Netplay() const { return netplay_ ? &*netplay_ : nullptr; }
+	// The netplay battle, for the desync check; null before Install, and while a replay plays (its checkpoints are no
+	// room match's).
+	const sfxt::battle::NetplayBattle* Netplay() const { return netplay_ && !playback_.Playing() ? &*netplay_ : nullptr; }
 	// The match this copy entered last, as the game launched it (both teams, the stage), for a desync's report; none
 	// before the first.
 	const std::optional<sfxt::game::BattleLaunch>& Launched() const { return launched_; }
@@ -67,7 +71,11 @@ public:
 	// The battle's phase as the last Poll saw it, for another thread (the hang watchdog's line).
 	sfxt::battle::BattlePhase PublishedPhase() const { return publishedPhase_; }
 	// No room match is entered, armed or playing (anything that holds the game between matches may run).
-	bool Idle() const { return !entered_ && (!netplay_ || netplay_->Phase() == sfxt::battle::BattlePhase::Idle); }
+	bool Idle() const {
+		return !entered_ && !playback_.Playing() && (!netplay_ || netplay_->Phase() == sfxt::battle::BattlePhase::Idle);
+	}
+	// Replays played again on the room's battle, between the room's matches (the Replays screen's).
+	ReplayPlayback& Playback() { return playback_; }
 
 	// ember::game::Battle
 	Entry Enter() override;
@@ -126,6 +134,7 @@ private:
 	sf4e::room::MatchResult gameResult_ = sf4e::room::MatchResult::Abort;
 	sf4e::MatchTelemetry telemetry_;
 	ReplayRecording replay_;
+	ReplayPlayback playback_;
 };
 
 // The process's one RoomBattle (the game adapter's Battle).

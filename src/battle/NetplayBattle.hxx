@@ -22,6 +22,9 @@
 //   Alone          no session: the battle runs the game's own update until it is gone; when it is to leave early (Leave,
 //                  a failure before the result) the match flow is asked to leave every update
 // The System's destructor (BattleGone) ends the match: Idle again, with its Ending to take.
+// A replay's battle (netplay::ReplaySeat, ember/ReplayPlayback) goes through the same phases on the file's frames, with no
+// peer: its session runs at once, its result is taken on the frame it is played, and once the last frame is played the
+// battle leaves (LeaveReason::ReplayEnded).
 // A watcher's battle (netplay::WatcherSeat) goes through the same phases on P1's stream: its steps play the frames P1
 // streamed, its result is taken on the frame it is played, and a stall after it is P1's stream gone quiet. P1's session
 // stays after its result while it still streams to watchers (EndSession), until the room's drain releases it.

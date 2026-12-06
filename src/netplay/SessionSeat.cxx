@@ -44,6 +44,10 @@ std::optional<std::string> Refusal(const Seat& seat)
 			if (synctest.distance < 1) return "a synctest needs a distance of at least one frame";
 			return std::nullopt;
 		},
+		[](const ReplaySeat& replay) -> std::optional<std::string> {
+			if (replay.frames.empty()) return "a replay with no frames";
+			return std::nullopt;
+		},
 	}, seat);
 }
 
@@ -53,6 +57,7 @@ std::string Label(const Seat& seat)
 		[](const FighterSeat& fighter) { return "P" + std::to_string(fighter.side + 1); },
 		[](const WatcherSeat&) { return std::string("a watcher"); },
 		[](const SyncTestSeat&) { return std::string("the synctest"); },
+		[](const ReplaySeat&) { return std::string("a replay"); },
 	}, seat);
 }
 
@@ -62,6 +67,7 @@ GgpoLink* LinkOf(Seat& seat)
 		[](FighterSeat& fighter) -> GgpoLink* { return &fighter.link; },
 		[](WatcherSeat& watcher) -> GgpoLink* { return &watcher.link; },
 		[](SyncTestSeat&) -> GgpoLink* { return nullptr; },
+		[](ReplaySeat&) -> GgpoLink* { return nullptr; },
 	}, seat);
 }
 

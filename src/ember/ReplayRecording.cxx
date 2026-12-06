@@ -79,16 +79,27 @@ bool WriteAll(HANDLE handle, std::string_view bytes)
 	return true;
 }
 
+} // namespace
+
+sfxt::replay::Copy ThisCopy(std::string_view battleId)
+{
+	replay::Copy copy;
+	if (const std::string* build = ReadBuildId()) copy.build = *build;
+	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&sfxt::game::RunningExe());
+	copy.exe = exe ? sfxt::game::Name(*exe) : "unknown";
+	if (const std::string* data = sfxt::ReadDataFingerprint()) copy.data = *data;
+	copy.battle = std::string(battleId);
+	return copy;
+}
+
+namespace {
+
 replay::Header HeaderFor(const RoomMatch& room, const sfxt::game::BattleLaunch& launch, std::string_view battleId, std::time_t now)
 {
 	replay::Header header;
 	header.product = kProduct;
 	header.version = SFXT_EMBER_VERSION;
-	if (const std::string* build = ReadBuildId()) header.build = *build;
-	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&sfxt::game::RunningExe());
-	header.exe = exe ? sfxt::game::Name(*exe) : "unknown";
-	if (const std::string* data = sfxt::ReadDataFingerprint()) header.data = *data;
-	header.battle = std::string(battleId);
+	header.copy = ThisCopy(battleId);
 	header.startedAt = static_cast<std::uint64_t>(now);
 	for (std::size_t side = 0; side < 2; ++side) {
 		const picks::SeatTeam seat = picks::FromSeat(room.picks[side], room.payloads[side]);

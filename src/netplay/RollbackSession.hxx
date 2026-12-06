@@ -31,7 +31,7 @@
 // * The disconnect tolerance is the library's (GgpoDisconnectTolerance).
 //
 // Seats and roles. The seat (SessionSeat.hxx: a fighter, a watcher, the
-// synctest) is chosen once, at Start, and makes the session's role: one
+// synctest, a replay) is chosen once, at Start, and makes the session's role: one
 // object that owns everything that differs by seat, the backend it opens,
 // its state, its whole step and the parts of a live frame, its poll, its share
 // of GGPO's events, which frames it has confirmed, its link's readings. The
@@ -47,6 +47,11 @@
 //             loads, and hashes the checkpoints from those saves
 //             (RollbackSessionWatch.cxx).
 //   SyncTest  GGPO's own synctest backend (RollbackSessionFight.cxx).
+//   Replay    no GGPO and no peer (docs/design/EMBER_REPLAYS.md, "Playback"):
+//             a replay file's inputs from frame 0 to the last, saved and
+//             hashed as a watcher's are, so a match played again reaches the
+//             states (and the checkpoints) it reached when it was recorded;
+//             then each step answers Ended (RollbackSessionReplay.cxx).
 //
 // The session's life (Life): closed, live, draining (P1's fight is over and
 // the session stays only so its watchers get the frames still on their way),
@@ -103,6 +108,7 @@ public:
 		PredictionStall, // too far ahead of the other machine (a watcher: P1's next frame has not come); no frame ran
 		Skipped,         // GGPO refused this frame for a passing reason (logged)
 		Failed,          // the session failed during this step and is closed
+		Ended,           // a replay's last recorded frame is played: no frame ran, and none will
 	};
 	// Why a session ended other than by Close, for the notice the player sees.
 	enum class Failure {
@@ -176,8 +182,8 @@ public:
 	// plays. Kept after Close until the next Start.
 	int Frame() const { return run_.timeline.Held() < 0 ? 0 : run_.timeline.Held(); }
 	// The last frame whose inputs are final, or -1: GGPO's last frame every
-	// machine has given; for a watcher, the last one it played; the synctest
-	// confirms none.
+	// machine has given; for a watcher or a replay, the last one it played; the
+	// synctest confirms none.
 	int LastConfirmedFrame() const;
 	// The synchronised inputs, prompt bits included, of the newest frame played.
 	const FrameInputs& LastInputs() const { return run_.lastInputs; }
@@ -287,9 +293,11 @@ private:
 	class FighterRole;  // RollbackSessionFight.cxx
 	class SyncTestRole; // RollbackSessionFight.cxx
 	class WatcherRole;  // RollbackSessionWatch.cxx
+	class ReplayRole;   // RollbackSessionReplay.cxx
 	static std::unique_ptr<Role> FighterFor(RollbackSession& session, const FighterSeat& seat);
 	static std::unique_ptr<Role> SyncTestFor(RollbackSession& session, const SyncTestSeat& seat);
 	static std::unique_ptr<Role> WatcherFor(RollbackSession& session, const WatcherSeat& seat);
+	static std::unique_ptr<Role> ReplayFor(RollbackSession& session, const ReplaySeat& seat);
 	std::unique_ptr<Role> RoleFor(const Seat& seat);
 
 	// The frame machinery the roles share.

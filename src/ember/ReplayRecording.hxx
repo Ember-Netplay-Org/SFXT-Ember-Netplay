@@ -26,6 +26,10 @@
 
 namespace sfxte {
 
+// This copy of Ember and of the game, as a replay names it: `battleId` is the rollback state's layout
+// (BattleGame::BuildId).
+sfxt::replay::Copy ThisCopy(std::string_view battleId);
+
 class ReplayRecording {
 public:
 	// Where replays go, once at the install: `dataDir`\replays. An empty `dataDir`: none are recorded (logged).

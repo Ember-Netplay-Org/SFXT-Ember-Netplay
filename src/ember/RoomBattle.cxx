@@ -83,6 +83,7 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 	}
 	stack_->Sound().SetLog(&SoundLine, development.soundDetail);
 	netplay_.emplace(stack_->Game(), kGameFlow, &NetplayLine);
+	playback_.Install(*netplay_, std::string(stack_->Game().BuildId()));
 	netplay_->SetPadSource(development.pads);
 	netplay_->SetLocalHold(&fightchat::FightHold);
 	sfxt::battle::SaveWatch* watch = development.watchSaves ? development.watchSaves(stack_->Game()) : nullptr;
@@ -111,7 +112,7 @@ ember::game::Battle::Entry RoomBattle::Enter() {
 		sfxt::Log("ember: the room's match is not one this copy can launch: %s", refused->why.c_str());
 		return Entry::Rejected(refused->reason);
 	}
-	if (!sfxt::game::MainMenuInFront() || netplay_->Phase() != BattlePhase::Idle) return Entry::Deferred();
+	if (!sfxt::game::MainMenuInFront() || netplay_->Phase() != BattlePhase::Idle || playback_.Playing()) return Entry::Deferred();
 	sfxt::game::DisarmLaunch(); // a launch an earlier entry left armed is stale
 	if (const std::optional<sfxt::game::LaunchRefusal> refusal = sfxt::game::ArmLaunch(std::get<sfxt::game::BattleLaunch>(launch))) {
 		sfxt::Log("ember: the room's match cannot be armed: %s", sfxt::game::Describe(*refusal));
@@ -180,6 +181,7 @@ void RoomBattle::OnSessionSynced() {
 void RoomBattle::Poll() {
 	if (netplay_) publishedPhase_ = netplay_->Phase();
 	if (netplay_) roomwatch::EndDroppedLinks(*netplay_); // P1's, also while its session stays for them
+	playback_.Poll();
 	if (!netplay_ || !entered_) return;
 	sfxt::battle::NetplayBattle& battle = *netplay_;
 	if (battle.Phase() == BattlePhase::Armed && sfxt::game::TakeEnterFailed()) {
@@ -258,7 +260,7 @@ void RoomBattle::DropNextBattle() {
 }
 
 const sfxt::netplay::RollbackSession* RoomBattle::LiveSession() const {
-	return netplay_ && netplay_->Session().Live() ? &netplay_->Session() : nullptr;
+	return netplay_ && netplay_->Session().Live() && !playback_.Playing() ? &netplay_->Session() : nullptr;
 }
 
 bool RoomBattle::Live() const {

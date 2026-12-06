@@ -234,6 +234,20 @@ bool EndedEarly(const Replay& replay)
 	return !replay.end || replay.end->kind != EndKind::Finished;
 }
 
+std::optional<std::string> Unplayable(const Replay& replay, const Copy& here)
+{
+	const Copy& recorded = replay.header.copy;
+	// The most telling difference first: other game data or another exe plays other moves; another battle layout or
+	// build of Ember another simulation.
+	if (recorded.data != here.data) return "it was recorded on other game data (" + recorded.data + "; this copy has " + here.data + ")";
+	if (recorded.exe != here.exe) return "it was recorded on the game's " + recorded.exe + " exe (this copy runs " + here.exe + ")";
+	if (recorded.battle != here.battle) return "it was recorded with another battle layout (" + recorded.battle + "; this copy has " + here.battle + ")";
+	if (recorded.build != here.build) return "it was recorded by another build of Ember (" + recorded.build + "; this copy is " + here.build + ")";
+	if (recorded.build.empty()) return "it does not name the build it was recorded by";
+	if (replay.frames.empty()) return "it has no frames";
+	return std::nullopt;
+}
+
 std::string EncodeStart(const Header& header)
 {
 	std::string out(kMagic, sizeof(kMagic));

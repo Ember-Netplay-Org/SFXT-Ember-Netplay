@@ -23,15 +23,18 @@ inline game::LaunchFighter Fighter(const char* code, int costume, int colour, st
 	return fighter;
 }
 
+inline Copy SampleCopy()
+{
+	return {"sfxt/0.1.0-beta.17/0123456789abcdef", "community", "patch=fix-1.2;gameplay=aa;content=bb;voice=jpn;sim=voices;guests=on",
+		"sfxt-ember-battle-1"};
+}
+
 inline Header SampleHeader()
 {
 	Header header;
 	header.product = "SFxT Ember";
 	header.version = "0.1.0-beta.17";
-	header.build = "sfxt/0.1.0-beta.17/0123456789abcdef";
-	header.exe = "community";
-	header.data = "patch=fix-1.2;gameplay=aa;content=bb;voice=jpn;sim=voices;guests=on";
-	header.battle = "sfxt-ember-battle-1";
+	header.copy = SampleCopy();
 	header.startedAt = 1764961200;
 	header.teams = {TeamPicks{3, 7}, TeamPicks{12, 40}};
 	header.stageChoice = 12;
@@ -59,10 +62,7 @@ inline void CheckSameHeader(const Header& a, const Header& b)
 {
 	CHECK(a.product == b.product);
 	CHECK(a.version == b.version);
-	CHECK(a.build == b.build);
-	CHECK(a.exe == b.exe);
-	CHECK(a.data == b.data);
-	CHECK(a.battle == b.battle);
+	CHECK(a.copy == b.copy);
 	CHECK(a.startedAt == b.startedAt);
 	CHECK(a.teams == b.teams);
 	CHECK(a.stageChoice == b.stageChoice);
