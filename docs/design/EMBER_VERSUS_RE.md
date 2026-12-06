@@ -164,7 +164,7 @@ The Setting is `RequestData` (Request +4). Offsets are into it. "Today" means `F
 | +0x84 players: count per side | Request ctor | device list + options +0x40 | yes | not normalised | force 1 per side (see "Sidecar change") |
 | +0x84 players: type, device | create-request | device list | yes | `StartedHook` (all human, device = index) | keep |
 | +0x94 chara info (0xB0 each) | `FillRequest` | the room's picks | no | deterministic; +0x5A/+0x68 zeroed by `StartedHook` | keep (gems: Q2) |
-| +0x94 chara +0x18 voice | game's select only (per-character `SoundSettings` vector) | local options | yes on the game's own path | `FillRequest` leaves 0 | keep 0 |
+| +0x94 chara +0x18 voice | game's select only (per-character `SoundSettings` vector) | local options | yes on the game's own path | `WriteFighters` writes the launch's voice (`game/VoiceOptions` reads the local option; the seat carries it) | the launch's voice on both machines: each player's own choice, never this machine's for both |
 | +0xA4 stage (16 B) | `FillRequest` | room stage + floor | no | deterministic | keep; see below: +0xB0 is the floor-change gate |
 | +0xB4 BGM | `FillRequest` | stage BGM table lookup (S 0x450320: plain search, no random) | no | deterministic | keep |
 | +0xB8, +0xBC | create-request group 7 | `ScreenSettings` +0x18, +0x1C (bytes) | yes | as the save | force constants |
@@ -230,7 +230,7 @@ handler (S 0x9A8D00 = `versusCharaFinished`), which fills it from a select slot:
 | +0x04 / +0x08 | costume / colour | slot +0x1C / +0x20 | room pick |
 | +0x0C | slot +0x4C | | 1 |
 | +0x10 / +0x14 | slot +0x54 / +0x58 | | 0 (ctor) |
-| +0x18 | per-character voice from the local `SoundSettings` vector | local option | 0 (ctor) |
+| +0x18 | per-character voice from the local `SoundSettings` vector | local option | the launch's voice (the seat carries it) |
 | +0x1C | partner flag (`slot+0x5C == 0`) | | `slot & 1` |
 | +0x20 / +0x24 | 0xFFFF0000 (ctor) | | ctor |
 | +0x28..+0x4F | 40 bytes of costume customisation (slot +0x24..+0x4B); also the "custom data" `SetVersusCharas` hands the VS screen | slot | 0 (ctor) |
@@ -539,8 +539,10 @@ During a room battle, press Start (pad and Enter) on copy A for 3 s. Pass:
   - The sim reads the cached language (C 0x132EAD4 via 0x795AB0) in the voice event 0x8AAFE0, and the stub cue
     lengths differ by language.
   - The relevant bit is Japanese vs not. Unchanged here.
-- **Per-character voice** (chara info +0x18, local `SoundSettings`). Written only by the game's own select.
-  `FillRequest` writes 0 on every machine. Not a BuildId input as long as `FillRequest` builds the Request.
+- **Per-character voice** (chara info +0x18, the local `SoundSettings` vector). `game/VoiceOptions` reads it for
+  each seat's fighters, the seat's payload carries both choices (SfxtPick), and `fill::WriteFighters` writes them into
+  the Request on both machines (the same writer for Versus and Training). Part of the forced set through
+  `kVersusSettingFormat` (`versus-setting/4`), and so a room-compatibility (BuildId) input.
 - **Voices in the sim** (`voiceHumanTest` patched or not, `;sim=stock`). Already in the fingerprint.
 - **Rules, CPU level, team mode, seed, screen group, +0x104** (Q1). Machine-local but forced by the sidecar from
   room data, so they belong in the Request, not in BuildId. If any of the Q1 writes is ever skipped (a build
@@ -552,7 +554,7 @@ During a room battle, press Start (pad and Enter) on copy A for 3 s. Pass:
 ### Sidecar change (Q7)
 
 `SfxtProduct`/`GameState::BuildId` = exe build + data fingerprint + guests + voices-in-sim + Japanese voices
-(VoiceLanguage) + a "versus-setting v1" token naming the Q1 writes. About 15 lines, mostly moved from `Room.cxx`.
+(VoiceLanguage) + `kVersusSettingFormat`'s token naming the Q1 writes. About 15 lines, mostly moved from `Room.cxx`.
 
 ### Cheapest check (Q7)
 

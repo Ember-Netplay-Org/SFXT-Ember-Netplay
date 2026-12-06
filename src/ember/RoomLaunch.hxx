@@ -48,7 +48,8 @@ using RoomLaunch = std::variant<sfxt::game::BattleLaunch, LaunchRefused>;
 RoomLaunch BattleLaunchFromRoom(const RoomMatch& match);
 
 // A valid seat's team as the game's launch names it (costumes from 0, the colour file and block of SfxtLook, the
-// palettes), and a Versus stage's code: what every launch (a room's match, Training) is built from.
+// palettes, the gem units and the voices), and a Versus stage's code: what every launch (a room's match, Training) is
+// built from.
 sfxt::game::LaunchTeam LaunchTeamOf(const picks::SeatTeam& seat);
 std::array<char, 4> StageCodeOf(const roster::StageFloor& stage);
 

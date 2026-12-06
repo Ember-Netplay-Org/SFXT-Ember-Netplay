@@ -52,7 +52,7 @@ public:
 	void TellInputsIgnored(bool ignored) override
 	{
 		// GGPO's synctest backend has no ignored inputs: its answer is not an error
-		// worth a word, and GameInputs keeps the frame alike either way.
+		// worth a word, and BattleInputs keeps the frame alike either way.
 		ggpo_set_inputs_ignored(Ggpo(), ignored);
 	}
 	std::optional<RollbackSession::StepResult> End(int) override

@@ -49,8 +49,9 @@ or colour the first, a partner equal to the point the next fighter).
   `stage * 4 + slot` (`roster::StageChoice(stage, Floors)`): slot 0..2 a fixed floor (from 0, as in `ELV/0`; only on a
   stage with more than one floor), slot 3 All floors (start on floor 0, the floor-change gate set). The launch writes the
   Setting's stage group as the game's own Versus stage select does (S 0x9A8A70): {descriptor, floor, 0, gate}.
-- Gems and voice are filled by the game's own fallback in forced matches
-  (`Match.cxx` FillRequest: "no gems, voice 0").
+- Gems and voice ride with the pick: the seat's payload carries the units' ids (`gems::Pack`) and both fighters' voices,
+  and the game's own writer (`fill::WriteFighters`) puts them into the chara info (+0x50 gems, +0x18 voice). The old
+  FRaccie forced match (`Match.cxx` FillRequest) had left both 0.
 
 ## Colours: the game's own five choices (settled 2026-12-03; docs/design/EMBER_COSTUMES.md section 2)
 

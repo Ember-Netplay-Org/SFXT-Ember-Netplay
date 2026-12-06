@@ -19,7 +19,7 @@
 //   holds pointers into the pool.
 // * Every frame, live or replayed, runs through PlayFrame: the backend is told
 //   whether the game ignores the frame's inputs (ggpo_set_inputs_ignored, so
-//   no rollback starts there) and the game gets GameInputs. AdvanceLive is the
+//   no rollback starts there) and the game gets BattleInputs. AdvanceLive is the
 //   one path every live frame runs.
 // * Checkpoints (CheckpointLog) are hashed as they are saved and published once
 //   confirmed, between GGPO calls. The inputs each frame was played on
@@ -195,9 +195,15 @@ public:
 	sf4e::RollbackHud::Totals RollbackTotals() const { return run_.hud.Session(); }
 	// The oldest confirmed checkpoint not taken yet, in frame order.
 	std::optional<Checkpoint> TakeConfirmedCheckpoint() { return run_.checkpoints.Take(); }
-	// The inputs the game got on each frame, final once confirmed (a replay's frames); kept after Close until the next
-	// Start.
+	// Each frame's synchronised inputs (pads and prompt word), final once confirmed (a replay's frames); kept after Close
+	// until the next Start.
 	const InputHistory& Inputs() const { return run_.inputs; }
+
+	// This machine's player asked for the fight's intro's skip on `frame` (a Start press the menu pads' update saw before
+	// Start left them): the session stamps the request into its prompt bits until ResetIntroSkip (the fight begins, or a
+	// new battle is armed). The intro skips on the first frame both machines' asks decide (IntroSkipPrompt.hxx).
+	void WantIntroSkip(int frame) { run_.introSkipAskedFrame = frame; }
+	void ResetIntroSkip() { run_.introSkipAskedFrame = -1; }
 	const Stats& GetStats() const { return run_.stats; }
 
 	// The seat the last Start took; kept after Close until the next Start.
@@ -354,6 +360,7 @@ private:
 		Stats stats;
 		Window window;
 		FrameInputs lastInputs{};
+		int introSkipAskedFrame = -1; // the frame this machine's player asked on, -1 none, until the fight begins
 		Failure failure = Failure::None;
 		std::string failureReason;
 		int disconnectTimeoutMs = 0; // the open interruption's, 0 when none

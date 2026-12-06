@@ -28,7 +28,7 @@
 //   +0x84 players +0x00..+0x0F,    the name string's unused inline bytes and its   0                            stack bytes differ per machine
 //          +0x18, +0x5C            last word, the record's last word               (two copies' dumps, 2026-12-03:
 //                                  (create-request's stack record)                  +0x5C 0x0F on one, 0 on the other)
-//   +0x94 charas +0x18 voice       the game's select: local sound option           0                            local option
+//   +0x94 charas +0x18 voice       the game's select: local sound option           the launch's (Fill WriteFighters)   the same on both machines (the seat's voice)
 //   +0x94 charas +0x50..+0x59 gems the game's select: local gem set                the launch's (the seat's     the same ids on both
 //                                                                                  unit, gems::Unit)            machines
 //   +0x94 charas +0x5A, +0x68      chara info ctor leaves them (stack bytes)       0                            stack bytes differ per machine
@@ -47,6 +47,7 @@
 #include "CodePatch.hxx"
 #include "GameLog.hxx"
 #include "MenuFlow.hxx"
+#include "SaveManager.hxx"
 
 namespace sfxt::game {
 
@@ -109,7 +110,6 @@ void ForceSetting(std::uint8_t* data, const BattleLaunch& launch, std::span<cons
 	Each(data, kCharas, kCharaRecord, [&launch](std::uint8_t* chara, int index) {
 		const LaunchTeam& team = launch.teams[static_cast<std::size_t>(index / 2) % launch.teams.size()];
 		const Gems& gems = (index & 1 ? team.partner : team.point).gems; // the slots' order, as Fill sets them
-		At<std::uint32_t>(chara, 0x18) = 0;
 		std::memcpy(chara + 0x50, gems.data(), sizeof gems);
 		At<std::uint16_t>(chara, 0x5A) = 0;
 		At<std::uint32_t>(chara, 0x68) = 0;
@@ -159,7 +159,7 @@ constexpr std::size_t kSaveOptions = 0x08, kOptionTeamMode = 0x40;
 
 struct Launcher {
 	// The functions only a Versus launch calls (VAs resolved in the image) and the two detoured ones' trampolines.
-	std::uintptr_t requestCreate = 0, saveDataManager = 0;
+	std::uintptr_t requestCreate = 0;
 	const std::uint8_t* settingDefaults = nullptr;
 	void* created = nullptr;
 	void* started = nullptr;
@@ -173,14 +173,13 @@ struct Launcher {
 Launcher s_launcher;
 
 using RequestCreateFn = void(__stdcall*)(void* mode);
-using SaveManagerFn = std::uint8_t*(__cdecl*)();
 using EventFn = void(__thiscall*)(void* mode, void* message);
 
 // create-request with this machine's inputs replaced: the device list (fill::ForcedDevices) and the team mode option
 // (written and put back around the call; the save is not marked changed).
 void CreateRequest(void* mode) {
-	std::uint8_t* manager = reinterpret_cast<SaveManagerFn>(s_launcher.saveDataManager)();
-	std::uint8_t* options = manager ? *reinterpret_cast<std::uint8_t**>(manager + kSaveOptions) : nullptr;
+	const std::optional<std::uintptr_t> part = SavePart(kSaveOptions);
+	auto* options = part ? reinterpret_cast<std::uint8_t*>(*part) : nullptr;
 	const int teamMode = options ? At<int>(options, kOptionTeamMode) : 0;
 	if (options) At<int>(options, kOptionTeamMode) = kLaunchTeamModeIndex;
 	else GameLog("match: no game options to read the team mode from");
@@ -260,17 +259,15 @@ std::optional<FlowRowName> SkipSelectScreens(const FlowRowName& asked) {
 
 void InstallVersusLaunch(HookSet& hooks, const BattleAddresses& addresses, const void* image) {
 	const auto& v = addresses.versus;
-	// The called functions must be what the table says; the detoured ones HookSet checks itself.
-	for (const Code* code : {&v.requestCreate, &v.saveDataManager}) {
-		if (!code->Present() || !PatternMatchesAt(code->prologue, Resolve(code->va, image))) {
-			GameLog("match: a function Versus launches call is not in place (%08zx): no launches", static_cast<std::size_t>(code->va));
-			return;
-		}
+	// The called functions must be what the table says; the detoured ones HookSet checks itself. The save data manager's
+	// getter is SaveManager's check.
+	if (!v.requestCreate.Present() || !PatternMatchesAt(v.requestCreate.prologue, Resolve(v.requestCreate.va, image))) {
+		GameLog("match: a function Versus launches call is not in place (%08zx): no launches", static_cast<std::size_t>(v.requestCreate.va));
+		return;
 	}
 	if (!fill::Install(hooks, addresses, image)) return;
 	auto at = [image](const Code& code) { return reinterpret_cast<std::uintptr_t>(Resolve(code.va, image)); };
 	s_launcher.requestCreate = at(v.requestCreate);
-	s_launcher.saveDataManager = at(v.saveDataManager);
 	s_launcher.settingDefaults = Resolve(v.settingDefaults.va, image);
 	s_launcher.created = Resolve(v.created.va, image);
 	s_launcher.started = Resolve(v.started.va, image);

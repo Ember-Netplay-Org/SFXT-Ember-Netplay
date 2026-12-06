@@ -59,7 +59,7 @@ std::optional<LaunchRefusal> CheckLaunch(const BattleLaunch& launch);
 
 // The set of Setting fields a launch forces, as a version: a build id names it, so two copies that force different
 // fields never meet in a room (EMBER_VERSUS_RE Q7). Bump it with any change to the table in VersusLaunch.cxx.
-constexpr const char* kVersusSettingFormat = "versus-setting/3";
+constexpr const char* kVersusSettingFormat = "versus-setting/4";
 
 // What create-request reads from this machine, as a launch hands it over (EMBER_VERSUS_RE Q1, C 0x9A4A80): the device of
 // each of the four slots (side 1's two, side 2's two; two different devices on one side make two players there), and
@@ -70,8 +70,9 @@ constexpr int kLaunchPlayers = 2;
 
 // Writes every field of a Setting the launch forces (the table in VersusLaunch.cxx) into `data`, a Setting with its
 // three vectors as the game's create-request built it: rules, seed, the screen group, the +0x104 block (`defaults`:
-// the game's own table), the per-machine heap words of the side records and chara infos, gems off, voice 0, and every
-// player human with the device of its index. The fighters, stage and BGM are the game's own writers' (Fill).
+// the game's own table), the per-machine heap words of the side records and chara infos, gems off, and every
+// player human with the device of its index. The fighters, their voices, the stage and BGM are the game's own writers'
+// (Fill), and their chara +0x18 voice stays what Fill wrote it as: never this function's.
 void ForceSetting(std::uint8_t* data, const BattleLaunch& launch, std::span<const std::uint8_t, setting::kScreenDefaultsSize> defaults);
 // The Setting's player records.
 int PlayerRecords(const std::uint8_t* data);
