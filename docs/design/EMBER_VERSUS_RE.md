@@ -230,7 +230,7 @@ handler (S 0x9A8D00 = `versusCharaFinished`), which fills it from a select slot:
 | +0x04 / +0x08 | costume / colour | slot +0x1C / +0x20 | room pick |
 | +0x0C | slot +0x4C | | 1 |
 | +0x10 / +0x14 | slot +0x54 / +0x58 | | 0 (ctor) |
-| +0x18 | per-character voice from the local `SoundSettings` vector | local option | 0 (ctor) |
+| +0x18 | per-character voice from the local `SoundSettings` vector | local option | the launch's voice (the seat carries it) |
 | +0x1C | partner flag (`slot+0x5C == 0`) | | `slot & 1` |
 | +0x20 / +0x24 | 0xFFFF0000 (ctor) | | ctor |
 | +0x28..+0x4F | 40 bytes of costume customisation (slot +0x24..+0x4B); also the "custom data" `SetVersusCharas` hands the VS screen | slot | 0 (ctor) |
