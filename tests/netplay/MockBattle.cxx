@@ -138,17 +138,18 @@ std::uint64_t MockBattle::LiveHash(HashScope scope) const
 	return Hash(Capture(), scope);
 }
 
-void MockBattle::Advance(const FrameInputs& inputs, FramePass pass)
+void MockBattle::Advance(const BattleFrame& frame, FramePass pass)
 {
 	if (onAdvance_) onAdvance_(world_.frame, pass);
 	++calls_.advances;
 	if (pass != FramePass::Live) ++calls_.resimulated;
 	++callsSinceStart_;
-	for (const SfxtInput& machine : inputs.machine) {
+	for (const SfxtInput& machine : frame.inputs.machine) {
 		const bool padsGiven = machine.pad[0] != 0 || machine.pad[1] != 0;
 		if (machine.prompt != 0 || (InputsIgnored() && padsGiven)) ++inputViolations_;
 	}
-	Simulate(inputs);
+	if (frame.introSkip) ++introSkips_;
+	Simulate(frame.inputs);
 }
 
 void MockBattle::Simulate(const FrameInputs& inputs)

@@ -304,17 +304,18 @@ bool GameBattle::Load(int slotIndex) {
 	return true;
 }
 
-void GameBattle::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) {
+void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass pass) {
 	if (failure_) return;
 	AssertGameThread();
 	if (!system_) return static_cast<void>(Fail(GameFailure::NotBound));
-	if (watch_) watch_->Fed(inputs);
+	if (watch_) watch_->Fed(frame.inputs);
 	const bool readsInputs = !InputsIgnored();
 	fought_ = fought_ || readsInputs;
 	if (readsInputs) lastRestorable_ = held_;
 	const bool rewindable = held_ - lastRestorable_ <= game::kRollbackReach;
-	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(inputs), PassOf(pass), rewindable};
+	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(frame.inputs), PassOf(pass), rewindable, frame.introSkip};
 	game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
+	const game::IntroSkip::FrameScope introSkip(modules_.introSkip, step.skipIntro);
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
 	++held_;
 	++counts_.frames;

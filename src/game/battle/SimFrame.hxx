@@ -44,8 +44,9 @@ enum class SimPass {
 
 // One frame to run: the battle's input director (BattleExtras::InputDetail), the GGPO frame whose state it starts from,
 // whether the battle has fought yet (the sounds' frame numbering: BattleSound::FrameInfo), the pads every director slot
-// reads, the pass, and whether a load may still put the battle back before this frame (a frame that reads the players'
-// inputs ran within a rollback's reach: BattleEffects' stage effect guard trips only then).
+// reads, the pass, whether a load may still put the battle back before this frame (a frame that reads the players'
+// inputs ran within a rollback's reach: BattleEffects' stage effect guard trips only then), and whether the frame skips
+// the intro (the session's decision from the players' prompt bits: IntroSkip).
 struct SimStep {
 	std::uint8_t* inputDirector = nullptr;
 	int frame = 0;
@@ -53,6 +54,7 @@ struct SimStep {
 	SlotPads pads;
 	SimPass pass = SimPass::Live;
 	bool rewindable = true;
+	bool skipIntro = false;
 };
 
 class SimFrame {

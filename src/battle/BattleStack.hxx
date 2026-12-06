@@ -2,8 +2,8 @@
 
 // Everything a battle under the rollback core needs, made once per process in the order of
 // docs/design/EMBER_ROLLBACK_INGAME.md section 0: one HookSet with the battle driver's two hooks, PadIo, BattleSound,
-// HudUndo, BattleEffects and BattlePatches, verified and committed in ONE transaction after the port base's; then the
-// engine calls and GameBattle over them. The stack lives for the process and is the ONE composition of the core's hooks:
+// HudUndo, BattleEffects, BattlePatches and IntroSkip, verified and committed in ONE transaction after the port base's;
+// then the engine calls and GameBattle over them. The stack lives for the process and is the ONE composition of the core's hooks:
 // whoever drives battles (NetplayBattle in the product, lab/SyncTestLab in a lab build) builds on it and registers
 // itself with game::SetBattleDriver. Game thread.
 
@@ -19,6 +19,7 @@
 #include "game/battle/BattleSound.hxx"
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/HudUndo.hxx"
+#include "game/battle/IntroSkip.hxx"
 #include "game/battle/PadIo.hxx"
 #include "netplay/NetplayLog.hxx"
 
@@ -49,6 +50,7 @@ private:
 	game::HudUndo hud_;
 	game::BattleEffects effects_;
 	game::BattlePatches patches_;
+	game::IntroSkip introSkip_;
 	std::optional<game::GameEngineCalls> engine_;
 	std::optional<GameBattle> game_;
 };

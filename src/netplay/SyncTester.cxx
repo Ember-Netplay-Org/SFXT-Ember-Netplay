@@ -18,8 +18,8 @@ int ClampedDistance(int distance)
 } // namespace
 
 SyncTester::SyncTester(BattleGame& game, const Config& config)
-	: game_(game), config_(config), ringSize_(ClampedDistance(config.distance) + 1), schedule_(config.scheduleSeed),
-	  ring_(static_cast<std::size_t>(ringSize_))
+	: game_(game), config_(config), ringSize_(ClampedDistance(config.distance) + 1 + kIntroSkipConfirmLag),
+	  schedule_(config.scheduleSeed), ring_(static_cast<std::size_t>(ringSize_))
 {
 	config_.distance = ClampedDistance(config.distance);
 	std::string why;
@@ -32,11 +32,24 @@ SyncTester::SyncTester(BattleGame& game, const Config& config)
 	ScheduleNextCheck();
 }
 
+// The frame whose confirmed inputs decide frame `frame`'s intro skip: kIntroSkipConfirmLag before it, or none at the
+// start of a battle.
+const FrameInputs* SyncTester::IntroSkipInputs(int frame)
+{
+	const int earlier = frame - kIntroSkipConfirmLag;
+	return earlier < 0 || frame - earlier >= ringSize_ ? nullptr : &At(earlier).inputs;
+}
+
 bool SyncTester::Step(const FrameInputs& inputs)
 {
 	if (report_.verdict != Verdict::Clean) return false;
 	At(frame_).inputs = inputs;
-	game_.Advance(GameInputs(inputs, game_.InputsIgnored()), FramePass::Live);
+	const bool introSkip = IntroSkipDecision(IntroSkipInputs(frame_));
+	if (introSkip) {
+		if (stats_.firstIntroSkip < 0) stats_.firstIntroSkip = frame_;
+		++stats_.introSkips;
+	}
+	game_.Advance(GameInputs(inputs, game_.InputsIgnored(), introSkip), FramePass::Live);
 	++frame_;
 	if (!SaveFrame(frame_)) return false; // also reports a failure the Advance latched
 	if (frame_ < nextCheck_) return true;
@@ -124,17 +137,17 @@ bool SyncTester::Check(int from, int now)
 	if (config_.mispredict) {
 		if (!Restore(from, depth)) return false;
 		for (int frame = from; frame < now; ++frame) {
-			PlayChecked(Perturbed(At(frame).inputs, frame, config_.perturbSeed));
+			PlayChecked(Perturbed(At(frame).inputs, frame, config_.perturbSeed), frame);
 			if (!Healthy(frame, depth)) return false;
 		}
 	}
 	return CheckRestore(from, depth) && CheckReplay(from, now);
 }
 
-// One replayed frame, as every pass plays it.
-void SyncTester::PlayChecked(const FrameInputs& inputs)
+// One replayed frame, as every pass plays it: on the same intro-skip decision its first play took.
+void SyncTester::PlayChecked(const FrameInputs& inputs, int frame)
 {
-	game_.Advance(GameInputs(inputs, game_.InputsIgnored()), FramePass::Check);
+	game_.Advance(GameInputs(inputs, game_.InputsIgnored(), IntroSkipDecision(IntroSkipInputs(frame))), FramePass::Check);
 }
 
 // Restores `from` and checks that it is what was saved.
@@ -154,7 +167,7 @@ bool SyncTester::CheckReplay(int from, int now)
 {
 	const int depth = now - from;
 	for (int frame = from; frame < now; ++frame) {
-		PlayChecked(At(frame).inputs);
+		PlayChecked(At(frame).inputs, frame);
 		if (!SaveTo(ScratchSlot(), frame + 1, depth)) return false;
 		++stats_.compared;
 		if (game_.HashSlot(ScratchSlot(), HashScope::Local) == At(frame + 1).hash) continue;

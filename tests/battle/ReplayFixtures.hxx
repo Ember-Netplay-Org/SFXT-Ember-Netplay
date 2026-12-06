@@ -89,6 +89,11 @@ inline std::vector<netplay::FrameInputs> SampleFrames(int count)
 		inputs.machine[0].pad[0] = static_cast<std::uint16_t>((frame / 7) % 5 == 0 ? 0 : 0x0100u << ((frame / 7) % 4));
 		inputs.machine[0].pad[1] = static_cast<std::uint16_t>(frame % 97 == 0 ? 0x8000u : 0);
 		inputs.machine[1].pad[0] = static_cast<std::uint16_t>((frame / 11) % 3 == 0 ? 0x0004u : 0x0008u | 0x0200u);
+		// The intro's ask on both machines for a stretch, and P2's rematch bit later: a replay keeps prompt bits, and
+		// a change in one splits a run.
+		const std::uint32_t intro = frame >= 60 && frame < 80 ? netplay::kPromptSkipIntro : 0;
+		inputs.machine[0].prompt = intro;
+		inputs.machine[1].prompt = intro | (frame >= 100 && frame < 140 ? 0x20000000u : 0);
 	}
 	return frames;
 }

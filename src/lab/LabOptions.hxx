@@ -31,6 +31,9 @@
 //   SFXT_LAB_FRAME_DUMPS=<a>-<b>[,...]       with the record: both scopes' hashed bytes of these frames as state dumps
 //   SFXT_LAB_GAUGE=full                      each team's Cross Gauge at three bars before every update (lab/TeamWatch): the
 //                                            bot's Super Arts, Cross Arts and Cross Assaults happen
+//   SFXT_LAB_INTRO_SKIP=both|p1|p2           the intro-skip request in the frames whose inputs the battle ignores (the
+//                                            intro's, until the first fight frame): both players ask, or one only (the
+//                                            intro must then play out alike). A synctest run proves the skip's state.
 //   SFXT_LAB_STREAM=<frame>,<count>          with SFXT_GRAB=1: at that battle frame the lab asks the grab for a stream of
 //                                            <count> presented frames (<data dir>\grabs\lab-b<battle>-n<depth>.frames),
 //                                            each tagged with the battle frame it shows, for tools/frame-pair.py (a
@@ -96,6 +99,8 @@ struct LabOptions {
 	DevSwitches dev;                                // the frame record and the sound lines among them
 	std::vector<std::pair<int, int>> trace;         // SFXT_LAB_TRACE: battle frame ranges, inclusive
 	bool gaugeFull = false;                         // SFXT_LAB_GAUGE=full
+	// SFXT_LAB_INTRO_SKIP: whose intro-skip request the frames carry until the first fight frame (0 none, 1 P1, 2 P2, 3 both).
+	unsigned introSkip = 0;
 	struct Stream {
 		int frame = 0, count = 0;
 	};

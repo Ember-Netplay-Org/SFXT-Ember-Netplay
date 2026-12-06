@@ -198,6 +198,13 @@ public:
 	// The inputs the game got on each frame, final once confirmed (a replay's frames); kept after Close until the next
 	// Start.
 	const InputHistory& Inputs() const { return run_.inputs; }
+
+	// This machine's player asked for the fight's intro to be skipped (a Start press the menu pads' update saw before
+	// Start left them): the session carries the request beside its pads until ResetIntroSkip (the fight begins, or a new
+	// battle is armed). The intro skips on the first frame both machines' confirmed requests decide it.
+	void WantIntroSkip() { run_.introSkipWanted = true; }
+	void ResetIntroSkip() { run_.introSkipWanted = false; }
+	bool IntroSkipWanted() const { return run_.introSkipWanted; }
 	const Stats& GetStats() const { return run_.stats; }
 
 	// The seat the last Start took; kept after Close until the next Start.
@@ -354,6 +361,7 @@ private:
 		Stats stats;
 		Window window;
 		FrameInputs lastInputs{};
+		bool introSkipWanted = false; // this machine's player's request, until the fight begins
 		Failure failure = Failure::None;
 		std::string failureReason;
 		int disconnectTimeoutMs = 0; // the open interruption's, 0 when none

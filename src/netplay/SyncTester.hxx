@@ -94,6 +94,8 @@ public:
 		int checks = 0;                 // rollbacks run
 		std::uint64_t compared = 0;     // replayed frames compared, restores included
 		int deepest = 0;                // the deepest check run
+		int introSkips = 0;             // frames played with the intro's skip decided
+		int firstIntroSkip = -1;        // the first of them
 		std::array<int, kMaxDistance + 1> checksAt{}; // checks per depth (a mispredicted check counts once)
 	};
 
@@ -118,6 +120,8 @@ private:
 	};
 
 	int RingSlot(int frame) const { return frame % ringSize_; }
+	// The confirmed inputs that decide `frame`'s intro skip (SfxtInput.hxx's kIntroSkipConfirmLag), or null before them.
+	const FrameInputs* IntroSkipInputs(int frame);
 	int ScratchSlot() const { return ringSize_; }
 	Entry& At(int frame) { return ring_[static_cast<std::size_t>(RingSlot(frame))]; }
 
@@ -129,7 +133,7 @@ private:
 	int OldestRestorable(int now, int depth);
 	void ScheduleNextCheck();
 	int Random(int from, int to); // inclusive
-	void PlayChecked(const FrameInputs& inputs);
+	void PlayChecked(const FrameInputs& inputs, int frame);
 	bool Check(int from, int now);
 	bool CheckRestore(int from, int depth);
 	bool CheckReplay(int from, int now);

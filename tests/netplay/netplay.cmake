@@ -11,6 +11,10 @@ sfxt_add_unit_test(NAME SfxtNetplayCheckpointLog LABELS unit SOURCES checkpoint_
 # The inputs a replay records (docs/design/EMBER_REPLAYS.md section 3): final once played and confirmed, never changed after.
 sfxt_add_unit_test(NAME SfxtNetplayInputHistory LABELS unit SOURCES input_history_test.cxx LIBS sfxt_netplay doctest::doctest STD 20
     TIMEOUT 15)
+# The intro's skip: both machines must ask, from inputs every machine has confirmed, and the ask never reaches the pads.
+sfxt_add_unit_test(NAME SfxtNetplayIntroSkip LABELS unit SOURCES intro_skip_test.cxx LIBS sfxt_netplay_mock STD 20
+    TIMEOUT 15)
+
 # Two-way rift pacing on simulated time (R1 e): no clock, no sockets.
 sfxt_add_unit_test(NAME SfxtNetplayFramePacer LABELS unit SOURCES frame_pacer_test.cxx LIBS sfxt_netplay STD 20 TIMEOUT 15)
 

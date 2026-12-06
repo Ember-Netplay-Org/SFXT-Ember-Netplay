@@ -196,6 +196,8 @@ void SyncTestLab::Summary() {
 	const netplay::SyncTester::Stats& st = tester_->Statistics();
 	netplay::Logf(log_, "lab: synctest checks %d, frames compared %llu, deepest %d", st.checks, static_cast<unsigned long long>(st.compared),
 	              st.deepest);
+	if (st.firstIntroSkip >= 0)
+		netplay::Logf(log_, "lab: the intro's skip was decided at frame %d (%d frames played with it)", st.firstIntroSkip, st.introSkips);
 	for (std::size_t depth = 1; depth < st.checksAt.size(); ++depth) {
 		if (st.checksAt[depth])
 			netplay::Logf(log_, "lab: depth %zu: %d checks, %zu frames replayed", depth, st.checksAt[depth],
@@ -219,6 +221,10 @@ int SyncTestLab::Frame() {
 	netplay::FrameInputs inputs{};
 	for (std::size_t slot = 0; slot < pads.size(); ++slot) inputs.machine[slot].pad[0] = pads[slot];
 	const bool fight = !probe_->InputsIgnored();
+	// SFXT_LAB_INTRO_SKIP: the players' asks, on the ignored frames of the intro (as Start during a fight's intro would
+	// send them). The skip lands kIntroSkipConfirmLag frames after both are in.
+	for (std::size_t machine = 0; machine < inputs.machine.size(); ++machine)
+		if (!fight && (options_.introSkip & (1u << machine))) inputs.machine[machine].prompt |= netplay::kPromptSkipIntro;
 	if (!tester_->Step(inputs)) {
 		const int result = game_->LastUpdateResult();
 		Mismatch();

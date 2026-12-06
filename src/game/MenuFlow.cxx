@@ -11,6 +11,7 @@
 
 #include "GameLog.hxx"
 #include "GameString.hxx"
+#include "battle/IntroSkip.hxx"
 
 namespace sfxt::game {
 
@@ -508,6 +509,14 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	// Start pauses Versus on this machine alone: in a netplay battle the other kept playing and the two never matched
 	// again (a frozen checksum in a player's log). Held, pressed and repeat.
 	if (!ember) return;
+	// Before Start leaves them: the intro's skip is asked with Start, and Ember's battles carry that ask in the frame's
+	// prompt bits (netplay/SfxtInput.hxx, game/battle/IntroSkip).
+	for (int pad = 0; pad < 4; ++pad) {
+		if (static_cast<std::int32_t>(entries[pad * kPadWords]) < 0) continue;
+		const std::uint32_t held = entries[static_cast<std::size_t>(pad) * kPadWords + 1];
+		const std::uint32_t pressed = entries[static_cast<std::size_t>(pad) * kPadWords + 2];
+		if ((held | pressed) & kStartButton) IntroSkip::NoteStartPress();
+	}
 	for (int pad = 0; pad < 4; ++pad)
 		EachButtonWord(entries, pad, [](std::uint32_t& word) { word &= ~kStartButton; });
 }

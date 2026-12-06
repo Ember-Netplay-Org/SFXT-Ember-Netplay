@@ -187,6 +187,7 @@ private:
 	std::optional<Ending::Kind> endKind_;    // decided as it happened (result, failure, leave)
 	bool sessionStarted_ = false;
 	int localSide_ = 0;
+	bool localFighter_ = false; // this machine has a fighter in the match (a watcher or a replay has none)
 	bool fought_ = false;                    // a frame that reads the players' inputs has been played (X4's line)
 	int stalledAfterResult_ = 0;             // updates in a row GGPO held after the result
 	std::optional<BattleResult> result_;     // taken, not yet handed over

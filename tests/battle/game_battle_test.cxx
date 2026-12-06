@@ -126,7 +126,7 @@ void AFailedStepLatchesAndTheGameIsNeverCalledAgain() {
 	const int updates = b.updates;
 	CHECK(!game.Save(1, frame));
 	CHECK(!game.Load(1));
-	game.Advance(Scripted(frame), FramePass::Live);
+	game.Advance(sfxt::netplay::GameInputs(Scripted(frame), false), FramePass::Live);
 	game.AfterFrame();
 	CHECK(clock.steps.empty());
 	CHECK_EQ(b.updates, updates);
