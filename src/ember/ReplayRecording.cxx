@@ -234,6 +234,7 @@ bool ReplayRecording::Queue(std::string_view bytes)
 void ReplayRecording::Close(bool keep)
 {
 	if (!file_) return;
+	recorder_.Abandon(); // a no-op after Finish; a dropped file's recording ends here, so the next match records
 	sfxt::crash::RecordingReplay().Clear();
 	writer_.Submit([file = file_, keep]() -> JobThread::Apply {
 		if (!keep) {

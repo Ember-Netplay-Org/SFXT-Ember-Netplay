@@ -42,6 +42,9 @@ public:
 	// The frames held back and the checkpoints they reach, then the end; the sink is let go. A recording whose frames
 	// stopped early (Lost) ends Cut, whatever `end` says.
 	void Finish(replay::End end, std::span<const netplay::Checkpoint> checkpoints);
+	// Lets the sink go with nothing more written: the file is thrown away (a copy that only watches the match). The next
+	// Begin starts a new recording.
+	void Abandon() { sink_ = nullptr; }
 
 	bool Recording() const { return static_cast<bool>(sink_); }
 	// Frames read from the history: written, or held for the next batch.

@@ -174,3 +174,15 @@ TEST_CASE("a sink that refuses the start records nothing")
 	CHECK(!recorder.Begin(SampleHeader(), [](std::string_view) { return false; }));
 	CHECK(!recorder.Recording());
 }
+
+TEST_CASE("an abandoned recording lets the next match record")
+{
+	// A copy that watched a match drops that match's file; its own next match is recorded.
+	ReplayRecorder recorder;
+	std::string watched, played;
+	REQUIRE(recorder.Begin(SampleHeader(), Into(watched)));
+	recorder.Abandon();
+	CHECK(!recorder.Recording());
+	CHECK(recorder.Begin(SampleHeader(), Into(played)));
+	CHECK(recorder.Recording());
+}
