@@ -96,6 +96,9 @@ private:
 	std::thread thread_;
 };
 
+// The shell's Stop watching asks (AskReplayStop), for the service's status tick.
+StopAsk s_stopAsk;
+
 class SfxtReplays final : public ember::game::Replays {
 public:
 	bool Ready() override { return RoomBattles().Playback().Ready() && status_.step == Step::Idle; }
@@ -115,6 +118,7 @@ public:
 		Say({}, false);
 		status_.step = Step::Playing;
 		++status_.logOpens;
+		NewView(true);
 	}
 
 	void Tick(bool, bool) override
@@ -122,13 +126,21 @@ public:
 		if (status_.step != Step::Playing || RoomBattles().Playback().Playing()) return;
 		status_.step = Step::Idle;
 		++status_.returns;
+		NewView(false);
 		if (const std::optional<ReplayPlayback::Played> played = RoomBattles().Playback().TakePlayed(); played && played->apartFrom)
 			Say("This replay did not play as it was recorded, from frame " + std::to_string(*played->apartFrom) + " on.", true);
 		WantListing(); // a replay that was playing as it was recorded may have ended since
 	}
 
-	void TickPlayback(int, int, bool) override {}
-	const sf4e::replaytransport::View& Playback() override { return transport_; }
+	// Each status tick, before the runtime publishes Playback(): Stop acts while the replay's session plays, and an ask
+	// for this playback stops it. The pad's View is read by the shell's pad update (SfxtShell), not here.
+	void TickPlayback(int, int, bool) override
+	{
+		ReplayPlayback& playback = RoomBattles().Playback();
+		view_.armed = view_.playback && playback.Stoppable();
+		if (s_stopAsk.Take(view_.session) && view_.armed) playback.Stop();
+	}
+	const sf4e::replaytransport::View& Playback() override { return view_; }
 	std::shared_ptr<const sf4e::replaylane::Lanes> PlaybackLanes() override { return nullptr; }
 
 	fs::path ArchivePath() override { return RoomBattles().ReplaysFolder(); }
@@ -155,8 +167,19 @@ private:
 		status_.noticeError = error;
 	}
 
+	// The playback the runtime publishes: a new session as each replay starts and as it ends (asks made under the
+	// last one are then stale), playing in between, with what SFxT's replay player offers (ReplayOffer: Stop watching).
+	void NewView(bool playing)
+	{
+		view_ = {};
+		view_.session = ++sessions_;
+		view_.playback = playing;
+		view_.offer = ember::game::ReplayOffer(ember::game::Game().caps);
+	}
+
 	sf4e::replaystore::Status status_;
-	const sf4e::replaytransport::View transport_{};
+	sf4e::replaytransport::View view_{};
+	std::uint32_t sessions_ = 0;
 	// Never destroyed, as the library's own lister: a process that ends without the runtime's StopListing must not end
 	// on a thread still joinable.
 	Lister& lister_ = *new Lister;
@@ -169,6 +192,11 @@ SfxtReplays s_replays;
 ember::game::Replays& SfxtReplaysService()
 {
 	return s_replays;
+}
+
+void AskReplayStop(std::uint32_t session)
+{
+	s_stopAsk.Ask(session);
 }
 
 } // namespace sfxte

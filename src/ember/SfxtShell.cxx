@@ -7,6 +7,7 @@
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPads.hxx"
+#include "ember/SfxtReplays.hxx"
 #include "ember/SfxtSelectionScreen.hxx"
 #include "ember/SfxtTraining.hxx"
 #include "ember/SfxtTrainingLayer.hxx"
@@ -203,6 +204,22 @@ void DrawOpenHint(const Snapshot& snapshot, const sf4e::ui::OverlayPresentation&
 	sf4e::ui::DrawShortcutHint(sf4e::ui::ShortcutHintAlpha(hint.Left(due, GetTickCount64() / 1000.0)));
 }
 
+// Stop watching over a replay whose session plays, Ember's menu hidden (SfxtReplays.hxx: Capabilities::replayStop): Esc
+// asks it with the game window in front, as the pad's View does in the pad update (HoldsMenuPads), and "View / Esc:
+// Stop watching" shows at the top of the picture for the fight's first seconds, fading as the open hint does.
+void FollowReplayStop(const sf4e::replaytransport::View& playback)
+{
+	static sf4e::ui::TimedHint hint(sf4e::ui::ShortcutHintSeconds);
+	const bool acts = StopActs(playback);
+	const ImGuiIO& io = ImGui::GetIO();
+	if (acts && overlay::GameWindowFocused() && !io.WantTextInput && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+		AskReplayStop(playback.session);
+	const float alpha = sf4e::ui::ShortcutHintAlpha(hint.Left(acts, GetTickCount64() / 1000.0));
+	if (alpha <= 0) return;
+	const std::string text = std::string("View / Esc: ") + sf4e::loc::T("room.stop_watching");
+	sf4e::ui::DrawPassiveHint("Ember replay stop", text.c_str(), 44, alpha);
+}
+
 // Ember's match HUD over a room's fight, as SF4 Ember draws it (the library's MatchStripOf and DrawMatchLayer): the
 // players' names and marks, the score and the link while Ember's menu is hidden and the player shows the HUD, laid out
 // around SFxT's battle HUD (SfxtProduct's ember::BattleHud: the split layout's plates cover the game's PLAYER1 and PLAYER2
@@ -268,6 +285,7 @@ overlay::OverlayUi::Shown Draw()
 	} else {
 		shell.host.Background(snapshot, shell.game, quickLines, seat);
 		DrawOpenHint(snapshot, presentation);
+		FollowReplayStop(snapshot.replays.playback);
 	}
 	const bool trainingHolds = traininglayer::Draw(snapshot, presentation.Visible(), shell.host.Shell().UnreadChat(), overlay::GameWindowFocused());
 	s_menuPads.Publish(presentation.Visible(), shell.openRequest);
@@ -302,6 +320,13 @@ bool HoldsMenuPads()
 		const bool allowed = input::ControllerOpensMenu(snapshot->menuContext) && snapshot->inputCapture == input::Capture::Idle;
 		if (start.Update(allowed, pad.physical) && (overlay::GameWindowFocused() || s_menuPads.StartOpens()))
 			s_menuPads.Request(sf4e::ui::MenuPads::Kind::Controls);
+		// A fresh View over a replay whose session plays is Stop watching's (FollowReplayStop), while Ember's menu does
+		// not hold the pad.
+		static bool viewHeld = false;
+		const bool view = (pad.physical & input::xinput::View) != 0;
+		if (view && !viewHeld && !s_menuPads.Holds() && StopActs(snapshot->replays.playback))
+			AskReplayStop(snapshot->replays.playback.session);
+		viewHeld = view;
 	}
 	const bool trainingHolds = traininglayer::PadUpdate(*snapshot, xinput, s_menuPads.Holds(), overlay::GameWindowFocused());
 	return s_menuPads.Holds() || chatHolds || trainingHolds || NativeMenuLocked(*snapshot);
@@ -332,12 +357,15 @@ void Released()
 	traininglayer::Release();
 }
 
-// A key press at a main menu a room locks is kept from the game, as its pads are (a release still reaches it).
-bool TakesKey(unsigned message, unsigned)
+// Kept from the game: a key press at a main menu a room locks, as its pads are (a release still reaches it), and Esc,
+// pressed and released, while a replay's Stop watching acts on it (FollowReplayStop).
+bool TakesKey(unsigned message, unsigned key)
 {
-	if (!EmberRuntimeRunning() || message != WM_KEYDOWN) return false;
+	if (!EmberRuntimeRunning()) return false;
 	const auto snapshot = facade::GetRuntimeSnapshotShared();
-	return snapshot && NativeMenuLocked(*snapshot);
+	if (!snapshot) return false;
+	if (key == VK_ESCAPE && StopActs(snapshot->replays.playback)) return true;
+	return message == WM_KEYDOWN && NativeMenuLocked(*snapshot);
 }
 
 float InterfaceScale()

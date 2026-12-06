@@ -10,7 +10,8 @@
 //   replay    a whole match recorded on P1 as it is played (docs/design/EMBER_REPLAYS.md), then played again on a third
 //             machine with no peer (netplay::ReplaySeat): every checkpoint equal frame for frame, the same result, the
 //             battle leaves once the file's last frame is played; the file cut short (a crash while it was written)
-//             plays to its cut and stops there
+//             plays to its cut and stops there; the whole file stopped by the player a third of the way in leaves on
+//             LeaveReason::ReplayStopped at that frame, alike up to there, and ends left
 
 #include <winsock2.h>
 #include <windows.h>
@@ -20,6 +21,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -429,9 +431,10 @@ struct Playback {
 };
 
 // `replay` played on a fresh machine as ember/ReplayPlayback plays it: armed on its seed, its battle launched, the
-// session started on a ReplaySeat; stepped until the battle leaves. Its controller holds buttons the whole time: a
-// replay plays the recorded inputs only.
-Playback PlayBack(const sfxt::replay::Replay& replay) {
+// session started on a ReplaySeat; stepped until the battle leaves, at the file's end or, with `stopAt`, once the
+// session reaches that frame, where the player stops watching (ReplayPlayback::Stop). Its controller holds buttons the
+// whole time: a replay plays the recorded inputs only.
+Playback PlayBack(const sfxt::replay::Replay& replay, std::optional<int> stopAt = std::nullopt) {
 	Machine m("replay");
 	CHECK(m.netplay.Arm(replay.header.launch.seed));
 	m.Launch();
@@ -451,8 +454,9 @@ Playback PlayBack(const sfxt::replay::Replay& replay) {
 			CHECK(!played.result);
 			played.result = result;
 		}
+		if (stopAt && m.netplay.Session().Frame() >= *stopAt) m.netplay.Leave(LeaveReason::ReplayStopped);
 	}
-	CHECK(Flow::leaves == std::vector<LeaveReason>{LeaveReason::ReplayEnded});
+	CHECK(Flow::leaves == std::vector<LeaveReason>{stopAt ? LeaveReason::ReplayStopped : LeaveReason::ReplayEnded});
 	CHECK(!m.netplay.Session().Failed());
 	played.frames = m.netplay.Session().Frame();
 	played.checkpoints.assign(m.netplay.Checkpoints().begin(), m.netplay.Checkpoints().end());
@@ -520,6 +524,20 @@ void AMatchPlayedAgainReachesItsRecordedStates() {
 	CHECK(partial.ending && partial.ending->kind == (resultBeforeTheCut ? Ending::Kind::Finished : Ending::Kind::Left));
 	std::printf("replay cut at byte %zu of %zu: %zu frames played, %zu checkpoints alike\n", low, bytes.size(), cut.frames.size(),
 	            partial.checkpoints.size());
+
+	// Stopped a third of the way in, before the result: the battle leaves on the player's stop at that frame, alike with
+	// the recording's checkpoints before it, with no failure and no result, and the match ends left.
+	const int stopAt = static_cast<int>(full.frames.size() / 3);
+	CHECK(stopAt < full.result->stateFrame);
+	const Playback stopped = PlayBack(full, stopAt);
+	CHECK_EQ(stopped.frames, stopAt);
+	std::vector<Checkpoint> beforeTheStop;
+	for (const Checkpoint& c : full.checkpoints)
+		if (c.frame < stopAt) beforeTheStop.push_back(c);
+	CheckSameCheckpoints(beforeTheStop, stopped.checkpoints);
+	CHECK(!stopped.result);
+	CHECK(stopped.ending && stopped.ending->kind == Ending::Kind::Left && stopped.ending->sessionStarted);
+	std::printf("replay stopped at frame %d of %zu: %zu checkpoints alike\n", stopAt, full.frames.size(), stopped.checkpoints.size());
 }
 
 } // namespace

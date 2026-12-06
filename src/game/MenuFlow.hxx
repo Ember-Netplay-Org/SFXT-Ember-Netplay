@@ -64,6 +64,7 @@ enum class LeaveReason {
 	LaunchFault, // the Request could not be built as the launch says
 	Developer,   // a developer's command
 	ReplayEnded, // a replay played its last recorded frame
+	ReplayStopped, // the player stopped watching a replay before its end (ember/ReplayPlayback::Stop)
 };
 const char* Describe(LeaveReason reason);
 
