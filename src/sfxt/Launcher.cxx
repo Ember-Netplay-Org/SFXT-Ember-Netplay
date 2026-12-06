@@ -69,8 +69,10 @@
 #include "net/VoiceLanguage.hxx"
 #include "patch/Patch.hxx"
 #include "DropInCore.hxx"
+#include "ember/SfxtBackdrop.hxx"
 #include "ember/SfxtLauncherWindow.hxx"
 #include "netplay/SettingsStore.hxx"
+#include "platform/MovieFrameService.hxx"
 
 namespace {
 
@@ -486,6 +488,11 @@ Outcome PlayFrom(const std::wstring& dir, const Launch& launch) {
 	}
 	Log(L"started %lu", pi.dwProcessId);
 	CloseHandle(pi.hThread);
+	// The menu backdrop's movie frames, decoded here on the game's request and never in the game, for as long as this
+	// start lasts (SfxtBackdrop.hxx, docs/design/EMBER_BACKDROP.md). Without it the backdrop shows the game's stills.
+	sf4e::platform::movie_frames::MovieFrameService movieFrames;
+	if (!movieFrames.Start(pi.dwProcessId, dir, sfxte::backdrop::Catalog().frames, [](const std::string& line) { Log(L"%hs", line.c_str()); }))
+		Log(L"movie frames: the mailbox could not be made; the backdrop shows the game's stills");
 	const auto ended = [&](gc::Finding finding) {
 		DWORD code = 0;
 		GetExitCodeProcess(pi.hProcess, &code);
