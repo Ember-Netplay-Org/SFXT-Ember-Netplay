@@ -1,12 +1,14 @@
 # Costumes and custom colours (docs/design/EMBER_COSTUMES.md). The game-facing half joins sfxt_game under its rule
-# (Windows and Detours only): the custom colours in the loaded save (CustomizeData) and the Customize editor Ember drives
-# (CustomizeEditor). A costume's picture has a pure half of its own (sfxt_preview_image: the box, the crop, the shrink,
+# (Windows and Detours only): the save data manager every save read starts from (SaveManager), the custom colours in the
+# loaded save (CustomizeData), the Customize editor Ember drives (CustomizeEditor) and the per-character voice option
+# (VoiceOptions). A costume's picture has a pure half of its own (sfxt_preview_image: the box, the crop, the shrink,
 # the PNG both ways, the framing rule, the cut-out's solve), so its test needs neither Direct3D nor the sidecar, and a
 # Direct3D half that reads the frames (PreviewCapture) and draws the figure over two backdrops (TwoBackdrops). The
 # shell side (sfxt_ember) drives the player's visits to the mode (SfxtCustomizeFlow, owned by SfxtCostumes), keeps the
 # pictures (SfxtLookCache, their names and stamp in SfxtLookStamp) and reads the save's colours for the payload and the
 # chips (SfxtSaveColours).
-target_sources(sfxt_game PRIVATE "${SFXT_GAME_DIR}/MemoryReader.cxx" "${SFXT_GAME_DIR}/CustomizeData.cxx" "${SFXT_GAME_DIR}/CustomizeEditor.cxx")
+target_sources(sfxt_game PRIVATE "${SFXT_GAME_DIR}/MemoryReader.cxx" "${SFXT_GAME_DIR}/SaveManager.cxx"
+    "${SFXT_GAME_DIR}/CustomizeData.cxx" "${SFXT_GAME_DIR}/CustomizeEditor.cxx" "${SFXT_GAME_DIR}/VoiceOptions.cxx")
 
 add_library(sfxt_preview_image STATIC "${SFXT_ROOT}/src/preview/PreviewImage.cxx" "${SFXT_ROOT}/src/preview/LookFit.cxx"
     "${SFXT_ROOT}/src/preview/CutOut.cxx")

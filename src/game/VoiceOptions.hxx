@@ -8,7 +8,6 @@
 // reads the game's loaded structure, never the save file, as it reads the custom colours (CustomizeData.hxx).
 // Game thread. Includes: the C++ library alone.
 
-#include "BattleAddresses.hxx"
 #include "MemoryReader.hxx"
 #include "Voice.hxx"
 
@@ -28,8 +27,6 @@ constexpr std::size_t kVoicesBegin = 0xF4, kVoicesEnd = 0xF8; // in the option d
 // or 2.
 std::optional<Voice> ReadVoice(const MemoryReader& memory, std::uintptr_t optionData, int fighter);
 
-// The save manager's address for the exe at `image`. Once.
-void InstallVoiceOptions(const BattleAddresses& addresses, const void* image = MainImage());
 // The live voice of chara `fighter` in this process (ReadVoice on the loaded option data); none before the save's
 // options are loaded.
 std::optional<Voice> SavedVoice(int fighter);

@@ -1,17 +1,10 @@
 // The player's per-character voice in the game's loaded save (VoiceOptions.hxx).
 #include "VoiceOptions.hxx"
 
-#include "CodePatch.hxx"
+#include "MemoryReader.hxx"
+#include "SaveManager.hxx"
 
 namespace sfxt::game {
-
-namespace {
-
-using SaveManagerFn = std::uint8_t*(__cdecl*)();
-
-SaveManagerFn s_saveManager = nullptr;
-
-} // namespace
 
 std::optional<Voice> ReadVoice(const MemoryReader& memory, std::uintptr_t optionData, int fighter) {
 	if (!optionData || fighter < 0) return std::nullopt;
@@ -24,16 +17,9 @@ std::optional<Voice> ReadVoice(const MemoryReader& memory, std::uintptr_t option
 	return static_cast<Voice>(*value);
 }
 
-void InstallVoiceOptions(const BattleAddresses& addresses, const void* image) {
-	s_saveManager = reinterpret_cast<SaveManagerFn>(Resolve(addresses.versus.saveDataManager.va, image));
-}
-
 std::optional<Voice> SavedVoice(int fighter) {
-	if (!s_saveManager) return std::nullopt;
-	const std::uint8_t* manager = s_saveManager();
-	if (!manager) return std::nullopt;
-	const auto option = ProcessMemory().Get<std::uint32_t>(reinterpret_cast<std::uintptr_t>(manager) + voiceoptions::kManagerOptions);
-	if (!option || !*option) return std::nullopt;
+	const std::optional<std::uintptr_t> option = SavePart(voiceoptions::kManagerOptions);
+	if (!option) return std::nullopt;
 	return ReadVoice(ProcessMemory(), *option, fighter);
 }
 

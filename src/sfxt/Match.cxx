@@ -29,6 +29,7 @@
 #include "game/CustomizeEditor.hxx"
 #include "game/GemUnits.hxx"
 #include "game/MenuPadHold.hxx"
+#include "game/SaveManager.hxx"
 #include "game/TrainingMode.hxx"
 #include "game/TrainingPads.hxx"
 #include "game/PortAddresses.hxx"
@@ -349,6 +350,7 @@ void InstallGameMenuHooks() {
 	}
 	static game::HookSet hooks;
 	const game::BattleAddresses& addresses = *game::BattleAddressesFor(*exe);
+	game::InstallSaveManager(addresses); // the save data manager every save read starts from
 	game::InstallMenuFlow(hooks, addresses, &MainMenuTakesInput);
 	game::InstallVersusLaunch(hooks, addresses);
 	game::InstallTrainingMode(hooks, addresses); // the game's Training without menus (docs/design/EMBER_TRAINING.md)
@@ -357,7 +359,6 @@ void InstallGameMenuHooks() {
 	game::InstallCustomizeData(hooks, addresses);   // the custom colours in the save (docs/design/EMBER_COSTUMES.md)
 	game::InstallCustomizeEditor(hooks, addresses); // the Customize editor Ember drives
 	game::InstallGemUnits(addresses);               // the gem units in the save (docs/design/EMBER_GEMS.md)
-	game::InstallVoiceOptions(addresses);           // the per-character voice in the save's options (docs/design/EMBER_VERSUS_RE.md Q7)
 	if (g_fastBoot) game::AddFlowRedirect({&FastBootRow});
 	const game::HookResult committed = hooks.Commit();
 	if (!committed) {
