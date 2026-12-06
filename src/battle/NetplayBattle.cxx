@@ -123,7 +123,7 @@ bool NetplayBattle::StartSession(const SessionPlan& plan, std::string* why) {
 	if (plan.watcherSyncDeadlineMs) config.watcherSyncDeadlineMs = plan.watcherSyncDeadlineMs;
 	config.log = log_;
 	watching_ = game_.Watch() != nullptr;
-	if (watching_) game_.Watch()->Begin(++sessions_, plan.localSide);
+	if (watching_) game_.Watch()->Begin(++sessions_, battle::Seat{plan.localSide, plan.watching});
 	if (!session_.Start(config, why)) {
 		CloseSession();
 		return false;
