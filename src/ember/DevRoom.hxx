@@ -19,6 +19,11 @@
 // guest who may be inside the colour editor: SFXT_DEV_EDIT); quit:<seconds>|quit-seat:<seconds>: this copy's game quits
 // instead, through ExitProcess on a thread of its own (EmberHost's exit hand-over).
 //
+// SFXT_DEV_ROOM=watcher[,<matches>]: a third copy joins with the invitation and, once table 1 plays, takes the busy table's
+// queue (or, with SFXT_DEV_WATCH=watch, Watch, then the queue once that game is over); it watches the game it waits out and
+// plays its matches once the room seats it (docs/design/EMBER_SPECTATE.md). SFXT_DEV_SET=<games> on the host gives the
+// table sets of first to that many games, whose rotation seats the queue; a fighter rotated off its seat is done.
+//
 // Every step logs one "dev room:" line; a step that does not happen in time logs why and the copy stays where it is.
 // Off unless SFXT_DEV_ROOM is set. Game thread (Ember's tick).
 //

@@ -26,6 +26,12 @@
 //   timeout (the fork sleeps on one). The timesync event is only logged:
 //   FramePacer paces from the rift.
 // * The disconnect tolerance is the library's (GgpoDisconnectTolerance).
+// * Watchers (docs/design/EMBER_SPECTATE.md): P1 streams every confirmed frame
+//   to the room's watchers (WatcherStreams), whose links never touch the
+//   fight. A watching session (Mode::Watch) plays that stream: the same
+//   confirmed inputs, so the same states. It saves every frame as a fighter's
+//   GGPO does, so the game's presentation keeps its regime, but never loads,
+//   and it hashes the checkpoints from those saves (RollbackSessionWatch.cxx).
 //
 // The session sets nothing process-wide. GGPO's assertion handler is the
 // host's crash path's to set (SFV Ember's rule), and the tests' own.
@@ -44,11 +50,13 @@
 #include "NetplayLog.hxx"
 #include "SavePool.hxx"
 #include "SfxtInput.hxx"
+#include "WatcherStreams.hxx"
 
 #include "GgpoTimeline.hxx"
 #include "RollbackHud.hxx"
 #include "sf4e__GgpoAbortLatch.hxx"
 #include "sf4e__GgpoGate.hxx"
+#include "SpectatorPolicy.hxx"
 
 #include <ggponet.h>
 
@@ -57,6 +65,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sfxt::netplay {
 
@@ -77,8 +86,14 @@ public:
 		// the real callback path (SyncTester is the synctest proper). All
 		// players are local, and the remotes, the delay and the tolerance do
 		// not apply.
-		enum class Mode { Peer, GgpoSyncTest } mode = Mode::Peer;
+		// Watch: this machine watches; remotes[0] is P1, whose stream it plays.
+		// The local player, the delay and the watchers do not apply.
+		enum class Mode { Peer, GgpoSyncTest, Watch } mode = Mode::Peer;
 		int syncTestDistance = 0;
+		// P1 of a peer session also streams to these (P2 ignores them), and
+		// waits this long for one to synchronize once a fighter has.
+		std::vector<WatcherStreams::Watcher> watchers;
+		std::uint64_t watcherSyncDeadlineMs = sf4e::SpectatorPolicy::SyncDeadlineMs;
 		LogSink log; // "session:" lines, the 15 s "net:" window
 	};
 
@@ -86,7 +101,7 @@ public:
 		NoSession,       // not started, or closed
 		Waiting,         // synchronizing, or the gate holds the frame
 		Advanced,        // one frame ran (and any rollback GGPO asked for)
-		PredictionStall, // too far ahead of the other machine; no frame ran
+		PredictionStall, // too far ahead of the other machine (a watcher: P1's next frame has not come); no frame ran
 		Skipped,         // GGPO refused this frame for a passing reason (logged)
 		Failed,          // the session failed during this step and is closed
 	};
@@ -122,6 +137,8 @@ public:
 		int deepest = 0;               // most frames one rollback went back
 		std::uint64_t timesyncEvents = 0;
 		int timesyncFramesAhead = 0;   // the last event's, logged only
+		std::uint64_t caughtUp = 0;    // a watcher's frames played beyond one per step (SpectatorCatchUp)
+		int largestBacklog = 0;        // a watcher's most frames received and not played yet
 	};
 
 	explicit RollbackSession(BattleGame& game);
@@ -155,7 +172,8 @@ public:
 	// The GGPO frame the game holds the state of, so the input the next Step
 	// plays. Kept after Close until the next Start.
 	int Frame() const { return run_.timeline.Held() < 0 ? 0 : run_.timeline.Held(); }
-	// GGPO's last frame whose inputs every machine has given, or -1.
+	// GGPO's last frame whose inputs every machine has given, or -1. A
+	// watcher plays only such frames: the last one it played.
 	int LastConfirmedFrame() const;
 	// The synchronised inputs, prompt bits included, of the newest frame played.
 	const FrameInputs& LastInputs() const { return run_.lastInputs; }
@@ -168,6 +186,21 @@ public:
 	// The oldest confirmed checkpoint not taken yet, in frame order.
 	std::optional<Checkpoint> TakeConfirmedCheckpoint() { return run_.checkpoints.Take(); }
 	const Stats& GetStats() const { return run_.stats; }
+
+	// Watchers (docs/design/EMBER_SPECTATE.md).
+	bool Watching() const { return config_.mode == Config::Mode::Watch; }
+	// A watcher's frames received from P1 and not played yet; -1 when not a
+	// live watching session.
+	int WatchedBacklog() const;
+	// P1's watcher streams still served.
+	std::size_t ServedWatchers() const { return session_ ? run_.watchers.Count() : 0; }
+	// The match slots of the watchers P1 dropped or lost since the last call.
+	std::vector<std::size_t> TakeDroppedWatchers() { return run_.watchers.TakeDropped(); }
+	// P1's fight is over and the session stays only so its watchers get the
+	// frames still on their way: the other fighter leaving is expected, and
+	// GGPO's callbacks no longer reach the game. Close ends it.
+	void KeepForWatchers();
+	bool KeptForWatchers() const { return session_ && run_.keptForWatchers; }
 
 private:
 	class ActiveScope; // RollbackSession.cxx
@@ -195,6 +228,16 @@ private:
 	const char* StartPeer(GGPOSessionCallbacks& callbacks);
 	const char* StartSyncTest(GGPOSessionCallbacks& callbacks);
 	StepResult StepBody(const SfxtInput& local);
+	// The watching session's half (RollbackSessionWatch.cxx): its start, a
+	// step (the next frame P1 streamed, and more while it is behind), one
+	// frame, and the save after it.
+	const char* StartWatch(GGPOSessionCallbacks& callbacks);
+	StepResult StepWatched();
+	std::optional<StepResult> PlayWatchedFrame();
+	bool SaveWatched(int frame);
+	// The callbacks touch nothing of the game: the session failed, or is kept
+	// only for P1's watchers.
+	bool Inert() const { return Failed() || run_.keptForWatchers; }
 	// One frame on GGPO's synchronised inputs, live or replayed.
 	void PlayFrame(const FrameInputs& synced, FramePass pass);
 	// ggpo_idle(0); false when a failure latched inside it closed the session.
@@ -241,6 +284,9 @@ private:
 		std::string failureReason;
 		int appliedDelay = -1;
 		int disconnectTimeoutMs = 0; // the open interruption's, 0 when none
+		WatcherStreams watchers;                // P1's
+		sf4e::SpectatorStreamWatch streamWatch; // a watcher's: P1's stream must start running in time
+		bool keptForWatchers = false;
 	};
 	Run run_;
 };

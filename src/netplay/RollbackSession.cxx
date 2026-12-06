@@ -72,14 +72,23 @@ bool RollbackSession::Start(const Config& config, std::string* error)
 	if (config.players != kMaxMachines) return refuse("this slice plays exactly two machines");
 	if (config.localPlayer < 0 || config.localPlayer >= config.players) return refuse("local player out of range");
 	const bool peer = config.mode == Config::Mode::Peer;
+	const bool watch = config.mode == Config::Mode::Watch;
 	if (peer && (config.inputDelay < 0 || config.inputDelay > sf4e::InputDelayWireCeiling)) {
 		return refuse("input delay out of range");
 	}
-	if (!peer && config.syncTestDistance < 1) return refuse("a synctest needs a distance of at least one frame");
+	if (config.mode == Config::Mode::GgpoSyncTest && config.syncTestDistance < 1) {
+		return refuse("a synctest needs a distance of at least one frame");
+	}
+	const auto usable = [](const std::string& host, std::uint16_t port) {
+		return port != 0 && !host.empty() && host.size() < sizeof(GGPOPlayer{}.u.remote.ip_address);
+	};
 	for (int p = 0; peer && p < config.players; ++p) {
 		const Endpoint& remote = config.remotes[p];
-		const bool usable = remote.port != 0 && !remote.host.empty() && remote.host.size() < sizeof(GGPOPlayer{}.u.remote.ip_address);
-		if (p != config.localPlayer && !usable) return refuse("player " + std::to_string(p + 1) + " has no usable address");
+		if (p != config.localPlayer && !usable(remote.host, remote.port)) return refuse("player " + std::to_string(p + 1) + " has no usable address");
+	}
+	if (watch && !usable(config.remotes[0].host, config.remotes[0].port)) return refuse("P1's stream has no usable address");
+	for (const WatcherStreams::Watcher& watcher : config.watchers) {
+		if (!usable(watcher.host, watcher.port)) return refuse("the watcher in slot " + std::to_string(watcher.slot) + " has no usable address");
 	}
 	std::string why;
 	if (!game_.PrepareSlots(SavePool::kSlots, &why)) return refuse("the game cannot keep saves: " + why);
@@ -93,7 +102,7 @@ bool RollbackSession::Start(const Config& config, std::string* error)
 
 	GGPOSessionCallbacks callbacks = Callbacks();
 	ActiveScope active(this);
-	const char* refused = peer ? StartPeer(callbacks) : StartSyncTest(callbacks);
+	const char* refused = peer ? StartPeer(callbacks) : watch ? StartWatch(callbacks) : StartSyncTest(callbacks);
 	if (refused) {
 		CloseNow();
 		return refuse(refused);
@@ -101,10 +110,13 @@ bool RollbackSession::Start(const Config& config, std::string* error)
 	run_.gate.OnSessionStarted();
 	if (peer) {
 		const int remote = 1 - config.localPlayer;
-		Logf(config_.log, "session: started as P%d, port %u -> %s:%u, delay %d (%s), tolerance %d/%d ms",
+		Logf(config_.log, "session: started as P%d, port %u -> %s:%u, delay %d (%s), tolerance %d/%d ms, %zu watcher(s)",
 			config.localPlayer + 1, config.localPort, config.remotes[remote].host.c_str(), config.remotes[remote].port,
 			config.inputDelay, run_.appliedDelay < 0 ? "refused" : "taken", sf4e::GgpoDisconnectTolerance::TimeoutMs,
-			sf4e::GgpoDisconnectTolerance::NotifyMs);
+			sf4e::GgpoDisconnectTolerance::NotifyMs, run_.watchers.Count());
+	} else if (watch) {
+		Logf(config_.log, "session: watching, port %u <- P1 at %s:%u", config.localPort, config.remotes[0].host.c_str(),
+			config.remotes[0].port);
 	} else {
 		Logf(config_.log, "session: GGPO synctest, %d frame(s) back", config.syncTestDistance);
 	}
@@ -132,6 +144,8 @@ const char* RollbackSession::StartPeer(GGPOSessionCallbacks& callbacks)
 		}
 		if (ggpo_add_player(session_, &player, &run_.handles[p]) != GGPO_OK) return "ggpo_add_player failed";
 	}
+	// Only P1 streams to the watchers, after both fighters.
+	if (config_.localPlayer == 0) run_.watchers.Add(session_, config_.watchers, config_.watcherSyncDeadlineMs, NowMs(), config_.log);
 	const GGPOErrorCode delayed = ggpo_set_frame_delay(session_, run_.handles[config_.localPlayer], config_.inputDelay);
 	run_.appliedDelay = GGPO_SUCCEEDED(delayed) ? config_.inputDelay : -1;
 	return nullptr;
@@ -166,7 +180,7 @@ RollbackSession::StepResult RollbackSession::Step(const SfxtInput& local)
 	{
 		ActiveScope active(this);
 		diag::ScopedTimer timer(diag::OP_DETOURED_BATTLE_UPDATE);
-		result = StepBody(local);
+		result = Watching() ? StepWatched() : StepBody(local);
 	}
 	if (result == StepResult::Advanced) game_.AfterFrame();
 	AfterGgpoCalls(SteadyMs() - started);
@@ -178,6 +192,7 @@ RollbackSession::StepResult RollbackSession::StepBody(const SfxtInput& local)
 	// Inputs that arrived since the frame end's poll are used on this frame,
 	// not the next (SF4 v0.8.7).
 	if (!Idle(diag::OP_GGPO_IDLE_PRE_SIM)) return StepResult::Failed;
+	run_.watchers.Poll(session_, NowMs(), config_.log);
 	if (!run_.gate.CanAdvanceDeterministicFrame()) return StepResult::Waiting;
 
 	GGPOErrorCode result;
@@ -223,7 +238,7 @@ void RollbackSession::Poll()
 	if (!session_) return;
 	{
 		ActiveScope active(this);
-		Idle(diag::OP_GGPO_IDLE);
+		if (Idle(diag::OP_GGPO_IDLE)) run_.watchers.Poll(session_, NowMs(), config_.log);
 	}
 	AfterGgpoCalls(0.0);
 }
@@ -265,7 +280,7 @@ std::optional<RollbackSession::StepResult> RollbackSession::Refusal(GGPOErrorCod
 
 void RollbackSession::AfterGgpoCalls(double stepMs)
 {
-	if (session_ && config_.mode == Config::Mode::Peer) {
+	if (session_ && config_.mode != Config::Mode::GgpoSyncTest) {
 		run_.checkpoints.Confirm(LastConfirmedFrame());
 		run_.stats.checkpoints = run_.checkpoints.Published();
 	}
@@ -357,12 +372,25 @@ void RollbackSession::CloseNow()
 		static_cast<unsigned long long>(s.resimulated), static_cast<unsigned long long>(s.stalls),
 		static_cast<unsigned long long>(s.checkpoints), static_cast<unsigned long long>(run_.checkpoints.Dropped()),
 		Failed() ? "; failed: " : "", run_.failureReason.c_str());
+	if (Watching()) {
+		Logf(config_.log, "session: watched %llu frames, %llu played catching up, largest backlog %d", static_cast<unsigned long long>(s.advanced),
+			static_cast<unsigned long long>(s.caughtUp), s.largestBacklog);
+	}
 }
 
 int RollbackSession::LastConfirmedFrame() const
 {
+	if (!session_) return -1;
+	if (Watching()) return (std::max)(run_.timeline.Held() - 1, -1);
 	int frame = -1;
-	return session_ && ggpo_get_last_confirmed_frame(session_, &frame) == GGPO_OK ? frame : -1;
+	return ggpo_get_last_confirmed_frame(session_, &frame) == GGPO_OK ? frame : -1;
+}
+
+void RollbackSession::KeepForWatchers()
+{
+	if (!session_ || run_.keptForWatchers) return;
+	run_.keptForWatchers = true;
+	Logf(config_.log, "session: kept for %zu watcher stream(s) after the fight", run_.watchers.Count());
 }
 
 int RollbackSession::RemoteHandle() const

@@ -12,6 +12,8 @@ add_library(sfxt_netplay STATIC
     "${SFXT_NETPLAY_DIR}/CheckpointLog.cxx"
     "${SFXT_NETPLAY_DIR}/RollbackSession.cxx"
     "${SFXT_NETPLAY_DIR}/RollbackSessionCallbacks.cxx"
+    "${SFXT_NETPLAY_DIR}/RollbackSessionWatch.cxx"
+    "${SFXT_NETPLAY_DIR}/WatcherStreams.cxx"
     "${SFXT_NETPLAY_DIR}/FramePacer.cxx")
 target_include_directories(sfxt_netplay PUBLIC "${SFXT_EMBER_ROOT}/src/common" INTERFACE "${SFXT_ROOT}/src")
 target_compile_features(sfxt_netplay PUBLIC cxx_std_20)

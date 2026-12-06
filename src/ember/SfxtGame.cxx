@@ -207,11 +207,13 @@ public:
 // layer, keyboard device, challenger call or pictures yet. Training from Home and a room's Wait in Training are on
 // (SfxtTraining, docs/design/EMBER_TRAINING.md), with the lab SFV Ember's has: the input history and the classic meter's
 // input lanes (the lab's words: SfxtTrainingLab), and the guard pose before a hit drawn apart from blockstun
-// (SfxtMeterSample: the guard pose states against the Guard state).
+// (SfxtMeterSample: the guard pose states against the Guard state). Watching a table's games is on: a room's Watch and
+// its queue, whose members watch the game they wait out (ember/RoomWatch, docs/design/EMBER_SPECTATE.md).
 Capabilities SfxtCapabilities()
 {
 	Capabilities caps;
 	caps.settingsFeatures.shortcutHint = true;
+	caps.spectators = true;
 	caps.training = true;
 	caps.trainingFeatures.inputHistory = true;
 	caps.trainingFeatures.classicInputs = true;

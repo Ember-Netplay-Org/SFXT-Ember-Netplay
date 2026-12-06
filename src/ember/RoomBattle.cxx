@@ -5,6 +5,7 @@
 #include "ember/SfxtFightChat.hxx"
 
 #include "ember/RoomLaunch.hxx"
+#include "ember/RoomWatch.hxx"
 #include "game/MenuFlow.hxx"
 #include "game/VersusLaunch.hxx"
 #include "netplay/SfxtInput.hxx"
@@ -128,6 +129,8 @@ ember::game::Battle::Entry RoomBattle::Enter() {
 	loadedTold_ = linkWarned_ = peerLossTold_ = false;
 	ended_.reset();
 	endpoints_ = {};
+	watched_.reset();
+	streamLossTold_ = false;
 	gameResult_ = sf4e::room::MatchResult::Abort;
 	telemetry_.Reset();
 	phase_ = sf4e::GgpoSyncPhase::Starting; // as SFV's: the runtime hears Synchronizing first
@@ -141,22 +144,13 @@ void RoomBattle::OnSessionSynced() {
 		netplay_->Leave(LeaveReason::Aborted);
 	};
 	if (!facade::GetRuntimeMatchEndpoints(endpoints_)) return leave("the runtime has no endpoints for it");
-	const std::size_t slot = endpoints_.localSlot;
-	if (endpoints_.participantCount != 2 || slot > 1 || !endpoints_.remotePorts[1 - slot]) {
-		sfxt::Log("netplay: slot %zu of %zu, the other fighter's port %u", slot, endpoints_.participantCount,
-		          slot <= 1 ? endpoints_.remotePorts[1 - slot] : 0);
-		return leave("not a match of two fighters this copy plays in");
-	}
-	const auto& netplay = ember::RuntimeSession::netplay;
-	if (!netplay) return leave("no session client");
-	const int delay = netplay->client._matchData.inputDelay[slot];
-	if (delay > sf4e::InputDelayWireCeiling) return leave("the room granted a delay past the wire's ceiling");
-	if (!facade::BindRuntimeInput(static_cast<int>(slot))) return leave("this copy's pad could not be bound to its side");
-	sfxt::battle::SessionPlan plan;
-	plan.localSide = static_cast<int>(slot);
-	plan.inputDelay = delay;
-	plan.localPort = endpoints_.localPort;
-	plan.remote = {"127.0.0.1", endpoints_.remotePorts[1 - slot]}; // the room's match session carries the datagrams
+	std::string refused;
+	roomwatch::WatchedDelay watched;
+	const std::optional<sfxt::battle::SessionPlan> planned =
+		roomwatch::Watches(endpoints_) ? roomwatch::WatchPlan(endpoints_, watched, &refused) : FighterPlan(&refused);
+	if (!planned) return leave(refused.c_str());
+	sfxt::battle::SessionPlan plan = *planned;
+	if (plan.watching) watched_ = watched;
 	facade::ReportGgpoTransport(plan.remote.host.c_str(), plan.remote.port);
 	// The room's match session holds the local port until GGPO takes it.
 	facade::ReleaseRuntimePortToGgpo();
@@ -169,13 +163,43 @@ void RoomBattle::OnSessionSynced() {
 		return;
 	}
 	facade::NoteRuntimeMatchStart(endpoints_);
-	telemetry_.AppliedDelay(delay, true);
-	sfxt::Log("netplay: room match as P%zu, local port %u, the other fighter's port %u, delay %d", slot + 1, plan.localPort,
-	          plan.remote.port, delay);
+	if (plan.watching) {
+		sfxt::Log("netplay: room match watched from slot %zu, local port %u, P1's port %u (the fighters' delay %d%s)",
+		          endpoints_.localSlot, plan.localPort, plan.remote.port, watched.frames, watched.own ? ", their own" : "");
+		return;
+	}
+	telemetry_.AppliedDelay(plan.inputDelay, true);
+	sfxt::Log("netplay: room match as P%d, local port %u, the other fighter's port %u, delay %d, %zu watcher(s)", plan.localSide + 1,
+	          plan.localPort, plan.remote.port, plan.inputDelay, plan.watchers.size());
+}
+
+std::optional<sfxt::battle::SessionPlan> RoomBattle::FighterPlan(std::string* why) const {
+	const auto refuse = [why](const char* reason) {
+		*why = reason;
+		return std::nullopt;
+	};
+	const std::size_t slot = endpoints_.localSlot;
+	if (endpoints_.participantCount < roomwatch::kFighterSlots || !endpoints_.remotePorts[1 - slot]) {
+		sfxt::Log("netplay: slot %zu of %zu, the other fighter's port %u", slot, endpoints_.participantCount, endpoints_.remotePorts[1 - slot]);
+		return refuse("not a match of two fighters this copy plays in");
+	}
+	const auto& netplay = ember::RuntimeSession::netplay;
+	if (!netplay) return refuse("no session client");
+	const int delay = netplay->client._matchData.inputDelay[slot];
+	if (delay > sf4e::InputDelayWireCeiling) return refuse("the room granted a delay past the wire's ceiling");
+	if (!facade::BindRuntimeInput(static_cast<int>(slot))) return refuse("this copy's pad could not be bound to its side");
+	sfxt::battle::SessionPlan plan;
+	plan.localSide = static_cast<int>(slot);
+	plan.inputDelay = delay;
+	plan.localPort = endpoints_.localPort;
+	plan.remote = {"127.0.0.1", endpoints_.remotePorts[1 - slot]}; // the room's match session carries the datagrams
+	roomwatch::AddWatchers(endpoints_, plan);
+	return plan;
 }
 
 void RoomBattle::Poll() {
 	if (netplay_) publishedPhase_ = netplay_->Phase();
+	if (netplay_) roomwatch::EndDroppedLinks(*netplay_); // P1's, also while its session stays for them
 	if (!netplay_ || !entered_) return;
 	sfxt::battle::NetplayBattle& battle = *netplay_;
 	if (battle.Phase() == BattlePhase::Armed && sfxt::game::TakeEnterFailed()) {
@@ -216,6 +240,7 @@ void RoomBattle::NoteSyncPhase(sf4e::GgpoSyncPhase phase) {
 void RoomBattle::NoteLink() {
 	const sfxt::netplay::RollbackSession& session = netplay_->Session();
 	const bool finished = gameResult_ != sf4e::room::MatchResult::Abort; // a link lost after the result is no news
+	if (watched_) return roomwatch::NoteStreamLoss(session, finished, streamLossTold_);
 	const bool warned = LiveSession() && session.LinkState().warning && !finished;
 	if (warned != linkWarned_) {
 		linkWarned_ = warned;
@@ -231,8 +256,11 @@ void RoomBattle::NoteLink() {
 
 void RoomBattle::Close(const Ending& ending) {
 	sfxt::game::DisarmLaunch();
+	// The room hears the match's end while P1's session may still serve its watchers: the runtime then decides whether it
+	// drains them (SetDrainingSpectators), and the session closes now when it does not.
 	if (ending.sessionStarted) facade::NotifyMatchEnded();
 	else facade::NotifyRuntimeBattleClosedWithoutSession();
+	if (!draining_) netplay_->ReleaseWatchers();
 	NoteSyncPhase(sf4e::GgpoSyncPhase::None);
 	sfxt::Log("netplay: the room's match closed (%s): %s", sfxt::battle::Name(ending.kind),
 	          ending.sessionStarted ? "the room hears the match's end" : "without a session");
@@ -256,7 +284,9 @@ bool RoomBattle::Live() const {
 
 void RoomBattle::Retire(const char* label) {
 	sfxt::Log("netplay: the runtime retires the match (%s)", label ? label : "");
-	if (netplay_) netplay_->Leave(LeaveReason::Aborted);
+	if (!netplay_) return;
+	netplay_->Leave(LeaveReason::Aborted);
+	netplay_->ReleaseWatchers();
 }
 
 void RoomBattle::Abort(const char* reason, sf4e::NoticeSeverity severity, bool left) {
@@ -278,7 +308,13 @@ ember::game::LinkSample RoomBattle::Sample() const {
 	sample.disconnectCountdownMs = DisconnectCountdownMs();
 	sample.pingMs = telemetry_.Ping(GetTickCount64());
 	sample.appliedDelay = link.appliedDelay;
-	sample.localFighter = true;
+	sample.localFighter = !watched_;
+	if (watched_) {
+		sample.spectator = true;
+		sample.spectatorBacklog = session->WatchedBacklog();
+		sample.appliedDelay = watched_->frames;
+		sample.ownDelays = watched_->own;
+	}
 	return sample;
 }
 
@@ -303,6 +339,20 @@ void RoomBattle::PollTelemetry() {
 	if (!telemetry_.PollDue(now)) return;
 	const std::optional<sfxt::netplay::RollbackSession::Rift> rift = session->LinkState().warning ? std::nullopt : session->ReadRift();
 	telemetry_.Sample(now, rift ? rift->pingMs : -1);
+}
+
+std::size_t RoomBattle::SpectatorStreams() const {
+	return netplay_ ? netplay_->Session().ServedWatchers() : 0;
+}
+
+void RoomBattle::SetDrainingSpectators(bool draining) {
+	draining_ = draining;
+	if (!draining && netplay_) netplay_->ReleaseWatchers();
+}
+
+bool RoomBattle::SpectatorBacklog(int& frames) const {
+	frames = netplay_ ? netplay_->Session().WatchedBacklog() : -1;
+	return frames >= 0;
 }
 
 RoomBattle& RoomBattles() {

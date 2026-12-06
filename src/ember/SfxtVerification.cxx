@@ -2,7 +2,9 @@
 // SFV Ember's SfvVerification in SFxT's shape). This player's confirmed checkpoints (NetplayBattle::Checkpoints: every
 // 30th GGPO state frame, hashed in the peers' scope and published only once GGPO confirmed it) go to the other player as
 // BattleHashV2; each of the other player's hashes is compared once the checkpoint of its frame is confirmed here. The
-// first mismatch is logged with both hashes, the player sees the desync notice and the fight ends (Battle::Fail).
+// first mismatch is logged with both hashes, the player sees the desync notice and the fight ends (Battle::Fail). A
+// watcher (docs/design/EMBER_SPECTATE.md) sends nothing and compares the fighters' hashes too, as a diagnostic only: its
+// first mismatch is logged and the view goes on.
 #include "ember/RoomBattle.hxx"
 #include "sfxt/Sfxt.hxx"
 
@@ -33,7 +35,7 @@ public:
 		if (!battle || !battle->Session().Live()) return;
 		Take(battle->Checkpoints());
 		if (client.IsLocalPlayer()) Publish(client);
-		Compare(battle->Session().LastConfirmedFrame(), remote);
+		Compare(battle->Session().LastConfirmedFrame(), battle->Session().Watching(), remote);
 	}
 
 	void Reset() override {
@@ -75,17 +77,23 @@ private:
 		}
 	}
 
-	void Compare(int lastConfirmed, std::map<int, BattleHashV2>& remote) {
+	void Compare(int lastConfirmed, bool watching, std::map<int, BattleHashV2>& remote) {
 		sf4e::statehash::ReconcileRemoteHashes(
 			remote, lastConfirmed,
 			[this](int frame) -> const Local* {
 				const auto it = local_.find(frame);
 				return it == local_.end() ? nullptr : &it->second;
 			},
-			[this](const Local& local, const BattleHashV2& theirs) {
-				// A watcher's hash is a diagnostic only (there are none in this slice).
+			[this, watching](const Local& local, const BattleHashV2& theirs) {
+				// A watcher's hash is a diagnostic only.
 				if (!theirs.fromPlayer || local.overall == theirs.overall || reported_) return;
 				reported_ = true;
+				if (watching) {
+					sfxt::Log("desync: checkpoint %d is %016llx in this watcher's view and %016llx at a fighter; the view goes on",
+					          local.ggpoStateFrame, static_cast<unsigned long long>(local.overall),
+					          static_cast<unsigned long long>(theirs.overall));
+					return;
+				}
 				sfxt::Log("desync: checkpoint %d is %016llx here and %016llx at the other player; the fight ends", local.ggpoStateFrame,
 				          static_cast<unsigned long long>(local.overall), static_cast<unsigned long long>(theirs.overall));
 				sf4e::NetplayFacade::PushDesyncNotice(false);

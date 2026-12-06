@@ -17,6 +17,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdio>
@@ -38,8 +39,8 @@ using Snapshot = facade::RuntimeSnapshot;
 using sf4e::netplay::MatchState;
 using sf4e::netplay::RoomState;
 
-enum class Side { Host, Guest };
-enum class Stage { Setup, Join, Opening, Seat, Play, Departing, Done, Stopped };
+enum class Side { Host, Guest, Watcher };
+enum class Stage { Setup, Join, Opening, Busy, Seat, Play, Departing, Done, Stopped };
 
 // SFXT_DEV_LEAVE: this copy leaves the room `seconds` after its seat, or that long into its first match; or, as the
 // host, kicks the other member or closes the room that long after its seat; or quits the game (Quit: ExitProcess on a
@@ -71,6 +72,12 @@ struct Plan {
 	// SFXT_DEV_HOLD=<seconds>: the first Ready waits this long after the seat (time for SFXT_DEV_EDIT's editor visit
 	// while the seat is free, and for the other copy to close the room on it).
 	unsigned holdSeconds = 0;
+	// SFXT_DEV_SET=<games>: the host's table plays sets of first to that many games, so its rotation seats the queue;
+	// unset, the room's own default (no set length: the same pair stays seated).
+	std::optional<sf4e::room::SetFormat> setFormat;
+	// SFXT_DEV_WATCH=watch: the watcher chooses Watch at the busy table, then Join queue once the watched game is over;
+	// unset or queue, it joins the queue at once (and watches the game it waits out).
+	bool watchFirst = false;
 };
 
 // SFXT_DEV_LEAVE: `<seconds>` into the first match, `seat:<seconds>` after the seat, or for the host `kick:<seconds>` and
@@ -104,8 +111,9 @@ std::optional<Plan> ReadPlan() {
 	}
 	if (std::string(side) == "host") plan.side = Side::Host;
 	else if (std::string(side) == "guest") plan.side = Side::Guest;
+	else if (std::string(side) == "watcher") plan.side = Side::Watcher;
 	else {
-		sfxt::Log("dev room: SFXT_DEV_ROOM side \"%s\" is not host or guest: off", side);
+		sfxt::Log("dev room: SFXT_DEV_ROOM side \"%s\" is not host, guest or watcher: off", side);
 		return std::nullopt;
 	}
 	plan.matches = matches;
@@ -135,6 +143,9 @@ std::optional<Plan> ReadPlan() {
 		if (!plan.leave) sfxt::Log("dev room: SFXT_DEV_LEAVE=%s is not <s>, seat:<s>, quit:<s>, quit-seat:<s>, or (the host) kick:<s> or close:<s>: the copy stays", leave);
 	}
 	if (const char* hold = std::getenv("SFXT_DEV_HOLD")) plan.holdSeconds = static_cast<unsigned>(std::strtoul(hold, nullptr, 10));
+	if (const char* set = std::getenv("SFXT_DEV_SET"); set && sf4e::room::ValidGamesToWin(std::atoi(set)))
+		plan.setFormat = static_cast<sf4e::room::SetFormat>(std::atoi(set));
+	if (const char* watch = std::getenv("SFXT_DEV_WATCH")) plan.watchFirst = std::strcmp(watch, "watch") == 0;
 	if (const char* recolour = std::getenv("SFXT_DEV_RECOLOUR"); recolour && *recolour) {
 		std::array<int, 2> colours{};
 		if (std::sscanf(recolour, "%d,%d", &colours[0], &colours[1]) == 2 && looks::ValidColour(colours[0]) && looks::ValidColour(colours[1]))
@@ -171,7 +182,7 @@ constexpr int kOpenings = 3;
 class DevRoom {
 public:
 	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
-		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s", plan_.side == Side::Host ? "host" : "guest",
+		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s", SideName(plan_.side),
 		          plan_.matches, plan_.fixedDelay.value_or(-1), plan_.rounds, plan_.roundSeconds, static_cast<int>(plan_.type),
 		          !plan_.leave ? "" : plan_.leave->from == Leave::From::Seat ? ", leaving after its seat" : ", leaving during its first match",
 		          plan_.waitInTraining ? ", waiting in Training until called" : "", plan_.sitWhenOtherTrains ? ", sitting once the other trains" : "");
@@ -185,6 +196,7 @@ public:
 		case Stage::Setup: Setup(*now); break;
 		case Stage::Join: Join(*now); break;
 		case Stage::Opening: Opening(*now); break;
+		case Stage::Busy: Busy(*now); break;
 		case Stage::Seat: Seat(*now); break;
 		case Stage::Play: Play(*now); break;
 		case Stage::Departing: Depart(*now); break;
@@ -194,7 +206,9 @@ public:
 	}
 
 private:
-	int SeatIndex() const { return plan_.side == Side::Host ? 0 : 1; }
+	static const char* SideName(Side side) { return side == Side::Host ? "host" : side == Side::Guest ? "guest" : "watcher"; }
+	// The host's P1, the guest's P2; the watcher's is the seat the room gives it.
+	int SeatIndex() const { return plan_.side == Side::Host ? 0 : plan_.side == Side::Guest ? 1 : watcherSeat_; }
 
 	void Enter(Stage stage) {
 		stage_ = stage;
@@ -223,6 +237,7 @@ private:
 		preferences.tableRules.roundTime = static_cast<std::uint16_t>(plan_.roundSeconds);
 		preferences.lobby.roundCount = plan_.rounds;
 		preferences.lobby.roundTime = plan_.roundSeconds;
+		if (plan_.setFormat) preferences.tableRules.format = *plan_.setFormat;
 		return preferences;
 	}
 
@@ -274,7 +289,7 @@ private:
 		if (now.session.room == RoomState::Joined && (!host || !now.invitation.empty())) {
 			if (host && !WriteLine(plan_.inviteFile, now.invitation)) return Stop("room", "the invitation could not be written");
 			sfxt::Log("dev room: in the room%s", host ? "; the invitation is in the file" : "");
-			Enter(Stage::Seat);
+			Enter(plan_.side == Side::Watcher ? Stage::Busy : Stage::Seat);
 		} else if (!now.session.error.empty()) {
 			Stop("room", now.session.error);
 		} else if (now.session.room == RoomState::Idle && Late(kOpeningRetrySeconds) && ++openings_ < kOpenings) {
@@ -301,7 +316,64 @@ private:
 		return GetTickCount64() - otherTrainingMs_ >= static_cast<ULONGLONG>(plan_.sitAfterSeconds) * 1000;
 	}
 
+	// The watcher (docs/design/EMBER_SPECTATE.md): once table 1 plays a game, Join queue (seat -1) or, with SFXT_DEV_WATCH=
+	// watch, Watch, sent every 3 s until the room shows it in that place.
+	void Busy(const Snapshot& now) {
+		const auto& room = now.Room();
+		const auto& table = room.tables[0];
+		if (table.phase != sf4e::room::TablePhase::Playing) {
+			if (Late(300)) Stop("busy", "table 1 played no game");
+			return;
+		}
+		const bool watching = std::find(table.spectators.begin(), table.spectators.end(), room.localMember) != table.spectators.end();
+		const sf4e::room::Place place = sf4e::room::PlaceOf(room, room.localMember);
+		if (place.kind == sf4e::room::Place::Kind::Queue || (plan_.watchFirst && watching)) {
+			watchedGeneration_ = table.matchGeneration;
+			sfxt::Log("dev room: %s at the busy table (game %llu)", place.kind == sf4e::room::Place::Kind::Queue ? "queued" : "watching",
+			          static_cast<unsigned long long>(watchedGeneration_));
+			Enter(Stage::Seat);
+			return;
+		}
+		if (Every(3)) SendTableAction(now, plan_.watchFirst ? sf4e::room::ActionKind::Watch : sf4e::room::ActionKind::Queue, -1);
+		if (Late(60)) Stop("busy", now.helperError.empty() ? "the room never took the watcher's place" : now.helperError);
+	}
+
+	void SendTableAction(const Snapshot& now, sf4e::room::ActionKind kind, int seat) {
+		commands::RoomAction take;
+		take.generation = now.session.generation;
+		const auto& room = now.Room();
+		take.roomAction.kind = kind;
+		take.roomAction.table = 0;
+		take.roomAction.roomEpoch = room.roomEpoch;
+		take.roomAction.revision = room.revision;
+		take.roomAction.tableRevision = room.tables[0].revision;
+		take.roomAction.seat = static_cast<std::int8_t>(seat);
+		facade::SubmitRuntimeCommand(std::move(take));
+	}
+
+	// The watcher waits for the room's rotation to seat it; one that chose Watch joins the queue once the game it watched
+	// is over.
+	void SeatWatcher(const Snapshot& now) {
+		const auto& room = now.Room();
+		const sf4e::room::Place place = sf4e::room::PlaceOf(room, room.localMember);
+		if (place.kind == sf4e::room::Place::Kind::Seat) {
+			watcherSeat_ = place.seat;
+			sfxt::Log("dev room: the watcher is seated as P%d at last", place.seat + 1);
+			readyNotBeforeMs_ = GetTickCount64();
+			Enter(Stage::Play);
+			return;
+		}
+		const auto& table = room.tables[0];
+		const bool watchedOver = table.matchGeneration != watchedGeneration_ || table.phase != sf4e::room::TablePhase::Playing;
+		if (place.kind != sf4e::room::Place::Kind::Queue && watchedOver && Every(3)) {
+			sfxt::Log("dev room: the watched game %llu is over: joining the queue", static_cast<unsigned long long>(watchedGeneration_));
+			SendTableAction(now, sf4e::room::ActionKind::Queue, -1);
+		}
+		if (Late(600)) Stop("seat", "the room never seated the watcher");
+	}
+
 	void Seat(const Snapshot& now) {
+		if (plan_.side == Side::Watcher) return SeatWatcher(now);
 		if (plan_.sitWhenOtherTrains && now.localSlot != SeatIndex() && !OtherSeenTraining(now)) {
 			if (Late(240)) Stop("seat", "no other member went into Training");
 			return;
@@ -313,18 +385,7 @@ private:
 			Enter(Stage::Play);
 			return;
 		}
-		if (Every(3)) {
-			commands::RoomAction take;
-			take.generation = now.session.generation;
-			const auto& room = now.Room();
-			take.roomAction.kind = sf4e::room::ActionKind::Queue;
-			take.roomAction.table = 0;
-			take.roomAction.roomEpoch = room.roomEpoch;
-			take.roomAction.revision = room.revision;
-			take.roomAction.tableRevision = room.tables[0].revision;
-			take.roomAction.seat = static_cast<std::int8_t>(SeatIndex());
-			facade::SubmitRuntimeCommand(std::move(take));
-		}
+		if (Every(3)) SendTableAction(now, sf4e::room::ActionKind::Queue, SeatIndex());
 		if (Late(60)) Stop("seat", now.helperError.empty() ? "never taken" : now.helperError);
 	}
 
@@ -349,6 +410,12 @@ private:
 		}
 		if (played_ >= plan_.matches) {
 			sfxt::Log("dev room: done: %d match(es) played", played_);
+			Enter(Stage::Done);
+			return;
+		}
+		// A set's rotation moved this copy off its seat (SFXT_DEV_SET): its part is over.
+		if (played_ >= 1 && sf4e::room::PlaceOf(now.Room(), now.Room().localMember).kind != sf4e::room::Place::Kind::Seat) {
+			sfxt::Log("dev room: done: rotated out after %d match(es)", played_);
 			Enter(Stage::Done);
 			return;
 		}
@@ -440,6 +507,8 @@ private:
 	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, leaveClockMs_ = 0, readyNotBeforeMs_ = 0, otherTrainingMs_ = 0;
 	bool sentOnce_ = false;
 	int played_ = 0;
+	int watcherSeat_ = -1;                  // the watcher's seat, once the room gave it one
+	std::uint64_t watchedGeneration_ = 0;   // the game the watcher first queued at or watched
 	int openings_ = 0; // room openings (host) or joins (guest) asked for beyond the first
 	MatchState lastMatch_ = MatchState::None;
 };

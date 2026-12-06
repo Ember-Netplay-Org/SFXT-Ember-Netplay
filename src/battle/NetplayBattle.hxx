@@ -22,6 +22,9 @@
 //   Alone          no session: the battle runs the game's own update until it is gone; when it is to leave early (Leave,
 //                  a failure before the result) the match flow is asked to leave every update
 // The System's destructor (BattleGone) ends the match: Idle again, with its Ending to take.
+// A watcher's battle (SessionPlan::watching) goes through the same phases on P1's stream: its steps play the frames P1
+// streamed, its result is taken on the frame it is played, and a stall after it is P1's stream gone quiet. P1's session
+// stays after its result while it still streams to watchers (EndSession), until the room's drain releases it.
 //
 // Every frame's time by part (FrameTimes): GameBattle's steps, the session's Step and poll, the frame's whole work; a
 // frame over the budget gets a "hitch:" line naming its parts.
@@ -55,6 +58,11 @@ struct SessionPlan {
 	int inputDelay = 2;
 	std::uint16_t localPort = 0;
 	netplay::RollbackSession::Endpoint remote; // the other fighter, through the room's link
+	// This machine watches (docs/design/EMBER_SPECTATE.md): `remote` is P1's stream; the side and the delay do not apply.
+	bool watching = false;
+	// P1's: the room's watchers it streams to, and how long it waits for one to synchronize.
+	std::vector<netplay::WatcherStreams::Watcher> watchers;
+	std::uint64_t watcherSyncDeadlineMs = 0;
 };
 
 enum class BattlePhase { Idle, Armed, Loaded, Synchronizing, Running, Finished, Alone };
@@ -119,6 +127,10 @@ public:
 	// CancelLocalMatch, which aborts a live one) to end. In every other phase nothing happens: an armed match is the
 	// room's to drop, a synchronizing or running session is live, so the teardown aborts it.
 	void MatchGone();
+	// The session P1 kept for its watchers after the match's result (EndSession) closes: the room's drain of them is over.
+	void ReleaseWatchers();
+	// P1's: the match slots of the watchers its session dropped or lost since the last call (the room ends their links).
+	std::vector<std::size_t> TakeDroppedWatchers() { return session_.TakeDroppedWatchers(); }
 
 	// Null: this machine's controller (the director's slot 0 as the game reads it).
 	void SetPadSource(PadSource* source) { padSource_ = source; }
@@ -158,6 +170,9 @@ private:
 	void GoAlone(std::optional<game::LeaveReason> leave, const char* why);
 	void End(Ending::Kind kind);
 	void CloseSession();
+	// The battle is done with its session: it closes, or, after this match's result while P1 still streams to watchers,
+	// stays for them until ReleaseWatchers (RollbackSession::KeepForWatchers).
+	void EndSession();
 	void LogPacing(const char* when) const;
 
 	GameBattle& game_;
