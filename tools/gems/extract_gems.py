@@ -1,32 +1,26 @@
 #!/usr/bin/env python3
-"""Reads the game exe's gem tables and writes them as data and C++ tables.
+"""Reads the game exe's gem tables and writes them as C++ tables.
 
     python -I tools/gems/extract_gems.py <game folder> [--check]
-    python -I tools/gems/extract_gems.py --check
 
 <game folder> is the folder that holds SFTK.exe: the community "Complete PC
 Fix" executable. The tool reads three tables from the exe's PE image, by
 virtual address: the 265-gem parameter table, the 265-gem text table (name and
 effect keys), and the 53 per-fighter sample unit pairs. It writes
-data/gems.json (the exported tables, for tools and the room host) and
-src/ember/SfxtGemData.inc (the same data as C++ tables). Both carry the sha256
-of the exe they came from, which is the data fingerprint: the table addresses
-belong to this one build, so any other exe stops the tool. --check writes
-nothing and fails when the files on disk differ from what the exe would
-produce. --check without a game folder needs no exe: it fails when
-data/gems.json is not in the tool's own format, or SfxtGemData.inc is not what
-that file renders to.
+src/ember/SfxtGemData.inc, the one checked-in copy of the tables (the game and
+the room host compile it), which carries the sha256 of the exe it came from:
+the table addresses belong to this one build, so any other exe stops the tool.
+--check writes nothing and fails when the file on disk differs from what the
+exe would produce.
 """
 import argparse
 import hashlib
-import json
 import struct
 import sys
 from pathlib import Path
 from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parent.parent.parent
-JSON_OUT = REPO / "data" / "gems.json"
 INC_OUT = REPO / "src" / "ember" / "SfxtGemData.inc"
 
 EXE_NAME = "SFTK.exe"
@@ -235,10 +229,6 @@ def read_tables(image, layout, digest):
 
 # ------------------------------------------------------------------ rendering
 
-def to_json(data):
-    return json.dumps(data, indent=2, ensure_ascii=True) + "\n"
-
-
 def c_string(text):
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -288,29 +278,21 @@ def write_or_check(path, text, check):
     path.write_bytes(text.encode("utf-8"))
 
 
-def load_data(game_folder, check, parser):
-    """The tables: from the exe in game_folder, or (--check alone) from data/gems.json."""
-    if game_folder is not None:
-        path = game_folder / EXE_NAME
-        if not path.is_file():
-            raise GemError(f"{path} not found")
-        return gem_data(path.read_bytes())
-    if not check:
-        parser.error("a game folder is required, except with --check")
-    try:
-        return json.loads(JSON_OUT.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        raise GemError(f"{JSON_OUT} cannot be read: {error}")
+def load_data(game_folder):
+    """The tables, from the exe in game_folder."""
+    path = game_folder / EXE_NAME
+    if not path.is_file():
+        raise GemError(f"{path} not found")
+    return gem_data(path.read_bytes())
 
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("game_folder", nargs="?", type=Path, help=f"the folder that holds {EXE_NAME}")
-    parser.add_argument("--check", action="store_true", help="write nothing; fail when the files differ")
+    parser.add_argument("game_folder", type=Path, help=f"the folder that holds {EXE_NAME}")
+    parser.add_argument("--check", action="store_true", help="write nothing; fail when the file differs")
     args = parser.parse_args(argv)
     try:
-        data = load_data(args.game_folder, args.check, parser)
-        write_or_check(JSON_OUT, to_json(data), args.check)
+        data = load_data(args.game_folder)
         write_or_check(INC_OUT, to_inc(data), args.check)
     except GemError as error:
         raise SystemExit(f"extract_gems: {error}")

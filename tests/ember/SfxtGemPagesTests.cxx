@@ -22,7 +22,7 @@ using gempages::MenuNavigation;
 
 namespace {
 
-// Ids from the game's table (data/gems.json): boost gems of one slot, and an assist gem of three.
+// Ids from the game's table (src/ember/SfxtGemData.inc): boost gems of one slot, and an assist gem of three.
 constexpr std::uint16_t kBoostA = 1;
 constexpr std::uint16_t kBoostB = 2;
 constexpr std::uint16_t kBoostC = 3;

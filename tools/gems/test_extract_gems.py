@@ -1,5 +1,5 @@
 """Tests for extract_gems.py on a synthetic PE. Run: python tools/gems/test_extract_gems.py"""
-import json
+import copy as copy_module
 import struct
 import sys
 import unittest
@@ -239,20 +239,9 @@ def sample_data():
 class RenderTests(unittest.TestCase):
     def test_rendering_is_deterministic(self):
         data = sample_data()
-        copy = json.loads(json.dumps(data))
-        self.assertEqual(eg.to_json(data), eg.to_json(copy))
+        copy = copy_module.deepcopy(data)
         self.assertEqual(eg.to_inc(data), eg.to_inc(copy))
-        self.assertEqual(eg.to_json(data), eg.to_json(data))
         self.assertEqual(eg.to_inc(data), eg.to_inc(data))
-
-    def test_json_keys_keep_their_order_and_end_with_a_newline(self):
-        data = sample_data()
-        text = eg.to_json(data)
-        self.assertTrue(text.endswith("}\n"))
-        for key in data["gems"][0]:
-            self.assertIn(f'"{key}"', text)
-        self.assertLess(text.index('"id"'), text.index('"kind"'))
-        self.assertLess(text.index('"number"'), text.index('"samples"'))
 
     def test_inc_writes_absent_effects_as_zeroed_slots(self):
         text = eg.to_inc(sample_data())
@@ -270,15 +259,15 @@ class RenderTests(unittest.TestCase):
 
 
 class RepoFilesTests(unittest.TestCase):
-    """The files in the repo are the tool's own output (what --check without an exe verifies)."""
+    """The checked-in tables are the tool's own output for the game's exe: its fingerprint and its row counts."""
 
-    def test_the_json_and_the_tables_are_what_the_tool_writes(self):
-        data = json.loads(eg.JSON_OUT.read_text(encoding="utf-8"))
-        self.assertEqual(eg.JSON_OUT.read_bytes(), eg.to_json(data).encode("utf-8"))
-        self.assertEqual(eg.INC_OUT.read_bytes(), eg.to_inc(data).encode("utf-8"))
-        self.assertEqual(data["sha256"], eg.EXE_SHA256)
-        self.assertEqual(len(data["gems"]), eg.GAME_LAYOUT.gem_count)
-        self.assertEqual(len(data["samples"]), eg.GAME_LAYOUT.sample_count)
+    def test_the_tables_name_the_game_exe_and_hold_every_row(self):
+        text = eg.INC_OUT.read_text(encoding="utf-8")
+        self.assertIn(f'constexpr const char kGemDataSha256[] = "{eg.EXE_SHA256}";', text)
+        records = text[text.index("kGemRecords[] = {"):text.index("kSampleUnits[] = {")]
+        samples = text[text.index("kSampleUnits[] = {"):]
+        self.assertEqual(records.count("\n\t{"), eg.GAME_LAYOUT.gem_count)
+        self.assertEqual(samples.count("\n\t{"), eg.GAME_LAYOUT.sample_count)
 
 
 if __name__ == "__main__":

@@ -64,7 +64,8 @@ editor is always on one own set of one fighter, opened from the Gems page.
 ## 3. Data and wire
 
 - The gem table and Capcom's presets come from the community `SFTK.exe` (`tools/gems/extract_gems.py` writes
-  `src/ember/SfxtGemData.inc` and `data/gems.json`; `--check` proves the checked-in copy matches the exe). The game's
+  `src/ember/SfxtGemData.inc`, the one checked-in copy, which the game and the room host compile; `--check` with the
+  game folder proves it matches the exe, and the tool's tests check its fingerprint and row counts). The game's
   rules for a unit are `gems::Check` (cost, the same gem three times, three assists of one family).
 - The pick carries each fighter's choice; the seat's payload carries both units as ids (12 bytes, `gems::Pack`), so
   every machine launches the same ids without anyone's save. `picks::ValidSeat` checks the payload under the table's
