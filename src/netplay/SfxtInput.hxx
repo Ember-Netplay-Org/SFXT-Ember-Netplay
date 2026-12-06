@@ -15,7 +15,7 @@
 // never reach the game: GameInputs clears them. The intro-skip bit does reach
 // the simulation, as the battle's own intro skip decision (BattleFrame below,
 // game/battle/IntroSkip): the intro's frames are frames the game ignores, so
-// the decision is read from a frame every machine has confirmed.
+// the decision waits out GGPO's prediction window before it can skip.
 
 #include <array>
 #include <cstddef>
@@ -49,19 +49,36 @@ static_assert(sizeof(FrameInputs) == kMaxMachines * kGgpoInputBytes, "synchroniz
 // This machine's player asks for the fight's intro to be skipped. Ember's
 // battles mask Start (a pause on one machine alone desynchronises netplay), so
 // the request travels here instead, beside the pads; the game's own intro skip
-// check answers from it (game/battle/IntroSkip).
+// check answers from it (game/battle/IntroSkip). The ask is sticky: it carries
+// the frame the player asked on (the session's Frame(), low 16 bits) from then
+// until the first fight frame, so every frame's copy of it names the same ask.
 constexpr std::uint32_t kPromptSkipIntro = 1u << 0;
+constexpr unsigned kPromptSkipStampShift = 8;
+constexpr std::uint32_t kPromptSkipStampMask = 0xFFFFu << kPromptSkipStampShift;
 
-// GGPO's prediction window (the fork's max_prediction_frames): a machine stalls
-// on PREDICTION_THRESHOLD rather than run a frame this far ahead of the last
-// one every machine has confirmed. So the inputs of the frame this many behind
-// the one being played are final on every machine, and a decision read from
-// them is the same on both. The intro needs this: its frames are frames the
-// game ignores, so a skip taken on a guess could never be rolled back.
+// This machine's prompt while its player asks: the bit and the ask's frame.
+constexpr std::uint32_t SkipIntroPrompt(std::uint32_t askedFrame)
+{
+	return kPromptSkipIntro | ((askedFrame & 0xFFFFu) << kPromptSkipStampShift);
+}
+
+constexpr std::uint16_t SkipIntroStamp(const SfxtInput& input)
+{
+	return static_cast<std::uint16_t>((input.prompt & kPromptSkipStampMask) >> kPromptSkipStampShift);
+}
+
+// GGPO's prediction window: p2p.cpp returns GGPO_ERRORCODE_PREDICTION_THRESHOLD
+// instead of a frame when the peer is GGPO_MAX_PREDICTION_FRAMES behind
+// (ggponet.h: 8), and the session stalls that frame. So at frame F each machine
+// has received the other's real input for some frame >= F - 8, and since the
+// ask is sticky that input carries the other's stamp. The skip waits this many
+// frames past the LATER ask: the intro's frames are frames the game ignores,
+// so a skip taken on a guess could never be rolled back, and waiting proves
+// both stamps are real on both machines before any of them decides.
 constexpr int kIntroSkipConfirmLag = 10;
 
-// Whether every playing machine's player asked for the intro's skip on this
-// frame. A frame from a single machine (an offline battle) has one decider.
+// Whether every playing machine's player asked for the intro's skip. A frame
+// from a single machine (an offline battle) has one decider.
 constexpr bool IntroSkipAsked(const FrameInputs& inputs, int machines = kMaxMachines)
 {
 	for (int machine = 0; machine < machines; ++machine)
@@ -69,13 +86,23 @@ constexpr bool IntroSkipAsked(const FrameInputs& inputs, int machines = kMaxMach
 	return true;
 }
 
-// The decision one frame plays with: `confirmed` is the frame's own synced
-// inputs, or, from a session, the inputs kIntroSkipConfirmLag frames before it
-// (none: nothing to decide by). Both the live pass and a replay read the same
-// confirmed frame, so the intro skips on the same frame everywhere.
-constexpr bool IntroSkipDecision(const FrameInputs* confirmed, int machines = kMaxMachines)
+// The decision `frame` plays with, from the frame's own synced inputs: both
+// machines asked, and `frame` is kIntroSkipConfirmLag or more past the later of
+// their asks. A predicted prompt is a copy of the machine's last real one, so
+// its stamp is a real ask's; the prediction window above makes the wait
+// sufficient for both machines to hold both stamps, and then they compute the
+// same answer (see the test's predicted-copy case). The arithmetic wraps at
+// 16 bits, as the stamp does.
+constexpr bool IntroSkipDecision(const FrameInputs& inputs, int frame, int machines = kMaxMachines)
 {
-	return confirmed && IntroSkipAsked(*confirmed, machines);
+	if (!IntroSkipAsked(inputs, machines)) return false;
+	std::uint16_t latest = 0;
+	for (int machine = 0; machine < machines; ++machine) {
+		const std::uint16_t stamp = SkipIntroStamp(inputs.machine[static_cast<std::size_t>(machine)]);
+		if (stamp > latest) latest = stamp;
+	}
+	const std::uint16_t age = static_cast<std::uint16_t>(static_cast<std::uint16_t>(frame) - latest);
+	return age >= static_cast<std::uint16_t>(kIntroSkipConfirmLag);
 }
 
 // What a frame gives the battle: the pads the game sees, and whether the frame

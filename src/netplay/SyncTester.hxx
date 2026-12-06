@@ -120,8 +120,6 @@ private:
 	};
 
 	int RingSlot(int frame) const { return frame % ringSize_; }
-	// The confirmed inputs that decide `frame`'s intro skip (SfxtInput.hxx's kIntroSkipConfirmLag), or null before them.
-	const FrameInputs* IntroSkipInputs(int frame);
 	int ScratchSlot() const { return ringSize_; }
 	Entry& At(int frame) { return ring_[static_cast<std::size_t>(RingSlot(frame))]; }
 

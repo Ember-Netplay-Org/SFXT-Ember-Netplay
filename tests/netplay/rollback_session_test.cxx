@@ -94,10 +94,10 @@ void PlaysInStep(int delay)
 	MockBattle replayed;
 	std::size_t reached = 0;
 	for (int frame = 0; frame < kFrames; ++frame) {
-		// Each frame on the intro-skip decision its confirmed predecessors made, as the session plays it.
+		// Each frame on the intro-skip decision its own synced prompts make, as the session plays it.
 		const std::size_t at = static_cast<std::size_t>(frame);
-		const netplay::FrameInputs* confirmed = frame >= netplay::kIntroSkipConfirmLag ? &pair.inputs[0][at - netplay::kIntroSkipConfirmLag] : nullptr;
-		replayed.Advance(GameInputs(pair.inputs[0][at], replayed.InputsIgnored(), netplay::IntroSkipDecision(confirmed)), FramePass::Live);
+		const netplay::FrameInputs& recorded = pair.inputs[0][at];
+		replayed.Advance(GameInputs(recorded, replayed.InputsIgnored(), netplay::IntroSkipDecision(recorded, frame)), FramePass::Live);
 		if (reached < p1.size() && p1[reached].frame == frame + 1) {
 			CHECK_EQ(replayed.LiveHash(HashScope::Peers), p1[reached].hash);
 			++reached;

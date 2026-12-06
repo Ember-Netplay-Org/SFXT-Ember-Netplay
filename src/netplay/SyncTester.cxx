@@ -18,8 +18,8 @@ int ClampedDistance(int distance)
 } // namespace
 
 SyncTester::SyncTester(BattleGame& game, const Config& config)
-	: game_(game), config_(config), ringSize_(ClampedDistance(config.distance) + 1 + kIntroSkipConfirmLag),
-	  schedule_(config.scheduleSeed), ring_(static_cast<std::size_t>(ringSize_))
+	: game_(game), config_(config), ringSize_(ClampedDistance(config.distance) + 1), schedule_(config.scheduleSeed),
+	  ring_(static_cast<std::size_t>(ringSize_))
 {
 	config_.distance = ClampedDistance(config.distance);
 	std::string why;
@@ -32,19 +32,11 @@ SyncTester::SyncTester(BattleGame& game, const Config& config)
 	ScheduleNextCheck();
 }
 
-// The frame whose confirmed inputs decide frame `frame`'s intro skip: kIntroSkipConfirmLag before it, or none at the
-// start of a battle.
-const FrameInputs* SyncTester::IntroSkipInputs(int frame)
-{
-	const int earlier = frame - kIntroSkipConfirmLag;
-	return earlier < 0 || frame - earlier >= ringSize_ ? nullptr : &At(earlier).inputs;
-}
-
 bool SyncTester::Step(const FrameInputs& inputs)
 {
 	if (report_.verdict != Verdict::Clean) return false;
 	At(frame_).inputs = inputs;
-	const bool introSkip = IntroSkipDecision(IntroSkipInputs(frame_));
+	const bool introSkip = IntroSkipDecision(inputs, frame_);
 	if (introSkip) {
 		if (stats_.firstIntroSkip < 0) stats_.firstIntroSkip = frame_;
 		++stats_.introSkips;
@@ -147,7 +139,7 @@ bool SyncTester::Check(int from, int now)
 // One replayed frame, as every pass plays it: on the same intro-skip decision its first play took.
 void SyncTester::PlayChecked(const FrameInputs& inputs, int frame)
 {
-	game_.Advance(GameInputs(inputs, game_.InputsIgnored(), IntroSkipDecision(IntroSkipInputs(frame))), FramePass::Check);
+	game_.Advance(GameInputs(inputs, game_.InputsIgnored(), IntroSkipDecision(inputs, frame)), FramePass::Check);
 }
 
 // Restores `from` and checks that it is what was saved.

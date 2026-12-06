@@ -201,7 +201,7 @@ int NetplayBattle::Step() {
 	const int frame = session_.Frame();
 	// The intro's skip: a Start press the menu pads' update saw while this battle has not reached its fight (the press
 	// is read before Start leaves the pad entries, MenuFlow) asks for it from this frame on.
-	if (localFighter_ && !fought_ && game::IntroSkip::TakeStartPress()) session_.WantIntroSkip();
+	if (localFighter_ && !fought_ && game::IntroSkip::TakeStartPress()) session_.WantIntroSkip(frame);
 	netplay::SfxtInput local;
 	local.pad[0] = padSource_ ? padSource_->PadFor(localSide_, frame) : game_.ReadLocalPad(kLocalPadSlot);
 	if (localHold_) local.pad[0] = static_cast<std::uint16_t>(local.pad[0] & ~localHold_());

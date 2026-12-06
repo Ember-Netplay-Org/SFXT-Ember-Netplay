@@ -105,8 +105,9 @@ RollbackSession::StepResult RollbackSession::Step(const SfxtInput& local)
 	const double started = SteadyMs();
 	StepResult result;
 	SfxtInput input = local;
-	// The intro's request goes out beside this machine's pads, from the pad update that saw Start until the fight.
-	if (run_.introSkipWanted) input.prompt |= kPromptSkipIntro;
+	// The intro's request goes out beside this machine's pads, stamped with the frame the player asked on, from the pad
+	// update that saw Start until the fight.
+	if (run_.introSkipAskedFrame >= 0) input.prompt |= SkipIntroPrompt(static_cast<std::uint32_t>(run_.introSkipAskedFrame));
 	{
 		ActiveScope active(this);
 		diag::ScopedTimer timer(diag::OP_DETOURED_BATTLE_UPDATE);
@@ -134,10 +135,10 @@ void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 	const bool ignored = game_.InputsIgnored();
 	role_->TellInputsIgnored(ignored);
 	run_.lastInputs = synced;
-	// The inputs the game got, and the intro's skip: the frame kIntroSkipConfirmLag before this one decides it, and
-	// that frame is final on every machine (see SfxtInput.hxx), so a replay or a watcher reads the same decision.
-	const BattleFrame played = GameInputs(synced, ignored, IntroSkipDecision(run_.inputs.At(Frame() - kIntroSkipConfirmLag)));
-	// The synced inputs, prompt bits and ignored-frame pads included: a replay needs them to reach the same decision.
+	// The inputs the game got, and the intro's skip: a pure function of this frame's synced prompts and the frame, so a
+	// replay or a watcher reads the same decision (SfxtInput.hxx).
+	const BattleFrame played = GameInputs(synced, ignored, IntroSkipDecision(synced, Frame()));
+	// The synced inputs, prompt bits and ignored-frame pads included: a replay carries the asks its frames were played on.
 	run_.inputs.Played(Frame(), synced);
 	diag::ScopedTimer timer(diag::OP_ENGINE_BATTLE_UPDATE);
 	game_.Advance(played, pass);

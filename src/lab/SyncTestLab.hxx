@@ -92,6 +92,7 @@ private:
 	std::optional<netplay::SyncTester> tester_;
 	std::optional<LabBot> bot_;
 	int frame_ = 0;          // outer frames played in this battle (the synctest's and the reference's frame)
+	int introSkipAsked_ = -1; // SFXT_LAB_INTRO_SKIP: the frame the players' asks are stamped with
 	int fightFrames_ = 0;    // of them, frames that read the players' inputs
 	std::size_t nextDiscovery_ = 0;
 	std::uint32_t control_[2] = {};
