@@ -74,8 +74,8 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 		kRed,
 		sf4e::ui::brand::Pixels,
 		sf4e::ui::brand::Size,
-		// Ember's ink landscape in SFxT's red (assets/brand, scripts/brand/build-sfxt-brand.py), beside the sidecar: the shell
-		// is a surface of its own, the game's menu never shows through it.
+		// SFxT Ember's key art (assets/brand/README.md), beside the sidecar: the shell is a surface of its own, the game's
+		// menu never shows through it. Background artwork's Static keeps it; the gallery fades the game's pictures over it.
 		L"brand/sfxt-ember-menu-background.png",
 		&kTheme,
 		&kBattleHud,

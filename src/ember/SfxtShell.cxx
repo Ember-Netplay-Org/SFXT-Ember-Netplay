@@ -245,7 +245,7 @@ void FollowBackdrop(Shell& shell, const Snapshot& snapshot)
 	surface.fighting = sf4e::netplay::Fighting(snapshot.session.match) || shell.frame->ggpoSessionActive;
 	surface.watching = snapshot.watchedGame.Active();
 	surface.replaying = snapshot.replays.playback.playback;
-	sf4e::menu_backdrop::Frame(surface, snapshot.preferences.menuArtwork, shell.host.Shell().Navigation().Screen(), sf4e::ui::MenuArt());
+	sf4e::menu_backdrop::Frame(surface, snapshot.preferences.backdropMode, shell.host.Shell().Navigation().Screen(), sf4e::ui::MenuArt());
 }
 
 // Inside ImGui's frame: the shell shown, or its hidden work. Before the runtime runs, the main menu says Ember is starting
