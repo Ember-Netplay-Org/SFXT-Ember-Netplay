@@ -2,6 +2,7 @@
 // that is the comment's first line, and the body, from a full fixture and from one that knows nothing.
 
 #include "ember/SfxtDesyncReport.hxx"
+#include "ember/SfxtVerification.hxx"
 
 #include <doctest/doctest.h>
 
@@ -72,7 +73,23 @@ TEST_CASE("the title is the comment's first line")
 	CHECK(FirstLine(test) == "SFxT desync (test): build 0123456789ab match 000000000000001a-3-7.2.1");
 	CHECK(Has(test, "This copy: P2; a developer's forced desync (SFXT_DEV_DESYNC), not a field report"));
 	facts.seen = shared::Seen::Watcher;
-	CHECK(FirstLine(Comment(facts, kBuild)).starts_with("SFxT desync seen by a watcher: build 0123456789ab match "));
+	const std::string watcher = Comment(facts, kBuild);
+	CHECK(FirstLine(watcher).starts_with("SFxT desync seen by a watcher: build 0123456789ab match "));
+	CHECK(Has(watcher, "This copy: a watcher; its view went on"));
+	CHECK(Has(watcher, "00000000000000bb at a fighter"));
+}
+
+TEST_CASE("a mismatch ends a fighter's fight and is a watcher's diagnostic; a forced one is a test's")
+{
+	using sfxte::verification::MismatchOf;
+	CHECK(MismatchOf(false, false).seen == shared::Seen::Fighter);
+	CHECK(MismatchOf(false, false).endsFight);
+	CHECK(MismatchOf(true, false).seen == shared::Seen::Watcher);
+	CHECK_FALSE(MismatchOf(true, false).endsFight);
+	CHECK(MismatchOf(false, true).seen == shared::Seen::Test);
+	CHECK(MismatchOf(false, true).endsFight);
+	CHECK(MismatchOf(true, true).seen == shared::Seen::Test);
+	CHECK_FALSE(MismatchOf(true, true).endsFight);
 }
 
 TEST_CASE("the body names both teams, their gems and the checkpoint")

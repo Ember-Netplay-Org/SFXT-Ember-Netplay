@@ -31,6 +31,7 @@ std::string FighterLine(const FighterFacts& fighter) {
 std::string CopyLine(const Facts& facts) {
 	const std::string side = facts.side == 0 ? "P1" : facts.side == 1 ? "P2" : "side not known";
 	if (facts.seen == shared::Seen::Test) return "This copy: " + side + "; a developer's forced desync (SFXT_DEV_DESYNC), not a field report";
+	if (facts.seen == shared::Seen::Watcher) return "This copy: a watcher; its view went on (a watcher's mismatch is a diagnostic only)";
 	return "This copy: " + side;
 }
 
@@ -59,7 +60,8 @@ std::string Comment(const Facts& facts, std::string_view buildId) {
 	}
 	text += "Stage: " + (facts.stage.empty() ? std::string("not known") : facts.stage) + "\n";
 	text += "Checkpoint " + std::to_string(facts.frame) + ": " + Hex16(facts.local) + " here, " + Hex16(facts.remote) +
-	        " at the other player; confirmed to " + std::to_string(facts.confirmed) + "\n";
+	        (facts.seen == shared::Seen::Watcher ? " at a fighter" : " at the other player") + "; confirmed to " +
+	        std::to_string(facts.confirmed) + "\n";
 	text += "Input delay " + std::to_string(facts.delay) + "; " + std::to_string(facts.rollbacks) + " rollbacks, the deepest " +
 	        std::to_string(facts.deepestRollback) + " frames\n";
 	text += "Match build " + facts.matchBuild + "\n";

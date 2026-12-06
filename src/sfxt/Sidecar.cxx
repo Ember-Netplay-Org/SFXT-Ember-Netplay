@@ -32,6 +32,7 @@
 #include "DevLaunch.hxx"
 #include "ember/DevBridge.hxx"
 #include "ember/DevRoom.hxx"
+#include "ember/ForcedDesync.hxx"
 #include "netplay/SettingsStore.hxx"
 #include "lab/LabInstall.hxx"
 #include "lab/NetplayLab.hxx"
@@ -215,12 +216,13 @@ sfxte::SidecarLayer Layer() {
 	return layer;
 }
 
-// The game's developer switches: the developer's Versus (SFXT_FORCE_*, command.txt), the harness's presses (SFXT_PRESS)
-// and a slow or fast clock (SFXT_LIMITER_SKEW_PPM, rung R5).
+// The game's developer switches: the developer's Versus (SFXT_FORCE_*, command.txt), the harness's presses (SFXT_PRESS),
+// a slow or fast clock (SFXT_LIMITER_SKEW_PPM, rung R5) and a forced desync (SFXT_DEV_DESYNC, the desync check's own seam).
 void AddDevelopment() {
 	devlaunch::Configure();
 	SetMenuPadDevelopment(&devlaunch::PadFrame);
 	if (const char* ppm = getenv("SFXT_LIMITER_SKEW_PPM")) game::SkewFrameLimiter(1.0 + atof(ppm) / 1e6);
+	if (Dev().desyncFrom >= 0) sfxte::verification::ForceDesyncFrom(Dev().desyncFrom);
 }
 #else
 BattleOwner ChooseBattleOwner() {
