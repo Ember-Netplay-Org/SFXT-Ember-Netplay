@@ -499,7 +499,8 @@ All new files carry the project header; files derived from FRaccie's code carry 
 | `game/battle/SoundStubs.hxx` | 495 | **verbatim** (`net/SoundStubs.hxx`) |
 | `game/battle/HudUndo.{hxx,cxx}` | 55 + 65 | the cancel hooks re-homed; 12-05: the cache ring gone (4.8) |
 | `game/battle/EffectState.*`, `VfxReclaim.*`, `PresentationActors.*` | (theirs) | `ember/effects` |
-| `netplay/SfxtInput.hxx` | 60 | new |
+| `netplay/SfxtInput.hxx` | 65 | new |
+| `netplay/IntroSkipPrompt.hxx` | 65 | new (12-06: the intro skip's ask and shared decision) |
 | `netplay/BattleGame.hxx` | 120 | new (SFV `GameAdapter` shape) |
 | `netplay/SavePool.hxx` | 120 | new |
 | `netplay/RollbackSession.{hxx,cxx}`, `RollbackSessionCallbacks.cxx` | 220 + 420 + 300 | new, SF4 rules, SFV shape |

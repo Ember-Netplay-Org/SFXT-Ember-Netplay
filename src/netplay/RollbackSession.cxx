@@ -141,7 +141,7 @@ void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 	role_->TellInputsIgnored(ignored);
 	run_.lastInputs = synced;
 	// The inputs the game got, and the intro's skip: a pure function of this frame's synced prompts and the frame, so a
-	// replay or a watcher reads the same decision (SfxtInput.hxx).
+	// replay or a watcher reads the same decision (IntroSkipPrompt.hxx).
 	const BattleFrame played = BattleInputs(synced, ignored, IntroSkipDecision(synced, Frame()));
 	// The synced inputs, prompt bits and ignored-frame pads included: a replay carries the asks its frames were played on.
 	run_.inputs.Played(Frame(), synced);

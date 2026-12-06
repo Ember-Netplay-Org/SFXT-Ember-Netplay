@@ -206,7 +206,7 @@ void LaunchedBattleStarting();
 void MenuPadsUpdated(std::uint32_t* entries);
 
 // The last Start press the menu pads' update saw, once: an Ember battle's intro skip asks with it
-// (netplay/IntroSkipPrompt.hxx). Any thread.
+// (netplay/IntroSkipPrompt.hxx). Game thread.
 bool TakeStartPress();
 
 } // namespace sfxt::game

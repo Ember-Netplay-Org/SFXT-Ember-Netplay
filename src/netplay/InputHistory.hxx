@@ -6,8 +6,8 @@
 // The session notes every frame it plays, live or replayed after a rollback, with the inputs the frame was
 // synchronized with: the pads as the machines sent them (a frame whose inputs the game ignores included, though the
 // game is handed zeros for it) and the prompt bits, which the game never sees. A replay needs both to reach the same
-// intro-skip decision the frame was played on (SfxtInput.hxx). A rollback's new play of a frame replaces the old one.
-// A frame is final once it has been played and every machine's input for it is in. The session says so between
+// intro-skip decision the frame was played on (IntroSkipPrompt.hxx). A rollback's new play of a frame replaces the old
+// one. A frame is final once it has been played and every machine's input for it is in. The session says so between
 // GGPO calls (Confirm), as it publishes checkpoints (CheckpointLog): inside a call a rollback may still be about to play
 // a confirmed frame again. A final frame never changes.
 //

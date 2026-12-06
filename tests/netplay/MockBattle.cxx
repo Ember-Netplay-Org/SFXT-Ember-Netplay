@@ -150,7 +150,7 @@ void MockBattle::Advance(const BattleFrame& frame, FramePass pass)
 	}
 	if (frame.introSkip) {
 		if (firstIntroSkip_ < 0) firstIntroSkip_ = world_.frame;
-		++introSkips_;
+		if (pass == FramePass::Live) ++introSkips_; // re-simulations differ per machine; decisions do not
 	}
 	Simulate(frame.inputs);
 }
