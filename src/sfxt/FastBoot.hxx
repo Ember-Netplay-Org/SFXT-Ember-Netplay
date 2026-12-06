@@ -67,16 +67,6 @@ struct Device {
 };
 int PickDevice(const std::vector<Device>& devices);
 
-// Whether a device's RTTI class name is one of the game's keyboards (DefaultKeyboardDevice, VirtualKeyboardDeviceA/B).
-bool KeyboardClass(const char* className);
-
-// The device the fight's local menu pad entry 0 takes (-1: leave it). `used` is the player's device for the menu's last
-// input: the keyboard the pad update saw pressed, or a pad's game device index. The online fight reads entry 0
-// (game/VersusLaunch gives each player record its side's index; PadIo::ReadLocal reads slot 0), which fast boot gave a pad
-// at boot, and the launch never meets the game's title press that names the player's own device. The entry changes only
-// when it holds another device.
-int LocalFightDevice(int used, int entryDevice);
-
 // The pick waits for the pads to be where they will stay: for the controller layer to place them (common/XInputLayer
 // Settled), then, when it placed any, for the game to read every XInput slot once more, so a slot the layer answers
 // reads connected (the game reads an empty slot on every fourth pad update, pads/PadRecord Reads). Called on each

@@ -12,11 +12,9 @@
 #include "sfxt/Sfxt.hxx"
 
 #include "common/Localization.hxx"
-#include "common/PadKind.hxx"
 #include "session/MatchAuthority.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 #include "sf4e/sf4e__RuntimeSession.hxx"
-#include "ui/GameMenu.hxx"
 
 #include <ggponet.h>
 #include <windows.h>
@@ -125,12 +123,6 @@ ember::game::Battle::Entry RoomBattle::Enter() {
 		sfxt::Log("ember: the room's match cannot start: %s", sfxt::game::Describe(*refusal));
 		return Entry::Rejected(EntryRefusal::UnsupportedMatch);
 	}
-	// The fight's local pad entry follows the device the player last moved Ember's menu with: the menu's key input is
-	// not one of the game's menu pads, and the launch never meets the game's own title-press assignment, so the
-	// player's device has to be handed to the entry here.
-	const auto snapshot = facade::GetRuntimeSnapshotShared();
-	const int padDevice = snapshot->inputDevice.type == sf4e::input::PadXInput ? snapshot->inputDevice.index : -1;
-	sfxt::TakeLocalFightDevice(sf4e::ui::MenuPromptDevice() == sf4e::input::PadKeyboard, padDevice);
 	netplay_->Arm(room->seed);
 	launched_ = std::get<sfxt::game::BattleLaunch>(launch);
 	replay_.Begin(*room, *launched_, stack_->Game().BuildId());

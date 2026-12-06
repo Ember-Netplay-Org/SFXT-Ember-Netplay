@@ -234,22 +234,6 @@ void EnvFile() {
 	CHECK_EQ(SetEnvValue("A=1\r\n", "SFXT_FAST_BOOT", "1"), std::string("A=1\r\nSFXT_FAST_BOOT=1\r\n"));
 }
 
-// The fight's local menu pad entry (Match.cxx's TakeLocalFightDevice): the menu's last device takes entry 0 when the
-// entry holds another one, and only then. The game's keyboards are all named so (FAST_BOOT_CHECK.md's device list).
-void FightDevice() {
-	CHECK(KeyboardClass(".?AVDefaultKeyboardDevice@QLOC@SFTK@XG@@"));
-	CHECK(KeyboardClass(".?AVVirtualKeyboardDeviceA@QLOC@SFTK@XG@@"));
-	CHECK(KeyboardClass(".?AVVirtualKeyboardDeviceB@QLOC@SFTK@XG@@"));
-	CHECK(!KeyboardClass(".?AVPadDevice@QLOC@SFTK@XG@@"));
-	CHECK(!KeyboardClass(".?AVDirectInputDevice@QLOC@SFTK@XG@@"));
-	CHECK(!KeyboardClass(nullptr));
-
-	CHECK_EQ(LocalFightDevice(6, 0), 6);   // the menu's keyboard takes the pad's entry
-	CHECK_EQ(LocalFightDevice(0, 6), 0);   // the menu's pad takes the entry back
-	CHECK_EQ(LocalFightDevice(6, 6), -1);  // the entry holds the menu's device already
-	CHECK_EQ(LocalFightDevice(-1, 0), -1); // no device to give it
-}
-
 } // namespace
 
 int main() {
@@ -264,7 +248,6 @@ int main() {
 	Notices();
 	Countdowns();
 	EnvFile();
-	FightDevice();
 	std::puts("fast boot: ok");
 	return 0;
 }

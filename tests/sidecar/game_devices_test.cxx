@@ -1,0 +1,231 @@
+// The game's devices and menu pads (GameDevices.cxx): the menu-device choice, the RTTI class classification, and the
+// fight's local entry over a fake device list (fake RTTI, fake device vtables) and a fake pad manager. The pad-manager
+// write is the game's usercall (eax manager, ecx menu pad, stack device, ret 4), so the fake is a naked function that
+// records the call and writes the entry as the game's PadAssign does.
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <span>
+#include <variant>
+#include <vector>
+
+#include "GameDevices.hxx"
+#include "test_support.hxx"
+
+using namespace sfxt::devices;
+
+namespace {
+
+// A game device object: its first word is the vtable pointer; the RTTI chain after it names the class. The status
+// (vtable slot 7) and pressed (slot 9) methods read the object's fields.
+struct FakeObject {
+	void* vtable;
+	int status = 0; // 0: the device can be read
+	int pressed = 0;
+};
+
+struct FakeClass {
+	void* typeDescriptor[3]; // the class name pointer sits at byte +8
+	void* locator[4];        // byte +12 points at the type descriptor
+	void* vtable[10];        // slot 0 is the word before the vtable pointer (the locator)
+};
+
+int __fastcall FakeStatus(void* self, void*) { return static_cast<FakeObject*>(self)->status; }
+std::uint32_t __fastcall FakePressed(void* self, void*) { return static_cast<std::uint32_t>(static_cast<FakeObject*>(self)->pressed); }
+
+void MakeClass(FakeClass& type, const char* name) {
+	std::memset(&type, 0, sizeof type);
+	type.typeDescriptor[2] = const_cast<char*>(name);
+	type.locator[3] = type.typeDescriptor;
+	type.vtable[0] = type.locator;
+	type.vtable[7] = reinterpret_cast<void*>(&FakeStatus);
+	type.vtable[9] = reinterpret_cast<void*>(&FakePressed);
+}
+
+void MakeObject(FakeObject& object, FakeClass& type, int status = 0, int pressed = 0) {
+	object.vtable = &type.vtable[1];
+	object.status = status;
+	object.pressed = pressed;
+}
+
+// The fake pad manager's write: record the usercall's arguments and store the device in the entry (56 bytes an entry),
+// as the game's PadAssign does. Naked: eax manager, ecx menu pad, stack device, ret 4.
+void* g_writeManager = nullptr;
+int g_writeEntry = -1;
+int g_writeDevice = -1;
+int g_writeCalls = 0;
+
+extern "C" void __declspec(naked) FakeAssign() {
+	__asm {
+		mov g_writeManager, eax
+		mov g_writeEntry, ecx
+		mov edx, [esp + 4]
+		mov g_writeDevice, edx
+		inc g_writeCalls
+		lea edx, [ecx * 8]
+		sub edx, ecx
+		shl edx, 3
+		add edx, eax
+		mov ecx, [esp + 4]
+		mov dword ptr[edx], ecx
+		ret 4
+	}
+}
+
+// The game's device list as the pad manager's getter returns it, over the test's own pointers.
+std::vector<void*> g_objects;
+GameDeviceList g_list;
+
+const GameDeviceList* List() {
+	g_list.first = g_objects.data();
+	g_list.last = g_objects.data() + g_objects.size();
+	g_list.end = g_list.last;
+	return &g_list;
+}
+
+// A pad manager's four entries (56 bytes each, dword 0 the device).
+struct FakeManager {
+	std::array<unsigned char, MenuPads::kEntries * 56> bytes{};
+	std::byte* Data() { return reinterpret_cast<std::byte*>(bytes.data()); }
+	int Entry(int entry) const { return *reinterpret_cast<const int*>(bytes.data() + entry * 56); }
+	void SetEntry(int entry, int device) { *reinterpret_cast<int*>(bytes.data() + entry * 56) = device; }
+};
+
+// One fake device list with the game's classes: XInput pads, DirectInput, the default keyboard, and two virtual
+// keyboards (the last one types).
+struct FakeDevices {
+	FakeClass padClass, directClass, defaultClass, keyboardBClass, keyboardAClass;
+	FakeObject pad0, pad1, pad2, pad3, direct, keyboardDefault, keyboardB, keyboardA;
+
+	FakeDevices() {
+		MakeClass(padClass, ".?AVPadDevice@QLOC@SFTK@XG@@");
+		MakeClass(directClass, ".?AVDirectInputDevice@QLOC@SFTK@XG@@");
+		MakeClass(defaultClass, ".?AVDefaultKeyboardDevice@QLOC@SFTK@XG@@");
+		MakeClass(keyboardBClass, ".?AVVirtualKeyboardDeviceB@QLOC@SFTK@XG@@");
+		MakeClass(keyboardAClass, ".?AVVirtualKeyboardDeviceA@QLOC@SFTK@XG@@");
+		MakeObject(pad0, padClass);
+		MakeObject(pad1, padClass);
+		MakeObject(pad2, padClass);
+		MakeObject(pad3, padClass);
+		MakeObject(direct, directClass);
+		MakeObject(keyboardDefault, defaultClass, 0, 0);
+		MakeObject(keyboardB, keyboardBClass, 0, 0);
+		MakeObject(keyboardA, keyboardAClass, 0, 0x4000);
+		g_objects = {&pad0, &pad1, &pad2, &pad3, &direct, &keyboardDefault, &keyboardB, &keyboardA};
+	}
+};
+
+void Classes() {
+	CHECK(KeyboardClass(".?AVDefaultKeyboardDevice@QLOC@SFTK@XG@@"));
+	CHECK(KeyboardClass(".?AVVirtualKeyboardDeviceA@QLOC@SFTK@XG@@"));
+	CHECK(KeyboardClass("virtualkeyboarddeviceb")); // case-insensitive
+	CHECK(!KeyboardClass(".?AVPadDevice@QLOC@SFTK@XG@@"));
+	CHECK(!KeyboardClass(nullptr));
+	CHECK(ClassNameHas(".?AVDirectInputDevice@QLOC@SFTK@XG@@", "input"));
+	CHECK(!ClassNameHas(".?AVPadDevice@QLOC@SFTK@XG@@", "mouse"));
+}
+
+void MenuChoice() {
+	const MenuPad pads[] = {{0, true}, {2, true}, {3, false}};
+	// The keyboard after a key press, whatever pads are connected.
+	CHECK(std::holds_alternative<Keyboard>(ChooseMenuDevice(true, 2, pads)));
+	// The pad pressed last; else the first connected pad; else the keyboard.
+	CHECK_EQ(std::get<XInputPad>(ChooseMenuDevice(false, 2, pads)).slot, 2);
+	CHECK_EQ(std::get<XInputPad>(ChooseMenuDevice(false, -1, pads)).slot, 0);
+	CHECK(std::holds_alternative<Keyboard>(ChooseMenuDevice(false, -1, std::span<const MenuPad>())));
+}
+
+void FightEntry() {
+	FakeDevices fake;
+	FakeManager manager;
+	manager.SetEntry(0, 0); // fast boot gave entry 0 the first XInput pad
+	manager.SetEntry(1, -1);
+
+	MenuPads pads;
+	pads.Install(&List, reinterpret_cast<GameAssign>(&FakeAssign));
+	pads.Sample(manager.Data());
+	CHECK_EQ(pads.Devices().Count(), 8);
+	CHECK(pads.Devices().At(5).keyboard && pads.Devices().At(7).keyboard);
+	CHECK(!pads.Devices().At(0).keyboard);
+	CHECK(DeviceConnected(&fake.pad0) && !DeviceConnected(&fake.keyboardA));
+	fake.keyboardA.status = -1;
+	CHECK(!DeviceConnected(&fake.keyboardA));
+	fake.keyboardA.status = 0;
+
+	// The player typed: the fight's entry takes the keyboard that reads pressed (device 7), not the default keyboard.
+	CHECK_EQ(pads.FightDevice(Keyboard{}), 7);
+	g_writeCalls = 0;
+	MenuPads::FightAssignment given = pads.GiveFightDevice(Keyboard{});
+	CHECK(given.result == MenuPads::FightAssignment::Result::Assigned);
+	CHECK_EQ(*given.device, 7);
+	CHECK_EQ(*given.previous, 0);
+	CHECK_EQ(g_writeCalls, 1);
+	CHECK_EQ(g_writeEntry, MenuPads::kFightEntry);
+	CHECK_EQ(g_writeDevice, 7);
+	CHECK_EQ(manager.Entry(0), 7);
+
+	// Called again: the entry already holds it, so no second write.
+	given = pads.GiveFightDevice(Keyboard{});
+	CHECK(given.result == MenuPads::FightAssignment::Result::AlreadyThere);
+	CHECK_EQ(g_writeCalls, 1);
+
+	// A later pad-driven match puts the pad back.
+	given = pads.GiveFightDevice(XInputPad{1});
+	CHECK(given.result == MenuPads::FightAssignment::Result::Assigned);
+	CHECK_EQ(*given.device, 1);
+	CHECK_EQ(*given.previous, 7);
+	CHECK_EQ(manager.Entry(0), 1);
+
+	// Release restores what entry 0 held before the adapter's first write (the boot pick).
+	pads.ReleaseFightDevice();
+	CHECK_EQ(manager.Entry(0), 0);
+	CHECK_EQ(g_writeCalls, 3);
+}
+
+void NoKeyboardPress() {
+	FakeDevices fake;
+	FakeManager manager;
+	manager.SetEntry(0, 0);
+	fake.keyboardA.pressed = 0;
+	fake.keyboardB.pressed = 0;
+	fake.keyboardDefault.pressed = 0;
+	MenuPads pads;
+	pads.Install(&List, reinterpret_cast<GameAssign>(&FakeAssign));
+	pads.Sample(manager.Data());
+	g_writeCalls = 0;
+	const MenuPads::FightAssignment given = pads.GiveFightDevice(Keyboard{});
+	CHECK(given.result == MenuPads::FightAssignment::Result::NoKeyboardPress);
+	CHECK_EQ(g_writeCalls, 0);
+	CHECK_EQ(manager.Entry(0), 0);
+}
+
+void ShiftedList() {
+	// The player pressed a key, then a DirectInput device was plugged in: every keyboard's list index moves, but the
+	// keyboard object is the same and the fight's entry follows it.
+	FakeDevices fake;
+	FakeManager manager;
+	manager.SetEntry(0, 0);
+	MenuPads pads;
+	pads.Install(&List, reinterpret_cast<GameAssign>(&FakeAssign));
+	pads.Sample(manager.Data());
+	CHECK_EQ(pads.FightDevice(Keyboard{}), 7);
+	FakeObject extra;
+	MakeObject(extra, fake.directClass);
+	g_objects.insert(g_objects.begin() + 4, &extra);
+	pads.Sample(manager.Data());
+	CHECK_EQ(pads.Devices().Count(), 9);
+	CHECK_EQ(pads.FightDevice(Keyboard{}), 8);
+}
+
+} // namespace
+
+int main() {
+	Classes();
+	MenuChoice();
+	FightEntry();
+	NoKeyboardPress();
+	ShiftedList();
+	std::puts("game devices: ok");
+	return 0;
+}

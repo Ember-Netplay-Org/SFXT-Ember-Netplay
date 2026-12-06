@@ -1,22 +1,16 @@
 #include "FastBoot.hxx"
 
 #include "../game/CodeWrite.hxx"
+#include "GameDevices.hxx"
 
 #include <windows.h>
 
-#include <cctype>
 #include <cstring>
 
 namespace sfxt::fastboot {
 namespace {
 
 bool Eq(const char* a, const char* b) { return a && !strcmp(a, b); }
-
-bool ClassHas(const std::string& name, const char* part) {
-	std::string lowered = name;
-	for (char& c : lowered) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-	return lowered.find(part) != std::string::npos;
-}
 
 } // namespace
 
@@ -83,10 +77,6 @@ int PickPad(const int (&devices)[4]) {
 	return -1;
 }
 
-bool KeyboardClass(const char* className) {
-	return className && ClassHas(className, "keyboard");
-}
-
 int PickDevice(const std::vector<Device>& devices) {
 	for (size_t i = 0; i < devices.size(); ++i) {
 		if (devices[i].connected && devices[i].pressedLast) return static_cast<int>(i);
@@ -94,14 +84,11 @@ int PickDevice(const std::vector<Device>& devices) {
 	int first = -1;
 	for (size_t i = 0; i < devices.size(); ++i) {
 		if (!devices[i].connected) continue;
-		if (!ClassHas(devices[i].className, "keyboard") && !ClassHas(devices[i].className, "mouse")) return static_cast<int>(i);
+		if (!devices::KeyboardClass(devices[i].className.c_str()) && !devices::ClassNameHas(devices[i].className.c_str(), "mouse"))
+			return static_cast<int>(i);
 		if (first < 0) first = static_cast<int>(i);
 	}
 	return first;
-}
-
-int LocalFightDevice(int used, int entryDevice) {
-	return used >= 0 && used != entryDevice ? used : -1;
 }
 
 bool PadsPlaced::Update(bool layerSettled, bool layerPlaced, const std::array<uint64_t, 4>& reads) {
