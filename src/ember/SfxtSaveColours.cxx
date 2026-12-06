@@ -4,6 +4,7 @@
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtSaveGems.hxx"
+#include "game/VoiceOptions.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include <map>
@@ -49,6 +50,7 @@ sf4e::selection::SeatPayload PayloadFor(const sf4e::selection::Pick& pick)
 		const picks::SfxtFighter& fighter = *members[i];
 		const std::optional<int> slot = looks::CustomSlotOf(fighter.colour);
 		const roster::Fighter* entry = roster::FighterAt(fighter.id);
+		if (entry) seat.voices[i] = sfxt::game::SavedVoice(fighter.id).value_or(sfxt::game::Voice::Default);
 		if (!slot || !entry || fighter.costume < 0 || fighter.costume >= sfxt::game::kSaveCostumes) continue;
 		const sfxt::game::SaveRead& saved = SavedRecord(entry->code);
 		if (saved.palettes) {

@@ -29,6 +29,7 @@
 #include "game/CustomizeEditor.hxx"
 #include "game/GemUnits.hxx"
 #include "game/MenuPadHold.hxx"
+#include "game/SaveManager.hxx"
 #include "game/TrainingMode.hxx"
 #include "game/TrainingPads.hxx"
 #include "game/PortAddresses.hxx"
@@ -349,6 +350,7 @@ void InstallGameMenuHooks() {
 	}
 	static game::HookSet hooks;
 	const game::BattleAddresses& addresses = *game::BattleAddressesFor(*exe);
+	game::InstallSaveManager(addresses); // the save data manager every save read starts from
 	game::InstallMenuFlow(hooks, addresses, &MainMenuTakesInput);
 	game::InstallVersusLaunch(hooks, addresses);
 	game::InstallTrainingMode(hooks, addresses); // the game's Training without menus (docs/design/EMBER_TRAINING.md)

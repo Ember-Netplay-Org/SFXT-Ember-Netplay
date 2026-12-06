@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "GameLog.hxx"
+#include "SaveManager.hxx"
 
 namespace sfxt::game {
 
@@ -80,7 +81,6 @@ std::array<PaletteColour, kPaletteEntries> PaletteFromFloats(const float (&rgba)
 
 namespace {
 
-using SaveManagerFn = std::uint8_t*(__cdecl*)();
 using CommitFn = std::uintptr_t(__stdcall*)(std::uint8_t* context);
 
 constexpr std::size_t kManagerCustomizeData = 0x28; // the save data manager's CharaCustomizeData (a shared_ptr's pointer)
@@ -90,7 +90,6 @@ constexpr std::size_t kContextCode = 0x08;          // the editor context's figh
 constexpr std::size_t kManagerCustomizeFlag = 0x88, kFlagHelpSeen = 0x34;
 
 struct State {
-	SaveManagerFn saveManager = nullptr;
 	void* commit = nullptr;
 	const float (*palette)[kPaletteEntries][4] = nullptr;
 	std::atomic<std::uint32_t> commits{0};
@@ -120,17 +119,13 @@ std::uintptr_t __stdcall CommitDetour(std::uint8_t* context) {
 } // namespace
 
 void InstallCustomizeData(HookSet& hooks, const BattleAddresses& a, const void* image) {
-	s_state.saveManager = reinterpret_cast<SaveManagerFn>(Resolve(a.versus.saveDataManager.va, image));
 	s_state.palette = reinterpret_cast<const float (*)[kPaletteEntries][4]>(Resolve(a.costume.paletteRgba.va, image));
 	s_state.commit = Resolve(a.costume.commit.va, image);
 	hooks.Attach(&s_state.commit, reinterpret_cast<void*>(&CommitDetour), "costume.commit", a.costume.commit.prologue);
 }
 
 std::uintptr_t CustomizeDataAddress() {
-	if (!s_state.saveManager) return 0;
-	const std::uint8_t* manager = s_state.saveManager();
-	if (!manager) return 0;
-	return ProcessMemory().Get<std::uint32_t>(reinterpret_cast<std::uintptr_t>(manager) + kManagerCustomizeData).value_or(0);
+	return SavePart(kManagerCustomizeData).value_or(0);
 }
 
 SaveRead SavedPalettes(std::string_view code) {
@@ -142,8 +137,7 @@ std::uint32_t CommitsSeen() {
 }
 
 void MarkHelpSeen() {
-	if (!s_state.saveManager) return;
-	std::uint8_t* manager = s_state.saveManager();
+	std::uint8_t* manager = SaveManager();
 	auto* flags = manager ? *reinterpret_cast<std::uint8_t**>(manager + kManagerCustomizeFlag) : nullptr;
 	if (flags) flags[kFlagHelpSeen] = 1;
 }
