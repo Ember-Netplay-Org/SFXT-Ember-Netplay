@@ -114,6 +114,13 @@ bool RollbackSession::LoadFrame(const unsigned char* buffer)
 	diag::ScopedTimer timer(diag::OP_LOAD_TOTAL);
 	if (Inert()) return true; // a failed or kept session's rollback touches nothing
 	if (FailedByGame()) return false;
+	// A watcher plays only frames P1 confirmed, so it has nothing to take back: GGPO's spectator backend never loads.
+	// If it asks, GGPO is no longer the stream this session was built on, and the frames after a load would be played
+	// from the wrong state, so the session ends rather than load a save of its own.
+	if (Watching()) {
+		Fail(Failure::GgpoRefused, "GGPO asked a watcher to load a save");
+		return false;
+	}
 	const SaveSlot* slot = pool_.Held(buffer);
 	if (!slot) {
 		const bool freed = pool_.Classify(buffer) == SavePool::Buffer::Free;
