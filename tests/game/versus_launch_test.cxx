@@ -20,12 +20,22 @@ BattleLaunch Launch() {
 	BattleLaunch launch;
 	launch.teams[0] = {{{'R', 'Y', 'U', 0}, 0, 0}, {{'M', 'G', 'M', 0}, 0, 2}};
 	launch.teams[1] = {{{'K', 'A', 'Z', 0}, 1, 4}, {{'J', 'I', 'N', 0}, 2, 0}};
+	launch.teams[0].point.voice = Voice::Japanese;
+	launch.teams[0].partner.voice = Voice::English;
+	launch.teams[1].point.voice = Voice::English;
+	launch.teams[1].partner.voice = Voice::Japanese;
 	launch.stage = {'E', 'L', 'V', 0};
 	launch.floors = Floors::Fixed(2);
 	launch.rounds = 1;
 	launch.roundSeconds = 30;
 	launch.seed = 0x1234ABCD;
 	return launch;
+}
+
+// The voice the launch's writer (fill::WriteFighters) gives the chara at `slot` (side 1's two, side 2's two).
+Voice LaunchVoice(std::size_t slot) {
+	const LaunchTeam& team = Launch().teams[slot / 2];
+	return slot & 1 ? team.partner.voice : team.point.voice;
 }
 
 // The game's +0x104 table as it might read (any 128 bytes do: it is copied as it is).
@@ -45,11 +55,10 @@ struct Machine {
 	bool screenC, wide;
 	std::uint32_t clockSeed;
 	std::uint8_t junk;            // what the heap and the stack hold where nobody writes
-	std::uint8_t voice;           // a chara's voice option
 	std::uint16_t gem;            // the gem set the game's select would have given
 };
-constexpr Machine kClean{{0, -1, -1, -1}, 0, 1, 2, 3, 1, 1, 0, 0, false, true, 0x11111111, 0x00, 0, 0xFFFF};
-constexpr Machine kOdd{{0, 1, 2, 3}, 1, 3, 0, 7, 0, 2, -30, 40, true, false, 0x9E3779B9, 0xCD, 4, 0x0021};
+constexpr Machine kClean{{0, -1, -1, -1}, 0, 1, 2, 3, 1, 1, 0, 0, false, true, 0x11111111, 0x00, 0xFFFF};
+constexpr Machine kOdd{{0, 1, 2, 3}, 1, 3, 0, 7, 0, 2, -30, 40, true, false, 0x9E3779B9, 0xCD, 0x0021};
 
 // A Setting with its three vectors, as the game's create-request leaves it.
 struct FakeSetting {
@@ -162,13 +171,13 @@ FakeSetting BuildOn(const Machine& m, bool launched) {
 		Put<std::uint32_t>(record, 0x300, m.junk * 0x01010101u);
 	}
 	CreatePlayers(s.players, launched ? kLaunchDeviceSlots : m.devices, teamMode, kCpu[m.cpuIndex], m.junk);
-	// The four chara infos as the game's writers leave them: the launch's fighters (here a fixed pattern), then what a
-	// machine's own select would have put in: voice and gems; +0x5A and +0x68 stack bytes.
+	// The four chara infos as the game's writers leave them: the launch's fighters (here a fixed pattern) and their
+	// voices (fill::WriteFighters), then what a machine's own select would have put in: gems; +0x5A and +0x68 stack bytes.
 	s.charas.assign(4 * setting::kCharaRecord, 0);
 	for (std::size_t slot = 0; slot < 4; ++slot) {
 		std::uint8_t* chara = s.charas.data() + slot * setting::kCharaRecord;
 		Put<int>(chara, 0x00, static_cast<int>(100 + slot));
-		Put<int>(chara, 0x18, m.voice);
+		Put<int>(chara, 0x18, static_cast<int>(LaunchVoice(slot)));
 		for (std::size_t gem = 0; gem < 5; ++gem) Put<std::uint16_t>(chara, 0x50 + 2 * gem, m.gem);
 		Put<std::uint16_t>(chara, 0x5A, static_cast<std::uint16_t>(m.junk * 0x101));
 		Put<std::uint32_t>(chara, 0x68, m.junk * 0x01010101u);
@@ -276,7 +285,8 @@ void WritesEveryForcedField() {
 	for (std::size_t slot = 0; slot < 4; ++slot) {
 		const std::uint8_t* chara = s.charas.data() + slot * setting::kCharaRecord;
 		CHECK_EQ(Get<int>(chara, 0x00), static_cast<int>(100 + slot)); // the game's writers' fields stay
-		CHECK_EQ(Get<std::uint32_t>(chara, 0x18), 0u);
+		// The voice is the cast writer's (fill::WriteFighters), never this function's: a forced Setting keeps it.
+		CHECK_EQ(Get<int>(chara, 0x18), static_cast<int>(LaunchVoice(slot)));
 		for (std::size_t gem = 0; gem < 5; ++gem) CHECK_EQ(Get<std::uint16_t>(chara, 0x50 + 2 * gem), std::uint16_t{0xFFFF});
 		CHECK_EQ(Get<std::uint16_t>(chara, 0x5A), std::uint16_t{0});
 		CHECK_EQ(Get<std::uint32_t>(chara, 0x68), 0u);

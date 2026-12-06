@@ -15,6 +15,7 @@
 #include "Floors.hxx"
 #include "HookSet.hxx"
 #include "PaletteIds.hxx"
+#include "Voice.hxx"
 
 #include <array>
 #include <cstddef>
@@ -31,6 +32,8 @@ namespace sfxt::game {
 // A fighter's five gem slots (chara info +0x50): gem ids of the game's gem table (boost 1..~344, assist 500..562;
 // S 0xF3B500), 0xFFFF for an empty slot. Rooms launch the seat's units (ember/SfxtGems.hxx); the lab's developer
 // launch may equip some.
+// `voice` is the fighter's voice (chara info +0x18, Voice.hxx): the character's own default, Japanese or English, which
+// every machine of a match must name the same (the seat's payload carries each player's choice).
 using Gems = std::array<std::uint16_t, 5>;
 constexpr Gems kNoGems{0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
 struct LaunchFighter {
@@ -39,6 +42,7 @@ struct LaunchFighter {
 	int colour = 0;
 	Palette palette{};
 	Gems gems = kNoGems;
+	Voice voice = Voice::Default;
 };
 struct LaunchTeam {
 	LaunchFighter point, partner;

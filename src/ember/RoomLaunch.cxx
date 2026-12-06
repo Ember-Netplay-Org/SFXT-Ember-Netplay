@@ -23,9 +23,10 @@ std::array<char, 4> Code(const char* text) {
 }
 
 // A fighter of a valid team: the costume stays counted from 0 (VersusLaunch adds the game's 1); the colour choice is the
-// colour file and block the game's own select would send (SfxtLook.hxx); the gem slots are the seat's unit for it.
-LaunchFighter Fighter(const picks::SfxtFighter& fighter, const looks::Palette& palette, const gems::Unit& unit) {
-	return {Code(roster::FighterAt(fighter.id)->code), fighter.costume, looks::ColourFileOf(fighter.colour), palette, unit};
+// colour file and block the game's own select would send (SfxtLook.hxx); the gem slots are the seat's unit for it; the
+// voice is the one the seat carries for it.
+LaunchFighter Fighter(const picks::SfxtFighter& fighter, const looks::Palette& palette, const gems::Unit& unit, sfxt::game::Voice voice) {
+	return {Code(roster::FighterAt(fighter.id)->code), fighter.costume, looks::ColourFileOf(fighter.colour), palette, unit, voice};
 }
 
 static_assert(std::is_same_v<gems::Unit, sfxt::game::Gems>, "a unit is the battle's five gem slots");
@@ -33,7 +34,8 @@ static_assert(std::is_same_v<gems::Unit, sfxt::game::Gems>, "a unit is the battl
 } // namespace
 
 sfxt::game::LaunchTeam LaunchTeamOf(const picks::SeatTeam& seat) {
-	return {Fighter(seat.team.point, seat.palettes[0], seat.units[0]), Fighter(seat.team.partner, seat.palettes[1], seat.units[1])};
+	return {Fighter(seat.team.point, seat.palettes[0], seat.units[0], seat.voices[0]),
+		Fighter(seat.team.partner, seat.palettes[1], seat.units[1], seat.voices[1])};
 }
 
 std::array<char, 4> StageCodeOf(const roster::StageFloor& stage) {

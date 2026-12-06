@@ -40,6 +40,8 @@ namespace {
 constexpr std::size_t kModeRequest = 0xD0, kModeCharaList = 0xD8;
 // Chara info: the costume customisation block the VS screen's list takes (+0x28).
 constexpr std::size_t kCharaCustom = 0x28;
+// Chara info: the fighter's voice (Voice.hxx; the game's select writes the player's sound option here).
+constexpr std::size_t kCharaVoice = 0x18;
 // Chara info: the five gem slots (EMBER_VERSUS_RE.md Q2), which the game's select fills from the chosen unit after the
 // ctor sets them empty; Versus's Setting keeps them (VersusLaunch ForceSetting), Training's takes them from here.
 constexpr std::size_t kCharaGems = 0x50;
@@ -195,6 +197,7 @@ void WriteFighters(void* request, const LaunchTeams& teams, CharaInfos& info) {
 		auto* field = reinterpret_cast<int*>(data);
 		field[1] = fighter.costume + 1; // the game counts costumes and colours from 1
 		field[2] = fighter.colour + 1;
+		field[kCharaVoice / sizeof(int)] = static_cast<int>(fighter.voice);
 		for (std::size_t cluster = 0; cluster < kPaletteClusters; ++cluster) field[kCharaCustom / sizeof(int) + cluster] = fighter.palette[cluster];
 		std::memcpy(data + kCharaGems, fighter.gems.data(), sizeof fighter.gems);
 		field[3] = 1;
