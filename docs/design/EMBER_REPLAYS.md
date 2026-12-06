@@ -24,8 +24,10 @@ A room match is fully decided by:
 
 - the **Versus launch** both copies made from the room's match (`game::BattleLaunch`: both teams with costume, colour
   file, palette ids and gems, the stage and its floors, rounds, round time, the BGM rule) and the room's **seed** in it;
-- the **inputs** of every frame, as the game got them (`netplay::GameInputs`: no rematch prompt bits, zero pads on a frame
-  whose inputs the game ignores);
+- the **inputs** of every frame as the machines synchronised them (`netplay::SfxtInput`: the pads, and a prompt word
+  carrying the library's rematch bits and the intro's ask with the frame it was made on). The prompt words are part of
+  the file: the intro's skip is decided from them (`netplay/IntroSkipPrompt.hxx`), and a playback that dropped them would
+  play the intro unskipped and part from the recorded checkpoints;
 - the build that played them: the exe build, the game data (patch, voices, sim, guests) and the forced Setting fields, all
   of which the room's build id names (`ReadBuildId`), and the rollback state's layout (`GameBattle::BuildId`).
 
@@ -36,9 +38,11 @@ launches the same battle on the same build and plays the same inputs into it. Th
 the file too (twelve bytes each, every 30 frames), so the playback can prove at each one that it is still on the
 recorded match, and say where it parted if it does not.
 
-One file is one game. A battle that goes on in place (both fighters chose Rematch: docs/design/EMBER_MATCH_FLOW.md
-"Rematch in place") closes the game's file with its result and starts the next game's at the restart frame, the file
-numbering its frames from 0.
+One file is one battle. A battle that goes on in place (both fighters chose Rematch: docs/design/EMBER_MATCH_FLOW.md
+"Rematch in place") keeps recording into the same file: the restarts are in the frames' prompt words, exactly as the intro
+skip is, so a playback reaches the same decisions and posts the same Restart at the same frame. The file's Result records
+list the games it holds, in the order they were played (one per game), so the list and a playback can say how many games
+the battle had.
 
 ## 2. The file
 
@@ -46,7 +50,7 @@ numbering its frames from 0.
 
 ```
 "SFXTREPL"   magic, 8 bytes
-u32 format   1
+u32 format   2
 records      u8 kind, u32 n, n bytes of payload, u32 CRC-32 of kind, n and payload
 ```
 
@@ -54,9 +58,9 @@ records      u8 kind, u32 n, n bytes of payload, u32 CRC-32 of kind, n and paylo
 |---|---|---|
 | Header (1) | one, first | UTF-8 JSON (`ReplayHeader.cxx`): product, version, build id, exe, game data fingerprint, battle layout, start time, each side's point and partner (roster numbers, for the list's portraits), the room's stage choice and gem rule, and the launch with its seed |
 | Session (2) | at most one, before any frame | this copy's side, its input delay, the room's name for each side |
-| Frames (3) | any, in order | u32 first frame, u32 runs, each run: u16 frames alike and the four pad words (P1's two, P2's two). The first starts at frame 0, each goes on where the one before ended |
+| Frames (3) | any, in order | u32 first frame, u32 runs, each run: u16 frames alike and, per machine (P1's, P2's), its two pad words and its u32 prompt word. The first starts at frame 0, each goes on where the one before ended |
 | Checkpoints (4) | any | u32 n, n of (i32 state frame, u64 peers' hash), in frame order, none past the frames recorded before it |
-| Result (5) | at most one | the result's state frame and confirmed input, the winner (-1 a draw), the rounds won |
+| Result (5) | one per game, in order | the game's result state frame and confirmed input, the winner (-1 a draw), the rounds won |
 | End (6) | at most one, last | how the match ended (`Finished`, `Failed`, `Left`, `Cut`) and why |
 
 Each record is whole on its own, with its own CRC, so the reader needs no index and no trailer: **a file stops being
@@ -84,8 +88,9 @@ as runs it is a few tens of kilobytes.
 
 `src/netplay/InputHistory` (game-agnostic, in `RollbackSession`'s run):
 
-- `RollbackSession::PlayFrame`, the one path every live and replayed frame takes, notes the frame's `GameInputs` under
-  its GGPO frame number (`Frame()`); a rollback's new play of a frame replaces the old one.
+- `RollbackSession::PlayFrame`, the one path every live and replayed frame takes, notes the frame's synchronised inputs
+  (both machines' `SfxtInput`: pads and prompt word) under its GGPO frame number (`Frame()`); a rollback's new play of a
+  frame replaces the old one.
 - `RollbackSession::AfterGgpoCalls` confirms the role's `LastConfirmed() + 1` beside the checkpoints, while the session
   is live: a frame is final once played and every machine's input for it is in, which is only known between GGPO calls
   (inside one, a rollback may still play a confirmed frame again), the rule `CheckpointLog` follows.
@@ -170,7 +175,7 @@ room's side chooses a typed seat (`netplay::Seat`, `src/netplay/SessionSeat.hxx`
 differs by seat. A replay is the third role beside the fighter and the watcher.
 
 1. **One frame path.** Every role's live frame goes through `RollbackSession::AdvanceLive`: the role's `Begin`, its
-   `Inputs` for the frame, `PlayFrame` (the `InputHistory` note and `game_.Advance(GameInputs(...))`, the hook of
+   `Inputs` for the frame, `PlayFrame` (the `InputHistory` note and `game_.Advance(BattleInputs(...))`, the hook of
    section 3, so for every role), then the role's `End`. Nothing of the frame body is per role.
 2. **The replay's role** (`RollbackSessionReplay.cxx`, `ReplaySeat{frames}`). Opens no backend; the session runs from
    `Start` (there is no peer to wait for). Each step plays the next recorded frame; its saves are the watcher's

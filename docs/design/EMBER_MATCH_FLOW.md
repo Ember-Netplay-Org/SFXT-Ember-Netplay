@@ -176,9 +176,9 @@ as before.
    game=n)` once the next game starts, and with `continued=false` at the match's end; `GamesPlayedInPlace` counts them,
    and `RematchChoices` are the prompt's last frame. A watcher's battle restarts from the stream's bits and counts each
    game it saw end (`NotifyRuntimeWatchedGame`).
-6. **Replays are per game.** Each game is its own file: the recording of the game that went on closes with its result,
-   and the next begins at the restart frame (`ReplayRecorder::Begin`'s `firstFrame`, the file numbering its frames and
-   checkpoints from 0).
+6. **One replay file per battle.** The recording runs through the restart: the frames keep the synced prompt words, so a
+   playback reaches the same choice and posts the same Restart at the same frame. The file's results list the games it
+   holds, one per game.
 7. **Changed payloads leave.** `rematch::GoesOnInPlace` (the library's, in `LocalRematchPromptBits`) sends no bits for a
    Rematch whose pick or seat payload differs from the battle's, so the WIN runs out and the room's Ready launches the
    next game with the new payload — the same rule SF4 Ember uses.
@@ -186,7 +186,6 @@ as before.
 ### What is not verified
 
 The Restart's Request is expected to be taken by the same frame's System update (the post is synchronous and the
-RequestStrategy is serviced in that update). Should it instead take a frame, the next frame posts again; the lab pair
-(`SFXT_LOCAL_MATCH=1 SFXT_BOT=1`, two copies in a private room, Instant rematch on, both readied) decides it: the logs
-show one "rematch: the next game starts in place" line per game, and a second game's replay played on one copy would
-decide the replay's fresh-battle playback.
+RequestStrategy is serviced in that update). The post is edge-triggered once per game (`RematchPrompt::Restarted`, undone
+by a load that restores before the posting frame), so a lab run's logs should show one "game %d starts at frame" line per
+game; a pair that never went on shows none. The replay crossing a restart is covered by the fake battle's playback test.

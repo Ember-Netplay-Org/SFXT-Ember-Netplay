@@ -36,7 +36,8 @@ endforeach()
 
 # The rematch prompt over a game's WIN: the frame's prompt words (both chose / still asked / over), and when the WIN is
 # held for them.
-sfxt_add_unit_test(NAME SfxtBattleRematchPrompt LABELS unit SOURCES rematch_prompt_test.cxx LIBS sfxt_battle STD 20 TIMEOUT 15)
+sfxt_add_unit_test(NAME SfxtBattleRematchPrompt LABELS unit SOURCES rematch_prompt_test.cxx
+    LIBS sfxt_battle doctest::doctest STD 20 TIMEOUT 15)
 
 # FrameTimes: the hitch lines that name a netplay frame's parts.
 sfxt_add_unit_test(NAME SfxtBattleFrameTimes LABELS unit SOURCES frame_times_test.cxx LIBS sfxt_battle_fake STD 20 TIMEOUT 15)

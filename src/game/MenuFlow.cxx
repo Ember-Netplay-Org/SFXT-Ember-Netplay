@@ -11,6 +11,8 @@
 
 #include "GameLog.hxx"
 #include "GameString.hxx"
+#include "VersusRematch.hxx"
+#include "MenuPadHold.hxx"
 
 namespace sfxt::game {
 
@@ -179,7 +181,7 @@ namespace {
 constexpr std::size_t kSceneMgrListener = 0x4C;
 // VersusMode::BattleEvent: the battle (vf9 its end, vf19 its progress), the pause menu.
 constexpr std::size_t kBattleEventBattle = 0x98, kBattleEventPauseMenu = 0xB0;
-constexpr int kBattleFinishedSlot = 9, kBattleProgressSlot = 19;
+constexpr int kBattleProgressSlot = 19;
 // PauseMenu::Menu: the decided choice (-1 none, 2 Main Menu: the UPDATE task's Terminal) and the chosen one awaiting its
 // Yes/No box.
 constexpr std::size_t kPauseDecided = 0x44, kPausePending = 0x48;
@@ -189,11 +191,22 @@ constexpr int kPauseMainMenu = 2, kPauseNone = -1;
 constexpr std::size_t kProgressTeams = 0x74, kTeamRecord = 0x304, kTeamRoundsWon = 0x50;
 // The menu pads' Start (pause in a battle; the pad log).
 constexpr std::uint32_t kStartButton = 0x4000;
-constexpr std::size_t kPadWords = 14;
 
-// A pad entry's held, pressed and repeat words.
+// A pad entry's held, pressed and repeat words (MenuPadHold.hxx's layout).
 template <class F> void EachButtonWord(std::uint32_t* entries, int pad, F&& f) {
-	for (const std::size_t word : {1u, 2u, 4u}) f(entries[static_cast<std::size_t>(pad) * kPadWords + word]);
+	for (const std::size_t word : {1u, 2u, 4u}) f(entries[static_cast<std::size_t>(pad) * kMenuPadEntryWords + word]);
+}
+
+// A pad entry's device word (-1: no device).
+std::int32_t PadDevice(const std::uint32_t* entries, int pad) {
+	return static_cast<std::int32_t>(entries[static_cast<std::size_t>(pad) * kMenuPadEntryWords]);
+}
+
+// A Start press seen by the pads' update, before Start leaves an Ember battle's entries: its skip asks with it.
+bool s_startPressed;
+
+void NoteStartPress() {
+	s_startPressed = true;
 }
 
 struct Flow {
@@ -203,8 +216,7 @@ struct Flow {
 	void* sceneMgr = nullptr;
 	std::optional<BattleOutcome> outcome;
 	void (*onMainMenu)() = nullptr;
-	ResultHold* resultHold = nullptr; // the room's WIN, while it holds the result for the rematch prompt
-	bool resultShown = false;         // the UPDATE task's last reading of the battle's end
+	ResultHold resultHold = nullptr; // the room's WIN, while it holds the result for the rematch prompt
 	std::vector<FlowRedirect> redirects; // added before the hooks commit, read only after
 	std::string lastFlow;
 	std::uint32_t press = 0; // PressMenuButton's, for the next pad update
@@ -278,7 +290,6 @@ void* __stdcall SceneMgrCtorDetour(void* self, void* a2) {
 	void* result = reinterpret_cast<void*(__stdcall*)(void*, void*)>(f.sceneMgrCtor)(self, a2);
 	std::lock_guard<std::mutex> hold(f.lock);
 	f.sceneMgr = self;
-	f.resultShown = false;
 	f.machine.MainMenuBuilt();
 	return result;
 }
@@ -353,22 +364,20 @@ int __fastcall UpdateTaskDetour(void* battleEvent, void*, int a2) {
 	void* battle = Word(battleEvent, kBattleEventBattle);
 	if (!pauseMenu || !battle || *static_cast<std::uintptr_t*>(pauseMenu) != f.pauseMenuVftable || !EmberBattleOn())
 		return original(battleEvent, a2);
-	// The game tests the whole of eax (Hex-Rays: int).
-	const bool finished = reinterpret_cast<int(__thiscall*)(void*)>(Slot(battle, kBattleFinishedSlot))(battle) != 0;
+	const bool finished = BattleFinished(battle);
 	// The WIN of a game that may go on in place: the room's battle holds it for the rematch prompt, which decides the
-	// battle's own Restart or the leave (the prompt's frames). Read outside the lock: the answer is the room's.
-	const ResultHold* hold = nullptr;
-	bool held = false;
+	// battle's own Restart or the leave (the prompt's frames). Read outside the lock: the answer is the room's, on the
+	// game thread this task runs on.
+	ResultHold hold = nullptr;
 	{
 		std::lock_guard<std::mutex> reading(f.lock);
 		hold = f.resultHold;
 	}
-	if (finished && hold) held = hold->Holding();
+	const bool held = finished && hold && hold();
 	const bool pauseChoice = IntAt(pauseMenu, kPausePending) != kPauseNone || IntAt(pauseMenu, kPauseDecided) != kPauseNone;
 	std::optional<LeaveReason> leave;
 	{
 		std::lock_guard<std::mutex> writing(f.lock);
-		f.resultShown = finished;
 		leave = f.machine.BattleTick(finished && !held, pauseChoice);
 	}
 	// The prompt holds the WIN: the result menu is not opened and the battle does not leave.
@@ -392,6 +401,10 @@ void CallOnMenu(Flow& f, const MenuCall& call) {
 }
 
 } // namespace
+
+bool TakeStartPress() {
+	return std::exchange(s_startPressed, false);
+}
 
 void InstallMenuFlow(HookSet& hooks, const BattleAddresses& a, void (*onMainMenu)(), const void* image) {
 	Flow& f = F();
@@ -498,20 +511,13 @@ void LaunchedBattleStarting() {
 	Flow& f = F();
 	std::lock_guard<std::mutex> hold(f.lock);
 	f.machine.LaunchedBattleStarting();
-	f.resultShown = false;
 	f.outcome.reset();
 }
 
-void SetResultHold(ResultHold* hold) {
+void SetResultHold(ResultHold holding) {
 	Flow& f = F();
 	std::lock_guard<std::mutex> writing(f.lock);
-	f.resultHold = hold;
-}
-
-bool BattleResultShown() {
-	Flow& f = F();
-	std::lock_guard<std::mutex> reading(f.lock);
-	return f.resultShown;
+	f.resultHold = holding;
 }
 
 void MenuPadsUpdated(std::uint32_t* entries) {
@@ -527,7 +533,7 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	// On every pad with a device: the menus read the one the boot's Start made the controller.
 	if (press)
 		for (int pad = 0; pad < 4; ++pad)
-			if (static_cast<std::int32_t>(entries[pad * kPadWords]) >= 0) EachButtonWord(entries, pad, [press](std::uint32_t& word) { word |= press; });
+			if (PadDevice(entries, pad) >= 0) EachButtonWord(entries, pad, [press](std::uint32_t& word) { word |= press; });
 	// OnMenu may end the main menu's SceneMgr on the spot (its detour takes the lock): called without it.
 	hold.unlock();
 	if (calls && listener)
@@ -536,8 +542,16 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	// Start pauses Versus on this machine alone: in a netplay battle the other kept playing and the two never matched
 	// again (a frozen checksum in a player's log). Held, pressed and repeat.
 	if (!ember) return;
-	for (int pad = 0; pad < 4; ++pad)
-		EachButtonWord(entries, pad, [](std::uint32_t& word) { word &= ~kStartButton; });
+	// One pass over the pads: a Start press on a pad with a device is the intro's skip ask (before Start leaves them;
+	// netplay/IntroSkipPrompt.hxx), then Start leaves every entry.
+	for (int pad = 0; pad < 4; ++pad) {
+		bool start = false;
+		EachButtonWord(entries, pad, [&start](std::uint32_t& word) {
+			start = start || (word & kStartButton) != 0;
+			word &= ~kStartButton;
+		});
+		if (start && PadDevice(entries, pad) >= 0) NoteStartPress();
+	}
 }
 
 } // namespace sfxt::game

@@ -60,7 +60,7 @@
 
 namespace sfxte {
 
-class RoomBattle final : public ember::game::Battle, public sfxt::game::ResultHold {
+class RoomBattle final : public ember::game::Battle {
 public:
 	// The battle stack hooked, NetplayBattle the battle driver and the frame end's client,
 	// the lab's lendings in. False (logged) when the stack could not be installed. `matchStarted`: BattleStack::Install's.
@@ -98,13 +98,14 @@ public:
 	void Abort(const char* reason, sf4e::NoticeSeverity severity, bool left) override;
 	void Fail() override;
 	bool ResultHeld() const override { return heldResult_.has_value(); }
-	bool ResultScreenShown() const override { return sfxt::game::BattleResultShown(); }
+	bool ResultScreenShown() const override { return netplay_ && netplay_->Finished(); }
 	sf4e::room::MatchResult GameResult() const override { return gameResult_; }
 	unsigned RematchChoices() const override;
 	unsigned RematchDeclines() const override { return 0; } // SFxT's input carries no decline bit
 	unsigned GamesPlayedInPlace() const override { return gamesInPlace_; }
-	// sfxt::game::ResultHold over the WIN of a game that may go on in place.
-	bool Holding() const override;
+	// Over the WIN of a game that may go on in place (game/MenuFlow's UPDATE task): the result is held and the prompt has
+	// not ended. Game thread, as the UPDATE task and Poll are.
+	bool Holding() const;
 	ember::game::LinkSample Sample() const override;
 	int DisconnectCountdownMs() const override;
 	unsigned RecentRollbackFrames() const override;
@@ -153,8 +154,8 @@ private:
 	bool draining_ = false;                          // the runtime drains P1's watchers (SetDrainingSpectators)
 	sf4e::room::MatchResult gameResult_ = sf4e::room::MatchResult::Abort;
 	std::optional<sfxt::battle::BattleResult> heldResult_; // taken, held over the WIN for the prompt
-	bool winSeen_ = false;                                 // the WIN was up over the held result
 	unsigned gamesInPlace_ = 0;                            // the games of this battle the room heard
+	bool rematchAvailable_ = false;                        // the game's Restart address row is in this exe
 	sf4e::MatchTelemetry telemetry_;
 	ReplayRecording replay_;
 	ReplayPlayback playback_;

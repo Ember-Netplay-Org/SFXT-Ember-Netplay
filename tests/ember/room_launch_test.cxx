@@ -30,10 +30,12 @@ RoomMatch Match() {
 	p1.team.point = {roster::FighterIdOf("RYU"), 1, static_cast<int>(Colour::Custom1)};
 	p1.team.partner = {roster::FighterIdOf("MGM"), 0, static_cast<int>(Colour::Own)}; // a console guest
 	p1.palettes = {kRedHead, looks::Palette{}};
+	p1.voices = {sfxt::game::Voice::Japanese, sfxt::game::Voice::English};
 	picks::SeatTeam p2;
 	p2.team.point = {roster::FighterIdOf("KAZ"), 2, static_cast<int>(Colour::Second)};
 	p2.team.partner = {roster::FighterIdOf("JIN"), 0, static_cast<int>(Colour::Custom3)};
 	p2.palettes = {looks::Palette{}, kBlueJin};
+	p2.voices = {sfxt::game::Voice::English, sfxt::game::Voice::Default};
 	RoomMatch match;
 	match.picks = {picks::ToPick(p1.team), picks::ToPick(p2.team)};
 	match.payloads = {picks::ToPayload(p1), picks::ToPayload(p2)};
@@ -72,6 +74,11 @@ void TheRoomsMatchIsTheLaunch() {
 	CHECK_EQ(Text(launch.teams[1].partner.code), std::string("JIN"));
 	CHECK_EQ(launch.teams[1].partner.colour, 0);
 	CHECK(launch.teams[1].partner.palette == kBlueJin);
+	// Each seat's voices ride with its pick: the point's then the partner's, both sides.
+	CHECK(launch.teams[0].point.voice == sfxt::game::Voice::Japanese);
+	CHECK(launch.teams[0].partner.voice == sfxt::game::Voice::English);
+	CHECK(launch.teams[1].point.voice == sfxt::game::Voice::English);
+	CHECK(launch.teams[1].partner.voice == sfxt::game::Voice::Default);
 	CHECK_EQ(Text(launch.stage), std::string("MSR"));
 	CHECK(launch.floors == sfxt::game::Floors::Fixed(2)); // a fixed floor, as the game's own select leaves the gate
 	CHECK_EQ(launch.rounds, 1);
@@ -80,7 +87,7 @@ void TheRoomsMatchIsTheLaunch() {
 }
 
 bool SameFighter(const sfxt::game::LaunchFighter& a, const sfxt::game::LaunchFighter& b) {
-	return a.code == b.code && a.costume == b.costume && a.colour == b.colour && a.palette == b.palette;
+	return a.code == b.code && a.costume == b.costume && a.colour == b.colour && a.palette == b.palette && a.voice == b.voice;
 }
 
 bool SameLaunch(const sfxt::game::BattleLaunch& a, const sfxt::game::BattleLaunch& b) {

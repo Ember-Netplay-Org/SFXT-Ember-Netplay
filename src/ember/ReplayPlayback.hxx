@@ -60,7 +60,8 @@ private:
 		sfxt::replay::Replay replay;               // its frames move into the session when the battle has loaded
 		std::size_t compared = 0;                  // the battle's checkpoints compared so far
 		std::optional<int> apartFrom;              // the first checkpoint that differed (logged once)
-		bool started = false;                      // the session started on the frames
+		bool started = false;
+		std::size_t games = 0;                     // the game results taken so far (a battle that went on in place has several)
 		bool stopped = false;                      // the player stopped it (Stop), for the log
 		std::optional<sfxt::battle::Ending> ended; // the battle ended; over once the main menu is back
 	};

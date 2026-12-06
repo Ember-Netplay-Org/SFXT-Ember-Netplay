@@ -28,6 +28,7 @@ public:
 		offered_ = offered;
 		decision_ = offered ? rematch::Win::Hold : rematch::Win::Run;
 		choices_ = 0;
+		restarted_ = false;
 	}
 
 	// One frame's synchronised prompt words (machine 0's, machine 1's), as GGPO gave them. The frame's decision, which
@@ -55,10 +56,18 @@ public:
 	// The result is held and the prompt has not ended: the WIN stays up and the combatants' answer decides it.
 	bool Holding() const { return offered_ && decision_ != rematch::Win::Run; }
 
+	// Whether this game's Restart has been posted: the edge, so it is sent once per game, not on every frame the two
+	// prompt words still carry the choice. Cleared by a new result (the next game) and by the battle's Load when a
+	// rollback restores a frame before the one that posted it (GameBattle::Load).
+	bool Restarted() const { return restarted_; }
+	void NoteRestart() { restarted_ = true; }
+	void ClearRestart() { restarted_ = false; }
+
 private:
 	bool offered_ = false;
 	rematch::Win decision_ = rematch::Win::Run;
 	unsigned choices_ = 0;
+	bool restarted_ = false;
 };
 
 } // namespace sfxt::netplay

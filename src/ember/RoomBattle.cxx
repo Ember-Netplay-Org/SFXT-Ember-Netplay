@@ -71,8 +71,13 @@ void SoundLine(const char* line) {
 const sfxt::battle::MatchFlow kGameFlow = {&sfxt::game::TakeLaunchedBattle, &sfxt::game::RequestLeaveBattle};
 
 // This fighter's Rematch prompt bits for one frame (the library's, over the WIN the room holds).
-unsigned PromptBits(bool due) {
-	return facade::LocalRematchPromptBits(due);
+unsigned PromptBits() {
+	return facade::LocalRematchPromptBits();
+}
+
+// Whether this process's battle holds its WIN for the prompt (game/MenuFlow's UPDATE task asks it).
+bool PromptHeld() {
+	return RoomBattles().Holding();
 }
 
 } // namespace
@@ -84,14 +89,19 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 	stack_ = sfxt::battle::BattleStack::Install(&NetplayLine, matchStarted, &why);
 	if (!stack_) {
 		sfxt::game::SetResultHold(nullptr);
+		rematchAvailable_ = false;
 		sfxt::Log("netplay: the rollback core is not installed (%s): room matches are refused", why.c_str());
 		return false;
 	}
-	// The WIN of a game that may go on in place is this battle's to hold (game/MenuFlow's UPDATE task).
-	sfxt::game::SetResultHold(this);
 	stack_->Sound().SetLog(&SoundLine, development.soundDetail);
 	netplay_.emplace(stack_->Game(), kGameFlow, &NetplayLine);
 	netplay_->SetPromptSource(&PromptBits);
+	// The WIN of a game that may go on in place is this battle's to hold (game/MenuFlow's UPDATE task). The game's own
+	// Restart needs its address row; without it the offer is off and every game leaves as it did before the feature.
+	rematchAvailable_ = netplay_->RestartAvailable();
+	sfxt::game::SetResultHold(rematchAvailable_ ? &PromptHeld : nullptr);
+	if (!rematchAvailable_)
+		sfxt::Log("netplay: rematch in place is off: this game's Restart message table is not in the exe");
 	playback_.Install(*netplay_, std::string(stack_->Game().BuildId()));
 	netplay_->SetPadSource(development.pads);
 	netplay_->SetLocalHold(&fightchat::FightHold);
@@ -135,7 +145,6 @@ ember::game::Battle::Entry RoomBattle::Enter() {
 	netplay_->Arm(room->seed);
 	netplay_->OfferRematch(false);
 	heldResult_.reset();
-	winSeen_ = false;
 	gamesInPlace_ = 0;
 	launched_ = std::get<sfxt::game::BattleLaunch>(launch);
 	replay_.Begin(*room, *launched_, stack_->Game().BuildId());
@@ -220,10 +229,9 @@ void RoomBattle::Poll() {
 		replay_.Result(*result);
 		NoteResult(*result);
 	}
-	// The held result's WIN is up; the battle's own Restart takes it down again when both fighters chose (the frame's
-	// prompt decision in GameBattle's Advance). Its absence after the WIN is the next game's start.
-	if (heldResult_ && sfxt::game::BattleResultShown()) winSeen_ = true;
-	if (heldResult_ && winSeen_ && !sfxt::game::BattleResultShown() && !ended_) ContinueInPlace();
+	// The battle's own Restart (the frame's prompt decision in GameBattle's Advance) is the next game's start, and the
+	// one owner of that event is the battle's count, not a menu reading.
+	if (heldResult_ && netplay_->GamesInPlace() != static_cast<int>(gamesInPlace_) && !ended_) ContinueInPlace();
 	if (const std::optional<Ending> ending = battle.TakeEnding()) ended_ = ending;
 	// The room hears the end once the main menu is back (the shell opens over it then), or at once for a match whose
 	// Versus never started.
@@ -257,7 +265,6 @@ void RoomBattle::Close(const Ending& ending) {
 	// A result still held over its WIN is this match's last game: the room hears it as the match's end.
 	if (heldResult_) ReportResult(*heldResult_, false);
 	heldResult_.reset();
-	winSeen_ = false;
 	replay_.Finish(ending, *netplay_);
 	sfxt::game::DisarmLaunch();
 	// The room hears the match's end while P1's session may still serve its watchers: the runtime then decides whether it
@@ -282,14 +289,13 @@ void RoomBattle::NoteResult(const sfxt::battle::BattleResult& result) {
 	gameResult_ = RoomResultOf(result);
 	// A watcher's battle goes on where its fighters do: its prompt decision is their stream's, and any game that ends
 	// goes on in place with them. A fighter's goes on only where the room offers the next game.
-	const bool offered = Watched() || facade::RematchInPlaceOffered(gameResult_);
+	const bool offered = rematchAvailable_ && (Watched() || facade::RematchInPlaceOffered(gameResult_));
 	netplay_->OfferRematch(offered);
 	if (!offered) {
 		ReportResult(result, false);
 		return;
 	}
 	heldResult_ = result;
-	winSeen_ = false;
 	sfxt::Log("rematch: game %u over, its WIN held for the prompt (winner side %d, rounds %d-%d)", gamesInPlace_ + 1,
 	          result.winnerSide + 1, result.roundsWon[0], result.roundsWon[1]);
 }
@@ -299,12 +305,7 @@ void RoomBattle::ContinueInPlace() {
 	// The room hears this game now, as a game of the running match; a watcher counts what its stream showed.
 	ReportResult(result, true);
 	heldResult_.reset();
-	winSeen_ = false;
-	// Each game is its own replay: this one closes with its result, and the next starts at the frame the battle restarted.
-	if (const std::optional<RoomMatch> room = RoomMatchNow(); room && launched_) {
-		replay_.Finish({sfxt::battle::Ending::Kind::Finished, true}, *netplay_);
-		replay_.Begin(*room, *launched_, stack_->Game().BuildId(), netplay_->RestartFrame());
-	}
+	// One file is the battle: its frames carry the restart, and its result records name every game it played.
 	sfxt::Log("rematch: the next game starts in place (game %u)", gamesInPlace_ + 1);
 }
 
@@ -321,7 +322,7 @@ void RoomBattle::ReportResult(const sfxt::battle::BattleResult& result, bool con
 
 bool RoomBattle::Holding() const {
 	// A live session keeps the WIN: its frames decide the prompt. If the other machine goes, the battle leaves as it did
-	// before a rematch existed (the session alone never releases on its own).
+	// before a rematch existed (the session alone never releases on its own). Game thread: MenuFlow's UPDATE task.
 	return heldResult_.has_value() && netplay_ && netplay_->Session().Live() && netplay_->Prompt().Holding();
 }
 

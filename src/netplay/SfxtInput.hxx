@@ -9,9 +9,11 @@
 // battle's pad word is 32-bit but its values fit in 16 (the native wire cut it
 // to 16 too, R29), so the game masks its local read before it is sent.
 //
-// `prompt` carries the library's rematch prompt bits beside the pads. They
-// travel with the frame so both machines see them on the same frame, and they
-// never reach the game: GameInputs clears them.
+// `prompt` carries the machine's prompt bits beside the pads: the library's
+// rematch bits, and this app's intro-skip request (netplay/IntroSkipPrompt.hxx).
+// They travel with the frame so both machines see them on the same frame, and
+// they never reach the game: BattleInputs clears them. The intro-skip request
+// does reach the simulation, as the frame's decision (BattleFrame below).
 
 #include <array>
 #include <cstddef>
@@ -42,33 +44,37 @@ struct FrameInputs {
 };
 static_assert(sizeof(FrameInputs) == kMaxMachines * kGgpoInputBytes, "synchronize_input writes one input per machine");
 
-// Every machine's prompt word on one frame, before GameInputs clears them from what the game gets: the frame's rematch
-// decision (netplay/RematchPrompt.hxx). The prompts are part of the synchronised inputs, so every pass over a frame sees
-// the same ones, live or replayed.
+// Everyone's prompt word on one frame, as GGPO synchronized them, kept beside the frame's pads for the decisions read
+// from the prompts (the rematch prompt's: netplay/RematchPrompt.hxx). They are not part of what the game gets.
 struct FramePrompts {
 	std::array<std::uint32_t, kMaxMachines> machine{};
 	bool operator==(const FramePrompts&) const = default;
 };
 
-constexpr FramePrompts PromptsOf(const FrameInputs& inputs)
-{
+// What a frame gives the battle: the pads the game sees, the frame's synchronised prompt words, and whether the frame
+// skips the intro (the session's decision, IntroSkipPrompt.hxx). The prompt bits never reach the pads; on a frame whose
+// inputs the battle ignores (BattleGame::InputsIgnored) neither do the pads, so whatever the machines happened to send
+// there, or GGPO guessed, cannot change the simulation. The prompts travel beside the pads from the same synced frame, so
+// no call site can pair one frame's prompts with another's inputs. Every pass (live, rollback, synctest) builds its
+// frame here, so a frame plays alike on each.
+struct BattleFrame {
+	FrameInputs inputs;
 	FramePrompts prompts;
-	for (int machine = 0; machine < kMaxMachines; ++machine) prompts.machine[machine] = inputs.machine[machine].prompt;
-	return prompts;
-}
+	bool introSkip = false;
+};
 
-// What a frame on `synced` gives the battle. The prompt bits never do; on a
-// frame whose inputs the battle ignores (BattleGame::InputsIgnored) the pads
-// do not either, so whatever the machines happened to send there, or GGPO
-// guessed, cannot change the simulation. Every pass (live, rollback, synctest)
-// goes through this, so a frame plays alike on each.
-constexpr FrameInputs GameInputs(FrameInputs synced, bool inputsIgnored)
+constexpr BattleFrame BattleInputs(FrameInputs synced, bool inputsIgnored, bool introSkip)
 {
+	BattleFrame frame;
+	frame.prompts = {};
+	for (int machine = 0; machine < kMaxMachines; ++machine) frame.prompts.machine[machine] = synced.machine[machine].prompt;
 	for (SfxtInput& input : synced.machine) {
 		input.prompt = 0;
 		if (inputsIgnored) input.pad[0] = input.pad[1] = 0;
 	}
-	return synced;
+	frame.inputs = synced;
+	frame.introSkip = introSkip;
+	return frame;
 }
 
 } // namespace sfxt::netplay

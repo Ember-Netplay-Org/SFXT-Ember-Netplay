@@ -5,6 +5,7 @@
 
 #include "RollbackSession.hxx"
 
+#include "IntroSkipPrompt.hxx"
 #include "sf4e__RollbackDiagnostics.hxx"
 
 #include <algorithm>
@@ -15,6 +16,10 @@
 namespace sfxt::netplay {
 
 namespace diag = sf4e::diag;
+
+// The skip's wait is only sound while it exceeds GGPO's prediction window (IntroSkipPrompt.hxx): a fork bump of the
+// window must fail here, not desync a match.
+static_assert(kIntroSkipConfirmLag > GGPO_MAX_PREDICTION_FRAMES, "the intro's skip must wait out GGPO's prediction window");
 
 namespace {
 
@@ -104,10 +109,14 @@ RollbackSession::StepResult RollbackSession::Step(const SfxtInput& local)
 	if (!Live()) return Failed() ? StepResult::Failed : StepResult::NoSession;
 	const double started = SteadyMs();
 	StepResult result;
+	SfxtInput input = local;
+	// The intro's request goes out beside this machine's pads, stamped with the frame the player asked on, from the pad
+	// update that saw Start until the fight.
+	if (run_.introSkipAskedFrame >= 0) input.prompt |= SkipIntroPrompt(static_cast<std::uint32_t>(run_.introSkipAskedFrame));
 	{
 		ActiveScope active(this);
 		diag::ScopedTimer timer(diag::OP_DETOURED_BATTLE_UPDATE);
-		result = role_->Step(local);
+		result = role_->Step(input);
 	}
 	if (result == StepResult::Advanced) game_.AfterFrame();
 	AfterGgpoCalls(SteadyMs() - started);
@@ -131,10 +140,13 @@ void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 	const bool ignored = game_.InputsIgnored();
 	role_->TellInputsIgnored(ignored);
 	run_.lastInputs = synced;
-	const FrameInputs played = GameInputs(synced, ignored);
-	run_.inputs.Played(Frame(), played);
+	// The inputs the game got, and the intro's skip: a pure function of this frame's synced prompts and the frame, so a
+	// replay or a watcher reads the same decision (IntroSkipPrompt.hxx).
+	const BattleFrame played = BattleInputs(synced, ignored, IntroSkipDecision(synced, Frame()));
+	// The synced inputs, prompt bits and ignored-frame pads included: a replay carries the asks its frames were played on.
+	run_.inputs.Played(Frame(), synced);
 	diag::ScopedTimer timer(diag::OP_ENGINE_BATTLE_UPDATE);
-	game_.Advance(played, PromptsOf(synced), pass);
+	game_.Advance(played, pass);
 }
 
 void RollbackSession::Poll()

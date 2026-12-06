@@ -425,7 +425,7 @@ std::string RecordAMatch() {
 
 struct Playback {
 	std::vector<Checkpoint> checkpoints;
-	std::optional<sfxt::battle::BattleResult> result;
+	std::vector<sfxt::battle::BattleResult> games; // the game results, in order (a battle that went on has several)
 	std::optional<Ending> ending;
 	int frames = 0; // the session's frame when the battle left
 };
@@ -451,8 +451,8 @@ Playback PlayBack(const sfxt::replay::Replay& replay, std::optional<int> stopAt 
 		m.Update();
 		m.netplay.BeforeLimiter();
 		if (const auto result = m.netplay.TakeResult()) {
-			CHECK(!played.result);
-			played.result = result;
+			// One result per game; a recording that went on in place has several.
+			played.games.push_back(*result);
 		}
 		if (stopAt && m.netplay.Session().Frame() >= *stopAt) m.netplay.Leave(LeaveReason::ReplayStopped);
 	}
@@ -487,17 +487,19 @@ void AMatchPlayedAgainReachesItsRecordedStates() {
 	sfxt::replay::Replay full;
 	std::string why;
 	CHECK(sfxt::replay::Decode(bytes, &full, &why));
-	CHECK(full.stopped.empty() && !sfxt::replay::EndedEarly(full) && full.result && full.session);
-	CHECK(full.frames.size() > static_cast<std::size_t>(full.result->stateFrame));
+	CHECK(full.stopped.empty() && !sfxt::replay::EndedEarly(full) && !full.games.empty() && full.session);
+	const sfxt::replay::Result& recordedResult = full.games.back();
+	CHECK(full.frames.size() > static_cast<std::size_t>(recordedResult.stateFrame));
 	CHECK(full.checkpoints.size() >= 20);
 	const Playback played = PlayBack(full);
 	CHECK_EQ(played.frames, static_cast<int>(full.frames.size()));
 	CheckSameCheckpoints(full.checkpoints, played.checkpoints);
-	CHECK(played.result && played.result->stateFrame == full.result->stateFrame && played.result->winnerSide == full.result->winnerSide);
-	CHECK(played.result->roundsWon[0] == full.result->roundsWon[0] && played.result->roundsWon[1] == full.result->roundsWon[1]);
+	REQUIRE(!played.games.empty());
+	CHECK(played.games.back().stateFrame == recordedResult.stateFrame && played.games.back().winnerSide == recordedResult.winnerSide);
+	CHECK(played.games.back().roundsWon[0] == recordedResult.roundsWon[0] && played.games.back().roundsWon[1] == recordedResult.roundsWon[1]);
 	CHECK(played.ending && played.ending->kind == Ending::Kind::Finished && played.ending->sessionStarted);
-	std::printf("replay: %zu frames, %zu checkpoints, result at %d; played %zu checkpoints alike\n", full.frames.size(),
-	            full.checkpoints.size(), full.result->stateFrame, played.checkpoints.size());
+	std::printf("replay: %zu frames, %zu checkpoints, %zu game(s), last result at %d; played %zu checkpoints alike\n", full.frames.size(),
+	            full.checkpoints.size(), full.games.size(), recordedResult.stateFrame, played.checkpoints.size());
 
 	// Cut where half its frames are read (the file's shortest such prefix: a game that stopped while writing it): it
 	// reads ended early and plays to its cut, alike up to there, and stops.
@@ -519,8 +521,8 @@ void AMatchPlayedAgainReachesItsRecordedStates() {
 	const Playback partial = PlayBack(cut);
 	CHECK_EQ(partial.frames, static_cast<int>(cut.frames.size()));
 	CheckSameCheckpoints(cut.checkpoints, partial.checkpoints);
-	const bool resultBeforeTheCut = full.result->stateFrame < static_cast<int>(cut.frames.size());
-	CHECK(partial.result.has_value() == resultBeforeTheCut);
+	const bool resultBeforeTheCut = recordedResult.stateFrame < static_cast<int>(cut.frames.size());
+	CHECK(!partial.games.empty() == resultBeforeTheCut);
 	CHECK(partial.ending && partial.ending->kind == (resultBeforeTheCut ? Ending::Kind::Finished : Ending::Kind::Left));
 	std::printf("replay cut at byte %zu of %zu: %zu frames played, %zu checkpoints alike\n", low, bytes.size(), cut.frames.size(),
 	            partial.checkpoints.size());
@@ -528,14 +530,14 @@ void AMatchPlayedAgainReachesItsRecordedStates() {
 	// Stopped a third of the way in, before the result: the battle leaves on the player's stop at that frame, alike with
 	// the recording's checkpoints before it, with no failure and no result, and the match ends left.
 	const int stopAt = static_cast<int>(full.frames.size() / 3);
-	CHECK(stopAt < full.result->stateFrame);
+	CHECK(stopAt < recordedResult.stateFrame);
 	const Playback stopped = PlayBack(full, stopAt);
 	CHECK_EQ(stopped.frames, stopAt);
 	std::vector<Checkpoint> beforeTheStop;
 	for (const Checkpoint& c : full.checkpoints)
 		if (c.frame < stopAt) beforeTheStop.push_back(c);
 	CheckSameCheckpoints(beforeTheStop, stopped.checkpoints);
-	CHECK(!stopped.result);
+	CHECK(stopped.games.empty());
 	CHECK(stopped.ending && stopped.ending->kind == Ending::Kind::Left && stopped.ending->sessionStarted);
 	std::printf("replay stopped at frame %d of %zu: %zu checkpoints alike\n", stopAt, full.frames.size(), stopped.checkpoints.size());
 }

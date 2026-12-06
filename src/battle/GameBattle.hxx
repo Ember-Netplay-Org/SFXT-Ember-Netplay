@@ -11,15 +11,15 @@
 //                      EffectsBefore (the frame's late-stamped Vfx objects kept), RestoreMementos (inside a HudUndo::Rewind to
 //                      the slot's frame), RestoreExtras, RestoreFlow, RestoreStream, RestoreSound,
 //                      RestoreEffects (last: after the containers' restore killed what was born after the frame)
-//   Advance            Update: SimFrame::Run, one call of the game's update
+//   Advance            Update: SimFrame::Run, one call of the game's update (under the frame's intro-skip decision)
 //   AfterFrame         AfterFrame: once per outer frame, the sounds catch up
 // A load never reads the spawn clock again: the extras put it back (E1). Any failing step latches a typed failure; from
 // then on no call reaches the game (Save and Load answer false, Advance does nothing) and the session aborts. Effects and
 // sounds never fail a step: they are presentation, their results are counted and logged.
 //
-// Ownership: the modules that hold hooks (PadIo, BattleSound, HudUndo, BattleEffects, BattlePatches) and the engine
-// calls live for the process and are lent here; the graft (BattleExtras, FlowState), the step (SimFrame), the hash and
-// the slot records are this object's, sized at Bind and kept across battles. No allocation per frame. Game thread only
+// Ownership: the modules that hold hooks (PadIo, BattleSound, HudUndo, BattleEffects, BattlePatches, IntroSkip) and the
+// engine calls live for the process and are lent here; the graft (BattleExtras, FlowState), the step (SimFrame), the hash
+// and the slot records are this object's, sized at Bind and kept across battles. No allocation per frame. Game thread only
 // (asserted in debug builds).
 
 #include <array>
@@ -42,8 +42,10 @@
 #include "game/battle/FlowState.hxx"
 #include "game/battle/GameplayHash.hxx"
 #include "game/battle/HudUndo.hxx"
+#include "game/battle/IntroSkip.hxx"
 #include "game/battle/MementoStore.hxx"
 #include "game/battle/PadIo.hxx"
+#include "game/VersusRematch.hxx"
 #include "game/battle/RollbackWindow.hxx"
 #include "game/battle/SimFrame.hxx"
 #include "netplay/BattleGame.hxx"
@@ -83,6 +85,7 @@ struct GameModules {
 	game::HudUndo& hud;
 	game::BattleEffects& effects;
 	game::BattlePatches& patches;
+	game::IntroSkip& introSkip;
 };
 
 class GameBattle final : public netplay::BattleGame {
@@ -144,16 +147,19 @@ public:
 	// result is taken (RoomBattle): whether the room offers the next one in place.
 	const netplay::RematchPrompt& Prompt() const { return prompt_; }
 	void OfferRematch(bool offered) { prompt_.Result(offered); }
-	// The frame whose update restarted the battle in place (the game's own Restart went in before it), or -1: a game that
-	// goes on in place starts its recording and its result counting there.
-	int RestartedAt() const { return restartedAt_; }
+	// The games this battle played in place after their results: one more each time a game's Restart went in.
+	int GamesInPlace() const { return gamesInPlace_; }
+	// The game's address row for the Restart is present: the WIN may be held for it. Absent, the offer is off (logged once).
+	bool RestartAvailable() const { return system_ && addresses_->objects.systemMessage.Present(); }
+	// The battle reports its end now (System vf9): the WIN is up.
+	bool FinishedNow() const { return game::BattleFinished(system_); }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override;
 	bool PrepareSlots(int slots, std::string* why) override;
 	bool Save(int slot, int frame) override;
 	bool Load(int slot) override;
-	void Advance(const netplay::FrameInputs& inputs, const netplay::FramePrompts& prompts, netplay::FramePass pass) override;
+	void Advance(const netplay::BattleFrame& frame, netplay::FramePass pass) override;
 	bool InputsIgnored() const override;
 	bool Loadable() const override;
 	std::uint64_t HashSlot(int slot, netplay::HashScope scope) const override;
@@ -174,7 +180,7 @@ private:
 
 	bool Fail(GameFailure failure);
 	// The prompt decided End over a finished battle: the game's own Restart message goes to the System before this
-	// frame's update, and the next game's result counters begin.
+	// frame's update, and the next game's result counters begin. A refused Restart ends the hold with a line.
 	void RestartInPlace();
 	Slot* SlotAt(int slot);
 	void NoteEffects(game::SaveResult result);
@@ -192,7 +198,8 @@ private:
 	mutable BattleImages images_;     // HashSlot (Local) keeps the parts of the save it hashes, for DescribeDifference
 	ResultWatch result_;
 	netplay::RematchPrompt prompt_;
-	int restartedAt_ = -1;
+	int gamesInPlace_ = 0;   // the games that restarted in this battle
+	int restartFrame_ = -1;  // the frame of the latest Restart (the one a Load may have to undo)
 
 	void* system_ = nullptr;
 	std::array<Slot, kMaxSlots> slots_{};

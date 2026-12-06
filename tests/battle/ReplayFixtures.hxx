@@ -4,6 +4,7 @@
 // set, frames with runs and changes, and a field-by-field comparison of headers (the launch types have no ==).
 
 #include "battle/ReplayFile.hxx"
+#include "netplay/IntroSkipPrompt.hxx"
 
 #include <doctest/doctest.h>
 
@@ -41,6 +42,9 @@ inline Header SampleHeader()
 	header.gameRule = 1;
 	header.launch.teams[0] = {Fighter("RYU", 0, 1, 2, 10), Fighter("KEN", 1, 0, 20, 500)};
 	header.launch.teams[1] = {Fighter("KAZ", 2, 3, 40, 0xFFFF - 5), Fighter("NIN", 0, 0, 0, 100)};
+	header.launch.teams[0].point.voice = game::Voice::Japanese;
+	header.launch.teams[0].partner.voice = game::Voice::English;
+	header.launch.teams[1].partner.voice = game::Voice::English;
 	header.launch.stage = {'U', 'W', 'Z', '\0'};
 	header.launch.floors = game::Floors::Fixed(2);
 	header.launch.rounds = 3;
@@ -56,6 +60,7 @@ inline void CheckSameFighter(const game::LaunchFighter& a, const game::LaunchFig
 	CHECK(a.colour == b.colour);
 	CHECK(a.palette == b.palette);
 	CHECK(a.gems == b.gems);
+	CHECK(a.voice == b.voice);
 }
 
 inline void CheckSameHeader(const Header& a, const Header& b)
@@ -89,6 +94,11 @@ inline std::vector<netplay::FrameInputs> SampleFrames(int count)
 		inputs.machine[0].pad[0] = static_cast<std::uint16_t>((frame / 7) % 5 == 0 ? 0 : 0x0100u << ((frame / 7) % 4));
 		inputs.machine[0].pad[1] = static_cast<std::uint16_t>(frame % 97 == 0 ? 0x8000u : 0);
 		inputs.machine[1].pad[0] = static_cast<std::uint16_t>((frame / 11) % 3 == 0 ? 0x0004u : 0x0008u | 0x0200u);
+		// The intro's ask on both machines for a stretch (stamped with its first frame), and P2's rematch bit later: a
+		// replay keeps prompt bits, and a change in one splits a run.
+		const std::uint32_t intro = frame >= 60 && frame < 80 ? netplay::SkipIntroPrompt(60) : 0;
+		inputs.machine[0].prompt = intro;
+		inputs.machine[1].prompt = intro | (frame >= 100 && frame < 140 ? 0x20000000u : 0);
 	}
 	return frames;
 }

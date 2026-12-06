@@ -67,8 +67,8 @@ TEST_CASE("a whole match round trips")
 	CHECK(*replay.session == kSession);
 	CHECK(replay.frames == frames);
 	CHECK(replay.checkpoints == checkpoints);
-	REQUIRE(replay.result);
-	CHECK(*replay.result == kResult);
+	REQUIRE(replay.games.size() == 1);
+	CHECK(replay.games[0] == kResult);
 	REQUIRE(replay.end);
 	CHECK(replay.end->kind == EndKind::Finished);
 	CHECK(replay.stopped.empty());
@@ -79,17 +79,19 @@ TEST_CASE("held pads are runs: a quiet stretch costs one run")
 {
 	const std::vector<FrameInputs> quiet(30);
 	const std::string record = EncodeFrames(0, quiet);
-	CHECK(record.size() == 1 + 4 + (4 + 4 + 10) + 4); // kind, length, first frame, runs, one run, CRC
+	CHECK(record.size() == 1 + 4 + (4 + 4 + 18) + 4); // kind, length, first frame, runs, one run, CRC
 }
 
-TEST_CASE("the prompt bits are not kept: a replay holds the game's inputs")
+TEST_CASE("the prompt bits are kept: a replay needs the intro's skip decision")
 {
 	std::vector<FrameInputs> frames(3);
-	frames[1].machine[0].prompt = 0x10;
+	frames[1].machine[0].prompt = sfxt::netplay::kPromptSkipIntro;
 	frames[1].machine[1].pad[0] = 0x0008;
+	frames[1].machine[1].prompt = 0x20000000u;
 	const Replay replay = Read(EncodeStart(SampleHeader()) + EncodeFrames(0, frames));
 	REQUIRE(replay.frames.size() == 3);
-	CHECK(replay.frames[1].machine[0].prompt == 0);
+	CHECK(replay.frames[1].machine[0].prompt == sfxt::netplay::kPromptSkipIntro);
+	CHECK(replay.frames[1].machine[1].prompt == 0x20000000u);
 	CHECK(replay.frames[1].machine[1].pad[0] == 0x0008);
 }
 
@@ -211,15 +213,41 @@ TEST_CASE("what is not a replay this build reads is refused")
 	std::string error;
 	CHECK(!Decode("not a replay at all", &replay, &error));
 	std::string file = EncodeStart(SampleHeader());
-	file[8] = 2; // format 2
+	file[8] = 3; // a later build's format
 	CHECK(!Decode(file, &replay, &error));
-	CHECK(error.find("format 2") != std::string::npos);
+	CHECK(error.find("format 3") != std::string::npos);
+	SUBCASE("this build's format is read")
+	{
+		Replay current;
+		CHECK(Decode(EncodeStart(SampleHeader()), &current, &error));
+		CHECK(current.stopped.empty());
+	}
 	SUBCASE("a header missing a field")
 	{
 		std::string json = HeaderJson(SampleHeader());
 		const std::size_t seed = json.find("\"seed\"");
 		REQUIRE(seed != std::string::npos);
 		json.replace(seed, 6, "\"sead\"");
+		Header header;
+		CHECK(!HeaderFromJson(json, &header));
+	}
+	SUBCASE("a fighter without a voice reads as the character's own")
+	{
+		std::string json = HeaderJson(SampleHeader());
+		const std::size_t voice = json.find("\"voice\":");
+		REQUIRE(voice != std::string::npos);
+		REQUIRE(json[voice - 1] == ',');
+		json.erase(voice - 1, 10); // the comma, "voice": and its one-digit value
+		Header header;
+		CHECK(HeaderFromJson(json, &header));
+		CHECK(header.launch.teams[0].point.voice == sfxt::game::Voice::Default);
+	}
+	SUBCASE("a fighter's voice the game does not have is refused")
+	{
+		std::string json = HeaderJson(SampleHeader());
+		const std::size_t voice = json.find("\"voice\":");
+		REQUIRE(voice != std::string::npos);
+		json[voice + 8] = '3';
 		Header header;
 		CHECK(!HeaderFromJson(json, &header));
 	}

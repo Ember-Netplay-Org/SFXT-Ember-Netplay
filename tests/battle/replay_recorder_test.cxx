@@ -115,8 +115,8 @@ TEST_CASE("a finished recording reads whole, the held frames written at the end"
 	const Replay replay = Read(file);
 	CHECK(replay.frames == session.frames);
 	CHECK(replay.checkpoints == session.checkpoints);
-	REQUIRE(replay.result);
-	CHECK(*replay.result == result);
+	REQUIRE(replay.games.size() == 1);
+	CHECK(replay.games.size() == 1 && replay.games[0] == result);
 	CHECK(!EndedEarly(replay));
 	CHECK(replay.stopped.empty());
 }

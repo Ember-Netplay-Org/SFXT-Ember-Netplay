@@ -80,8 +80,9 @@ void ReplayPlayback::Poll()
 	}
 	Compare(current);
 	if (const std::optional<sfxt::battle::BattleResult> result = battle.TakeResult()) {
-		sfxt::Log("replay: %s: result at frame %d: winner side %d, rounds %d-%d", current.name.c_str(), result->stateFrame,
-		          result->winnerSide + 1, result->roundsWon[0], result->roundsWon[1]);
+		// A battle may play several games in place; each is logged at its frame.
+		sfxt::Log("replay: %s: game %zu result at frame %d: winner side %d, rounds %d-%d", current.name.c_str(),
+		          ++current.games, result->stateFrame, result->winnerSide + 1, result->roundsWon[0], result->roundsWon[1]);
 	}
 	if (const std::optional<sfxt::battle::Ending> ending = battle.TakeEnding()) current.ended = ending;
 	// Over once the main menu is back, or at once for a battle that never loaded.

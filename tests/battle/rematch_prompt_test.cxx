@@ -1,12 +1,11 @@
 // The rematch prompt over a game's WIN (src/netplay/RematchPrompt.hxx): what the frame's prompt words decide, and when
 // the WIN is held. The bits are the library's (common/RematchInput.hxx), the same both machines read on a frame.
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "netplay/RematchPrompt.hxx"
 #include "netplay/SfxtInput.hxx"
 
-#include <source_location>
-
-#include "test_support.hxx"
+#include <doctest/doctest.h>
 
 using sfxt::netplay::RematchPrompt;
 namespace rematch = sf4e::rematch;
@@ -80,17 +79,16 @@ void EachGameDecidesForItself() {
 	CHECK_EQ(prompt.Frame(0, rematch::AskingBit), rematch::Win::Hold);
 }
 
-// The bits ride beside the pads and never reach the game: the frame's prompts are read before GameInputs clears them from
-// what Advance is given, which is what lets the decision be the frame's.
+// The bits ride beside the pads and never reach the game: a frame is shaped once, its prompts kept beside the pads it
+// gives the game, which is what lets the decision be the frame's.
 void PromptsTravelBesideTheGameInputs() {
 	sfxt::netplay::FrameInputs synced;
 	synced.machine[0].pad[0] = 0x40;
 	synced.machine[0].prompt = rematch::ChoiceBit;
-	const sfxt::netplay::FramePrompts prompts = sfxt::netplay::PromptsOf(synced);
-	CHECK_EQ(prompts.machine[0], rematch::ChoiceBit);
-	const sfxt::netplay::FrameInputs played = sfxt::netplay::GameInputs(synced, false);
-	CHECK_EQ(played.machine[0].prompt, 0u);
-	CHECK_EQ(played.machine[0].pad[0], 0x40);
+	const sfxt::netplay::BattleFrame frame = sfxt::netplay::BattleInputs(synced, false, false);
+	CHECK_EQ(frame.prompts.machine[0], rematch::ChoiceBit);
+	CHECK_EQ(frame.inputs.machine[0].prompt, 0u);
+	CHECK_EQ(frame.inputs.machine[0].pad[0], 0x40);
 }
 
 } // namespace

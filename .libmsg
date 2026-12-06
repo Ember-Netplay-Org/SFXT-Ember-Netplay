@@ -1,9 +1,0 @@
-Rematch prompt bits for a game that reads its own pads
-
-LocalRematchPromptBits is the prompt ReadRuntimeMatchInput adds to a fighter's
-raw input over the WIN of a game that may go on in place: the parked Rematch,
-or the fighter still being asked for the prompt's time, and nothing for a
-Random pick or a Rematch whose pick changed. It is exposed for a game whose pad
-path is its own (SFxT's PadIo), which reads the bits into its frame's input word
-where the game never sees them. SF4's own path is the same call, so its bits
-and prompt timing are unchanged.

@@ -10,3 +10,5 @@ sfxt_add_unit_test(NAME SfxtGameBattleDriver LABELS unit SOURCES battle_driver_t
 sfxt_add_unit_test(NAME SfxtGameFrameLimiter LABELS unit SOURCES frame_limiter_test.cxx LIBS sfxt_game STD 20 TIMEOUT 30)
 # The one owner of the game folder in the game's process (game/ModulePlace GameFolder): the running exe's own folder.
 sfxt_add_unit_test(NAME SfxtGameFolder LABELS unit SOURCES game_folder_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
+# The player's per-character voice in the save's options (game/VoiceOptions): the per-chara vector read by chara place.
+sfxt_add_unit_test(NAME SfxtGameVoiceOptions LABELS unit SOURCES voice_options_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)

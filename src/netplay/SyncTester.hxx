@@ -25,7 +25,7 @@
 // players' inputs (BattleGame::InputsIgnored), since a session never
 // mispredicts one, but it still replays across such frames. And every pass
 // asks the game again, from the state it is in, whether the frame ignores its
-// inputs (GameInputs), because a replay that changes the course of the battle
+// inputs (BattleInputs), because a replay that changes the course of the battle
 // changes which frames do.
 //
 // Mispredict mode plays each stretch twice: first with perturbed inputs, then
@@ -94,6 +94,8 @@ public:
 		int checks = 0;                 // rollbacks run
 		std::uint64_t compared = 0;     // replayed frames compared, restores included
 		int deepest = 0;                // the deepest check run
+		int introSkips = 0;             // frames played with the intro's skip decided
+		int firstIntroSkip = -1;        // the first of them
 		std::array<int, kMaxDistance + 1> checksAt{}; // checks per depth (a mispredicted check counts once)
 	};
 
@@ -129,7 +131,7 @@ private:
 	int OldestRestorable(int now, int depth);
 	void ScheduleNextCheck();
 	int Random(int from, int to); // inclusive
-	void PlayChecked(const FrameInputs& inputs);
+	void Play(const FrameInputs& inputs, int frame, FramePass pass);
 	bool Check(int from, int now);
 	bool CheckRestore(int from, int depth);
 	bool CheckReplay(int from, int now);

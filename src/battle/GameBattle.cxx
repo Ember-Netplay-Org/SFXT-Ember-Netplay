@@ -301,38 +301,52 @@ bool GameBattle::Load(int slotIndex) {
 	sim_.Rewound();
 	held_ = slot->frame;
 	result_.Loaded(held_);
+	// A rollback that restores a frame before the one a Restart was posted at undoes that Restart's edge: the frame is
+	// played again and posts it again, exactly as it first did. The prompt's own latch is game state's shadow, so a
+	// restore before the decision must clear it.
+	if (prompt_.Restarted() && restartFrame_ >= 0 && held_ < restartFrame_) prompt_.ClearRestart();
 	++counts_.loads;
 	return true;
 }
 
-void GameBattle::Advance(const netplay::FrameInputs& inputs, const netplay::FramePrompts& prompts, netplay::FramePass pass) {
+void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass pass) {
 	if (failure_) return;
 	AssertGameThread();
 	if (!system_) return static_cast<void>(Fail(GameFailure::NotBound));
-	if (watch_) watch_->Fed(inputs);
-	// The frame's prompt words decide the WIN before its update runs: a Rematch both chose posts the
-	// game's own Restart to the System now, so the MatchRestart Request is this frame's and a replay of
-	// the frame posts it again (never a latch that a rollback would leave behind).
-	const sf4e::rematch::Win decided = prompt_.Frame(prompts.machine[0], prompts.machine[1]);
-	if (prompt_.Due() && decided == sf4e::rematch::Win::End && game::BattleFinished(system_)) RestartInPlace();
+	if (watch_) watch_->Fed(frame.inputs);
+	// The frame's prompt words decide the WIN before its update runs: a Rematch both chose posts the game's own Restart
+	// to the System now, so the MatchRestart Request is this frame's. Once per game: the latch is cleared by the next
+	// result and by a Load that restores a frame before the decision (so a replay of the decision frame posts again).
+	const sf4e::rematch::Win decided = prompt_.Frame(frame.prompts.machine[0], frame.prompts.machine[1]);
+	if (prompt_.Due() && !prompt_.Restarted() && decided == sf4e::rematch::Win::End && game::BattleFinished(system_))
+		RestartInPlace();
 	const bool readsInputs = !InputsIgnored();
 	fought_ = fought_ || readsInputs;
 	if (readsInputs) lastRestorable_ = held_;
 	const bool rewindable = held_ - lastRestorable_ <= game::kRollbackReach;
-	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(inputs), PassOf(pass), rewindable};
+	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(frame.inputs), PassOf(pass), rewindable};
 	game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
+	const game::IntroSkip::FrameScope introSkip(modules_.introSkip, frame.introSkip);
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
 	++held_;
 	++counts_.frames;
 }
 
 void GameBattle::RestartInPlace() {
-	if (!game::PostBattleRestart(system_, *addresses_)) return;
-	// The game counts the next game's result from the counters this one left; the result watch begins
-	// again, as a new match at the same table does.
+	if (!game::PostBattleRestart(system_, *addresses_)) {
+		// The exe has no message vftable to make the post with. A hold that could never restart would leave the WIN up
+		// forever, so the prompt closes and the game leaves as it did before a rematch existed.
+		prompt_.Result(false);
+		netplay::Logf(log_, "game: the game refused the Restart (objects.systemMessage absent): the WIN closes and the game leaves");
+		return;
+	}
+	// The game counts the next game's result from the counters this one left; the result watch begins again, as a new
+	// match at the same table does.
 	result_.Begin(ReadTeamResults(extras_.TimeState()));
-	restartedAt_ = held_;
-	netplay::Logf(log_, "game: rematch in place, the battle restarts at frame %d", held_);
+	prompt_.NoteRestart();
+	restartFrame_ = held_;
+	++gamesInPlace_;
+	netplay::Logf(log_, "game: rematch in place, game %d starts at frame %d", gamesInPlace_ + 1, held_);
 }
 
 // R33/R34: GGPO steps from the battle's first frame; every frame but a running round of Fight ignores the players.

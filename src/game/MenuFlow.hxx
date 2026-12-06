@@ -171,16 +171,11 @@ struct FlowRedirect {
 
 // The WIN of a room game that may go on in place (docs/design/EMBER_MATCH_FLOW.md "Rematch in place"): while it holds,
 // the UPDATE task opens no result menu and writes no Main Menu, so the game stays on its WIN and the prompt's answer
-// decides (the battle's own Restart, or the leave). The room's battle owns the answer, and installs itself here.
-struct ResultHold {
-	virtual ~ResultHold() = default;
-	virtual bool Holding() const = 0;
-};
+// decides (the battle's own Restart, or the leave). The room's battle owns the answer; it installs one plain function
+// here, as the battle hooks are installed (game thread: the UPDATE task).
+using ResultHold = bool (*)();
 // One per process; null (the default, and before the room's battle installs) means every finished Ember battle leaves.
-void SetResultHold(ResultHold* hold);
-// The UPDATE task last read the battle's end: the WIN (the win pose over) is up. False before a battle's end and after
-// its next game started. Any thread.
-bool BattleResultShown();
+void SetResultHold(ResultHold holding);
 
 // The hooks, into `hooks`, for the exe loaded at `image`, and `onMainMenu`, called on the game thread each time a main
 // menu first takes input (the sidecar's log line). MenuFlow acts once `hooks` has committed. Once per process.
@@ -214,7 +209,12 @@ std::optional<LeaveReason> LastLeave();
 void LaunchedBattleStarting();
 
 // The pad manager has updated its four menu pad entries (game/MenuPadHold.hxx layout), before any menu reads them:
-// the entry's calls go out here, a module's press is made, and Start leaves an Ember battle's entries.
+// the entry's calls go out here, a module's press is made, and Start leaves an Ember battle's entries (a Start press on
+// a pad with a device is noted first: an Ember battle's intro skip asks with it).
 void MenuPadsUpdated(std::uint32_t* entries);
+
+// The last Start press the menu pads' update saw, once: an Ember battle's intro skip asks with it
+// (netplay/IntroSkipPrompt.hxx). Game thread.
+bool TakeStartPress();
 
 } // namespace sfxt::game

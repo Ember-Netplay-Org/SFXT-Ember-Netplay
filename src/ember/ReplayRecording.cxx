@@ -133,8 +133,7 @@ void ReplayRecording::SetDataDir(const std::filesystem::path& dataDir)
 	if (folder_.empty()) sfxt::Log("replay: no data folder: room matches are not recorded");
 }
 
-void ReplayRecording::Begin(const RoomMatch& room, const sfxt::game::BattleLaunch& launch, std::string_view battleId,
-                            int firstFrame)
+void ReplayRecording::Begin(const RoomMatch& room, const sfxt::game::BattleLaunch& launch, std::string_view battleId)
 {
 	if (folder_.empty()) return;
 	if (file_) { // never expected: every match's end closes its file
@@ -156,7 +155,7 @@ void ReplayRecording::Begin(const RoomMatch& room, const sfxt::game::BattleLaunc
 	}
 	file_ = std::make_shared<OpenFile>();
 	file_->handle = handle;
-	if (!recorder_.Begin(HeaderFor(room, launch, battleId, now), firstFrame, [this](std::string_view bytes) { return Queue(bytes); })) {
+	if (!recorder_.Begin(HeaderFor(room, launch, battleId, now), [this](std::string_view bytes) { return Queue(bytes); })) {
 		sfxt::Log("replay: %s could not be started: this match is not recorded", path_.filename().string().c_str());
 		Close(false);
 		return;

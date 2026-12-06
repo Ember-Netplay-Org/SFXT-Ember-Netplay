@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <span>
 
 namespace sfxte::picks {
 
@@ -36,6 +35,75 @@ SfxtFighter RandomFighter(const Random& random, int id)
 	return SfxtFighter{id, Draw(random, roster::FighterAt(id)->costumes), Draw(random, looks::kColourChoices)};
 }
 
+// The gem block's spare bits: the point's voice, the partner's, two bits each (0..2, 3 refused). They ride there because
+// the seat payload's 32 bytes are full (SeatPayload.hxx); the gem module owns where the spare region starts and how many
+// bits it has (gems::kSpareBit, gems::kSpareBits).
+constexpr std::size_t kVoiceBit = gems::kSpareBit;
+constexpr std::size_t kVoiceBits = 2;
+static_assert(2 * kVoiceBits <= gems::kSpareBits, "the voices fit the gem block's spare bits");
+
+unsigned BitsAt(const std::uint8_t* bytes, std::size_t bit, std::size_t count)
+{
+	unsigned value = 0;
+	for (std::size_t b = 0; b < count; ++b) value |= static_cast<unsigned>(bytes[(bit + b) / 8] >> ((bit + b) % 8) & 1u) << b;
+	return value;
+}
+
+void PutBits(std::uint8_t* bytes, std::size_t bit, std::size_t count, unsigned value)
+{
+	for (std::size_t b = 0; b < count; ++b) {
+		if (!(value >> b & 1u)) continue;
+		bytes[(bit + b) / 8] |= static_cast<std::uint8_t>(1u << ((bit + b) % 8));
+	}
+}
+
+// The payload's gem block as gems::Unpack reads it: the spare bits the payload uses (the voices) cleared (a kPayloadBytes
+// payload only).
+std::array<std::uint8_t, gems::kPackedBytes> UnitBytes(const SeatPayload& payload)
+{
+	std::array<std::uint8_t, gems::kPackedBytes> bytes{};
+	std::copy(payload.begin() + kPaletteBytes, payload.end(), bytes.begin());
+	for (std::size_t b = 0; b < gems::kSpareBits; ++b)
+		bytes[(gems::kSpareBit + b) / 8] &= static_cast<std::uint8_t>(~(1u << ((gems::kSpareBit + b) % 8)));
+	return bytes;
+}
+
+// The voice the gem block carries for `member` (the point first); none for a value above English, which ValidSeat refuses.
+std::optional<sfxt::game::Voice> VoiceOf(const SeatPayload& payload, std::size_t member)
+{
+	const unsigned value = BitsAt(payload.begin() + kPaletteBytes, kVoiceBit + member * kVoiceBits, kVoiceBits);
+	if (value > static_cast<unsigned>(sfxt::game::Voice::English)) return std::nullopt;
+	return static_cast<sfxt::game::Voice>(value);
+}
+
+// A payload decoded once: the seat it carries, its gem units when the gem block unpacks, and whether both voices are
+// values the game has. FromSeat uses the seat alone; ValidSeat needs the two facts, which the seat cannot hold (an
+// unreadable gem block reads as no units).
+struct DecodedSeat {
+	SeatTeam seat;
+	std::optional<gems::TeamUnits> units;
+	bool voices = false;
+};
+
+DecodedSeat DecodeSeat(const Pick& pick, const SeatPayload& payload)
+{
+	DecodedSeat decoded{};
+	decoded.seat = SeatTeam{FromPick(pick), {}, gems::kNoUnits, {}};
+	if (payload.size() != kPayloadBytes) return decoded;
+	std::copy(payload.begin(), payload.begin() + looks::kClusters, decoded.seat.palettes[0].begin());
+	std::copy(payload.begin() + looks::kClusters, payload.begin() + kPaletteBytes, decoded.seat.palettes[1].begin());
+	decoded.units = UnitsIn(payload);
+	decoded.seat.units = decoded.units.value_or(gems::kNoUnits);
+	bool voices = true;
+	for (std::size_t member = 0; member < decoded.seat.voices.size(); ++member) {
+		const std::optional<sfxt::game::Voice> voice = VoiceOf(payload, member);
+		voices = voices && voice.has_value();
+		decoded.seat.voices[member] = voice.value_or(sfxt::game::Voice::Default);
+	}
+	decoded.voices = voices;
+	return decoded;
+}
+
 } // namespace
 
 bool operator==(const SfxtFighter& a, const SfxtFighter& b)
@@ -50,7 +118,7 @@ bool operator==(const SfxtTeam& a, const SfxtTeam& b)
 
 bool operator==(const SeatTeam& a, const SeatTeam& b)
 {
-	return a.team == b.team && a.palettes == b.palettes && a.units == b.units;
+	return a.team == b.team && a.palettes == b.palettes && a.units == b.units && a.voices == b.voices;
 }
 
 Pick ToPick(const SfxtTeam& team)
@@ -84,6 +152,8 @@ SeatPayload ToPayload(const SeatTeam& seat)
 	std::copy(seat.palettes[1].begin(), seat.palettes[1].end(), bytes.begin() + looks::kClusters);
 	const gems::PackedUnits units = gems::Pack(seat.units);
 	std::copy(units.begin(), units.end(), bytes.begin() + kPaletteBytes);
+	for (std::size_t member = 0; member < seat.voices.size(); ++member)
+		PutBits(bytes.data() + kPaletteBytes, kVoiceBit + member * kVoiceBits, kVoiceBits, static_cast<unsigned>(seat.voices[member]));
 	SeatPayload payload;
 	payload.Assign(bytes.data(), bytes.size());
 	return payload;
@@ -91,18 +161,14 @@ SeatPayload ToPayload(const SeatTeam& seat)
 
 SeatTeam FromSeat(const Pick& pick, const SeatPayload& payload)
 {
-	SeatTeam seat{FromPick(pick), {}, gems::kNoUnits};
-	if (payload.size() != kPayloadBytes) return seat;
-	std::copy(payload.begin(), payload.begin() + looks::kClusters, seat.palettes[0].begin());
-	std::copy(payload.begin() + looks::kClusters, payload.begin() + kPaletteBytes, seat.palettes[1].begin());
-	seat.units = UnitsIn(payload).value_or(gems::kNoUnits);
-	return seat;
+	return DecodeSeat(pick, payload).seat;
 }
 
 std::optional<gems::TeamUnits> UnitsIn(const SeatPayload& payload)
 {
 	if (payload.size() != kPayloadBytes) return std::nullopt;
-	return gems::Unpack(std::span(payload.begin() + kPaletteBytes, payload.end()));
+	const std::array<std::uint8_t, gems::kPackedBytes> bytes = UnitBytes(payload);
+	return gems::Unpack(bytes);
 }
 
 bool ValidFighter(const SfxtFighter& fighter)
@@ -125,8 +191,9 @@ bool ValidPick(const Pick& pick)
 bool ValidSeat(const Pick& pick, const SeatPayload& payload, std::uint8_t gameRule)
 {
 	if (payload.size() != kPayloadBytes || !ValidPick(pick) || !gems::ValidRule(gameRule)) return false;
-	if (!gems::Unpack(std::span(payload.begin() + kPaletteBytes, payload.end()))) return false;
-	const SeatTeam seat = FromSeat(pick, payload);
+	const DecodedSeat decoded = DecodeSeat(pick, payload);
+	if (!decoded.units || !decoded.voices) return false;
+	const SeatTeam& seat = decoded.seat;
 	const gems::Rule rule = static_cast<gems::Rule>(gameRule);
 	const SfxtFighter* members[2] = {&seat.team.point, &seat.team.partner};
 	for (std::size_t i = 0; i < 2; ++i) {

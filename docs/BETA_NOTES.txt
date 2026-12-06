@@ -24,7 +24,7 @@ What is in it
 - Rematch in place at a table with Instant rematch on: both players choose Rematch over the WIN, and the next game starts
   in the same battle (same fighters, costumes, colours, gems and stage) with no trip to the main menu. A Rematch with a
   changed pick (an Ultra changed on the prompt) or a Random pick leaves and loads the next game from the room, as before.
-  Each game is its own replay.
+  The whole battle is one replay file, and its games are listed in it.
 
 What we would like you to try
 - Matches between two PCs, near and far; long sets; both teams' tags, Cross Assault, Pandora, supers and throws.

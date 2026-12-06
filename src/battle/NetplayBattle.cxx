@@ -99,6 +99,9 @@ bool NetplayBattle::Arm(std::uint32_t seed) {
 	// failure would read as this match's (a peer lost there told again here, over the whole next match).
 	ReleaseWatchers();
 	session_.Forget();
+	// The last match's intro ask and any Start press made before this one are not this match's.
+	session_.ResetIntroSkip();
+	game::TakeStartPress();
 	netplay::Logf(log_, "netplay: armed for the next launched battle, seed %08x", seed);
 	return true;
 }
@@ -114,12 +117,16 @@ bool NetplayBattle::StartSession(const netplay::Seat& seat, std::string* why) {
 		return false;
 	}
 	if (!session_.Start({seat, log_}, why)) return false;
+	// A replay plays the file's own decisions: the prompt is open for the whole file, and the frames' prompt words decide
+	// each game's Restart exactly as they did when it was recorded. A room match opens it with each taken result instead.
+	if (std::holds_alternative<netplay::ReplaySeat>(seat)) game_.OfferRematch(true);
 	saveWatchOpen_ = game_.Watch() != nullptr;
 	if (saveWatchOpen_) game_.Watch()->Begin(++sessions_, seat);
 	sessionStarted_ = true;
 	times_.Begin(); // after the session's start, which starts the diagnostics' counts over (ResetForMatch)
 	const auto* fighter = std::get_if<netplay::FighterSeat>(&seat);
 	localSide_ = fighter ? fighter->side : 0;
+	localFighter_ = fighter != nullptr;
 	pacer_.Reset();
 	phase_ = BattlePhase::Synchronizing;
 	return true;
@@ -153,10 +160,6 @@ void NetplayBattle::MatchGone() {
 	if (phase_ != BattlePhase::Loaded) return;
 	netplay::Logf(log_, "netplay: the room's match is gone while its battle waits for the session");
 	Leave(game::LeaveReason::Aborted);
-}
-
-bool NetplayBattle::WinShown() const {
-	return system_ != nullptr && game::BattleFinished(system_);
 }
 
 std::optional<BattleResult> NetplayBattle::TakeResult() {
@@ -201,12 +204,15 @@ void NetplayBattle::Begin(void* system) {
 
 int NetplayBattle::Step() {
 	const int frame = session_.Frame();
+	// The intro's skip: a Start press the menu pads' update saw while this battle has not reached its fight (MenuFlow
+	// notes it before Start leaves the pad entries) asks for it, stamped with this frame.
+	if (localFighter_ && !fought_ && game::TakeStartPress()) session_.WantIntroSkip(frame);
 	netplay::SfxtInput local;
 	local.pad[0] = padSource_ ? padSource_->PadFor(localSide_, frame) : game_.ReadLocalPad(kLocalPadSlot);
 	if (localHold_) local.pad[0] = static_cast<std::uint16_t>(local.pad[0] & ~localHold_());
 	// The rematch prompt rides beside the pad, from the result's WIN until the battle's own Restart; the game never reads
 	// it, and the frame's decision reads it in the simulation (GameBattle::Advance).
-	if (promptSource_) local.prompt = promptSource_(game_.Prompt().Due() && WinShown());
+	if (promptSource_) local.prompt = promptSource_();
 	const bool fightFrame = !game_.InputsIgnored();
 	const auto started = std::chrono::steady_clock::now();
 	const StepResult step = session_.Step(local);
@@ -218,6 +224,8 @@ int NetplayBattle::Step() {
 		}
 		if (fightFrame && !fought_) {
 			fought_ = true;
+			// The intro is over: the ask stops travelling (a press later in the fight is not a skip).
+			session_.ResetIntroSkip();
 			netplay::Logf(log_, "netplay: first fight frame %d", frame);
 		}
 	}

@@ -10,8 +10,8 @@ namespace sfxt::replay {
 
 namespace {
 
-// The bytes of a run in a Frames record: u16 count and four u16 pad words.
-constexpr std::size_t kRunBytes = 2 + 4 * 2;
+// The bytes of a run in a Frames record: u16 count, then per machine its two u16 pad words and its u32 prompt word.
+constexpr std::size_t kRunBytes = 2 + netplay::kMaxMachines * (2 * 2 + 4);
 constexpr std::size_t kCheckpointBytes = 4 + 8;
 constexpr std::size_t kRecordFrameBytes = 1 + 4 + 4; // kind, length, CRC
 constexpr std::size_t kMostNameBytes = 256;
@@ -143,6 +143,7 @@ const char* ReadFrames(std::string_view payload, Replay* replay)
 		for (netplay::SfxtInput& machine : inputs.machine) {
 			reader.Get(&machine.pad[0]);
 			reader.Get(&machine.pad[1]);
+			reader.Get(&machine.prompt);
 		}
 		if (count == 0) return "a frames record with an empty run";
 		if (replay->frames.size() + count > kMostFrames) return "more frames than a replay holds";
@@ -171,14 +172,17 @@ const char* ReadCheckpoints(std::string_view payload, Replay* replay)
 
 const char* ReadResult(std::string_view payload, Replay* replay)
 {
-	if (replay->result) return "a second result";
 	Reader reader(payload);
 	Result result;
 	if (!reader.Signed(&result.stateFrame) || !reader.Signed(&result.confirmedInput) || !reader.Signed(&result.winnerSide) ||
 		!reader.Signed(&result.roundsWon[0]) || !reader.Signed(&result.roundsWon[1]) || reader.Left() || result.winnerSide < -1 ||
 		result.winnerSide > 1)
 		return "a result record that does not read";
-	replay->result = result;
+	// One per game, in the order the games ended, each within the frames written before it.
+	const int after = replay->games.empty() ? -1 : replay->games.back().stateFrame;
+	if (result.stateFrame <= after || static_cast<std::size_t>(result.stateFrame) > replay->frames.size())
+		return "a result out of order or past the frames";
+	replay->games.push_back(result);
 	return nullptr;
 }
 
@@ -270,7 +274,9 @@ std::string EncodeFrames(int first, std::span<const netplay::FrameInputs> frames
 	// Runs of equal frames: held buttons and the frames whose inputs the game ignores are long runs.
 	const auto same = [](const netplay::FrameInputs& a, const netplay::FrameInputs& b) {
 		for (std::size_t m = 0; m < a.machine.size(); ++m) {
-			if (a.machine[m].pad[0] != b.machine[m].pad[0] || a.machine[m].pad[1] != b.machine[m].pad[1]) return false;
+			if (a.machine[m].pad[0] != b.machine[m].pad[0] || a.machine[m].pad[1] != b.machine[m].pad[1] ||
+			    a.machine[m].prompt != b.machine[m].prompt)
+				return false;
 		}
 		return true;
 	};
@@ -283,6 +289,7 @@ std::string EncodeFrames(int first, std::span<const netplay::FrameInputs> frames
 		for (const netplay::SfxtInput& machine : frames[at].machine) {
 			Put<std::uint16_t>(runs, machine.pad[0]);
 			Put<std::uint16_t>(runs, machine.pad[1]);
+			Put<std::uint32_t>(runs, machine.prompt);
 		}
 		++runCount;
 		at = end;
