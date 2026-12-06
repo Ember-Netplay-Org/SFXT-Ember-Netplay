@@ -19,19 +19,22 @@
 //   holds pointers into the pool.
 // * Every frame, live or replayed, runs through PlayFrame: GGPO is told
 //   whether the game ignores the frame's inputs (ggpo_set_inputs_ignored, so
-//   no rollback starts there) and the game gets GameInputs.
+//   no rollback starts there) and the game gets GameInputs. A live frame's
+//   inputs come from a FrameSource (the peers through GGPO, or P1's watcher
+//   stream); AdvanceLive is the one path every source runs.
 // * Checkpoints (CheckpointLog) are hashed as they are saved and published once
 //   GGPO has confirmed them, between GGPO calls.
 // * ggpo_idle(0) before each local input and from Poll; never a non-zero
 //   timeout (the fork sleeps on one). The timesync event is only logged:
 //   FramePacer paces from the rift.
 // * The disconnect tolerance is the library's (GgpoDisconnectTolerance).
-// * Watchers (docs/design/EMBER_SPECTATE.md): P1 streams every confirmed frame
+// * Watchers (docs/design/EMBER_SPECTATE.md, "Who streams"): P1 streams every confirmed frame
 //   to the room's watchers (WatcherStreams), whose links never touch the
 //   fight. A watching session (Mode::Watch) plays that stream: the same
 //   confirmed inputs, so the same states. It saves every frame as a fighter's
 //   GGPO does, so the game's presentation keeps its regime, but never loads,
-//   and it hashes the checkpoints from those saves (RollbackSessionWatch.cxx).
+//   and it hashes the checkpoints from those saves (RollbackSessionWatch.cxx;
+//   docs/design/EMBER_SPECTATE.md, "The watching session").
 //
 // The session sets nothing process-wide. GGPO's assertion handler is the
 // host's crash path's to set (SFV Ember's rule), and the tests' own.
@@ -187,7 +190,7 @@ public:
 	std::optional<Checkpoint> TakeConfirmedCheckpoint() { return run_.checkpoints.Take(); }
 	const Stats& GetStats() const { return run_.stats; }
 
-	// Watchers (docs/design/EMBER_SPECTATE.md).
+	// Watchers (docs/design/EMBER_SPECTATE.md, "Who streams").
 	bool Watching() const { return config_.mode == Config::Mode::Watch; }
 	// A watcher's frames received from P1 and not played yet; -1 when not a
 	// live watching session.
@@ -227,13 +230,37 @@ private:
 	// Start's GGPO half for each mode: null, or why GGPO refused.
 	const char* StartPeer(GGPOSessionCallbacks& callbacks);
 	const char* StartSyncTest(GGPOSessionCallbacks& callbacks);
-	StepResult StepBody(const SfxtInput& local);
-	// The watching session's half (RollbackSessionWatch.cxx): its start, a
-	// step (the next frame P1 streamed, and more while it is behind), one
-	// frame, and the save after it.
+	// Where a live frame's inputs come from. The fight's source is GGPO's peer
+	// backend (and its synctest); a watcher's is P1's stream, which it plays
+	// without predicting or loading. A source owns everything that differs
+	// (what runs before the inputs are read, how a missing frame ends the step,
+	// what follows the frame), so AdvanceLive has no mode of its own. Recorded
+	// frames (a replay player) are a third source. A source holds no state of
+	// its own: the session's Run does.
+	class FrameSource {
+	public:
+		virtual ~FrameSource() = default;
+		// A whole step: what runs before the frame, the frame (AdvanceLive), what a watcher does when it is behind.
+		virtual StepResult Step(RollbackSession& session, const SfxtInput& local) const = 0;
+		// Before the frame's inputs are read, and the frame's inputs. Nothing: go on; else the result that ends the step.
+		virtual std::optional<StepResult> Begin(RollbackSession& session, const SfxtInput& local) const = 0;
+		virtual std::optional<StepResult> Inputs(RollbackSession& session, FrameInputs& synced) const = 0;
+		// Tells the backend whether the game ignores this frame's inputs; a source with no backend to tell does nothing.
+		virtual void TellInputsIgnored(RollbackSession&, bool) const {}
+		// After the game played frame `frame`: the backend's advance, and any save it does not make.
+		virtual std::optional<StepResult> End(RollbackSession& session, int frame) const = 0;
+	};
+	class PeerFrames;    // RollbackSession.cxx
+	class WatchedFrames; // RollbackSessionWatch.cxx
+	static const FrameSource& PeerSource();
+	static const FrameSource& WatchedSource();
+	const FrameSource& Source() const { return Watching() ? WatchedSource() : PeerSource(); }
+	// One live frame from `source`: nothing when it was played, else the
+	// result that ends the step.
+	std::optional<StepResult> AdvanceLive(const FrameSource& source, const SfxtInput& local);
+	// The watching session's start (RollbackSessionWatch.cxx) and the save of
+	// each frame it plays, which GGPO's spectator backend does not make.
 	const char* StartWatch(GGPOSessionCallbacks& callbacks);
-	StepResult StepWatched();
-	std::optional<StepResult> PlayWatchedFrame();
 	bool SaveWatched(int frame);
 	// The callbacks touch nothing of the game: the session failed, or is kept
 	// only for P1's watchers.

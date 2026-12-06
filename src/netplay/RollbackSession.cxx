@@ -180,54 +180,90 @@ RollbackSession::StepResult RollbackSession::Step(const SfxtInput& local)
 	{
 		ActiveScope active(this);
 		diag::ScopedTimer timer(diag::OP_DETOURED_BATTLE_UPDATE);
-		result = Watching() ? StepWatched() : StepBody(local);
+		result = Source().Step(*this, local);
 	}
 	if (result == StepResult::Advanced) game_.AfterFrame();
 	AfterGgpoCalls(SteadyMs() - started);
 	return result;
 }
 
-RollbackSession::StepResult RollbackSession::StepBody(const SfxtInput& local)
+// The fight's frames: GGPO's peer backend (and its synctest) takes this machine's input and answers with both
+// fighters' inputs, predicting the other's; its advance saves the frame and may roll back.
+class RollbackSession::PeerFrames final : public RollbackSession::FrameSource {
+public:
+	StepResult Step(RollbackSession& s, const SfxtInput& local) const override
+	{
+		// Inputs that arrived since the frame end's poll are used on this frame,
+		// not the next (SF4 v0.8.7).
+		if (!s.Idle(diag::OP_GGPO_IDLE_PRE_SIM)) return StepResult::Failed;
+		s.run_.watchers.Poll(s.session_, NowMs(), s.config_.log);
+		if (!s.run_.gate.CanAdvanceDeterministicFrame()) return StepResult::Waiting;
+		if (const std::optional<StepResult> stopped = s.AdvanceLive(*this, local)) return *stopped;
+		return StepResult::Advanced;
+	}
+	std::optional<StepResult> Begin(RollbackSession& s, const SfxtInput& local) const override
+	{
+		GGPOErrorCode result;
+		{
+			diag::ScopedTimer timer(diag::OP_ADD_LOCAL_INPUT);
+			SfxtInput input = local; // GGPO's API takes a mutable pointer
+			result = ggpo_add_local_input(s.session_, s.run_.handles[s.config_.localPlayer], &input, static_cast<int>(sizeof(input)));
+		}
+		if (const std::optional<StepResult> refused = s.Refusal(result, "add_local_input", diag::CALL_ADD_LOCAL_INPUT)) return refused;
+		s.run_.gate.OnFrameAccepted();
+		return std::nullopt;
+	}
+	std::optional<StepResult> Inputs(RollbackSession& s, FrameInputs& synced) const override
+	{
+		int disconnectFlags = 0;
+		GGPOErrorCode result;
+		{
+			diag::ScopedTimer timer(diag::OP_SYNC_INPUT);
+			result = ggpo_synchronize_input(s.session_, synced.machine.data(), static_cast<int>(sizeof(synced.machine)), &disconnectFlags);
+		}
+		return s.Refusal(result, "synchronize_input", diag::CALL_SYNC_INPUT);
+	}
+	void TellInputsIgnored(RollbackSession& s, bool ignored) const override
+	{
+		// GGPO's synctest backend has no ignored inputs: its answer is not an error
+		// worth a word, and GameInputs keeps the frame alike either way.
+		ggpo_set_inputs_ignored(s.session_, ignored);
+	}
+	std::optional<StepResult> End(RollbackSession& s, int) const override
+	{
+		GGPOErrorCode result;
+		{
+			diag::ScopedTimer timer(diag::OP_ADVANCE_FRAME_API);
+			result = ggpo_advance_frame(s.session_); // saves the frame, and may roll back
+		}
+		if (const std::optional<StepResult> refused = s.Refusal(result, "advance_frame", diag::CALL_ADVANCE_FRAME)) return refused;
+		if (diag::Enabled()) diag::G().OnFrameAdvanced(diag::NowMs());
+		return std::nullopt;
+	}
+};
+
+const RollbackSession::FrameSource& RollbackSession::PeerSource()
 {
-	// Inputs that arrived since the frame end's poll are used on this frame,
-	// not the next (SF4 v0.8.7).
-	if (!Idle(diag::OP_GGPO_IDLE_PRE_SIM)) return StepResult::Failed;
-	run_.watchers.Poll(session_, NowMs(), config_.log);
-	if (!run_.gate.CanAdvanceDeterministicFrame()) return StepResult::Waiting;
+	static const PeerFrames source;
+	return source;
+}
 
-	GGPOErrorCode result;
-	{
-		diag::ScopedTimer timer(diag::OP_ADD_LOCAL_INPUT);
-		SfxtInput input = local; // GGPO's API takes a mutable pointer
-		result = ggpo_add_local_input(session_, run_.handles[config_.localPlayer], &input, static_cast<int>(sizeof(input)));
-	}
-	if (const std::optional<StepResult> refused = Refusal(result, "add_local_input", diag::CALL_ADD_LOCAL_INPUT)) return *refused;
-	run_.gate.OnFrameAccepted();
-
+std::optional<RollbackSession::StepResult> RollbackSession::AdvanceLive(const FrameSource& source, const SfxtInput& local)
+{
+	if (const std::optional<StepResult> stopped = source.Begin(*this, local)) return stopped;
 	FrameInputs synced;
-	int disconnectFlags = 0;
-	{
-		diag::ScopedTimer timer(diag::OP_SYNC_INPUT);
-		result = ggpo_synchronize_input(session_, synced.machine.data(), static_cast<int>(sizeof(synced.machine)), &disconnectFlags);
-	}
-	if (const std::optional<StepResult> refused = Refusal(result, "synchronize_input", diag::CALL_SYNC_INPUT)) return *refused;
+	if (const std::optional<StepResult> stopped = source.Inputs(*this, synced)) return stopped;
+	const int frame = Frame();
 	PlayFrame(synced, FramePass::Live);
-	{
-		diag::ScopedTimer timer(diag::OP_ADVANCE_FRAME_API);
-		result = ggpo_advance_frame(session_); // saves the frame, and may roll back
-	}
-	if (const std::optional<StepResult> refused = Refusal(result, "advance_frame", diag::CALL_ADVANCE_FRAME)) return *refused;
+	if (const std::optional<StepResult> stopped = source.End(*this, frame)) return stopped;
 	++run_.stats.advanced;
-	if (diag::Enabled()) diag::G().OnFrameAdvanced(diag::NowMs());
-	return StepResult::Advanced;
+	return std::nullopt;
 }
 
 void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 {
 	const bool ignored = game_.InputsIgnored();
-	// GGPO's synctest backend has no ignored inputs: its answer is not an error
-	// worth a word, and GameInputs keeps the frame alike either way.
-	ggpo_set_inputs_ignored(session_, ignored);
+	Source().TellInputsIgnored(*this, ignored);
 	run_.lastInputs = synced;
 	diag::ScopedTimer timer(diag::OP_ENGINE_BATTLE_UPDATE);
 	game_.Advance(GameInputs(synced, ignored), pass);

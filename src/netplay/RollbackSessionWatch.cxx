@@ -34,68 +34,82 @@ const char* RollbackSession::StartWatch(GGPOSessionCallbacks& callbacks)
 	return nullptr;
 }
 
-RollbackSession::StepResult RollbackSession::StepWatched()
-{
-	if (!Idle(sf4e::diag::OP_GGPO_IDLE_PRE_SIM)) return StepResult::Failed;
-	if (run_.streamWatch.Poll(NowMs(), false) != sf4e::SpectatorStreamWatch::Step::Wait) {
-		char why[64];
-		std::snprintf(why, sizeof(why), "P1's stream did not start within %llu s",
-			static_cast<unsigned long long>(sf4e::SpectatorPolicy::StreamSyncTimeoutMs / 1000));
-		Fail(Failure::PeerLeft, why);
-		return StepResult::Failed;
+// The watcher's frames: what P1 streamed, played one per step and more while behind. GGPO's spectator backend never
+// predicts: a frame P1 has not sent is a wait, and every frame it hands over is confirmed, so nothing is told to GGPO
+// about ignored inputs and nothing rolls back. The backend saves nothing either: End saves each frame here.
+class RollbackSession::WatchedFrames final : public RollbackSession::FrameSource {
+public:
+	StepResult Step(RollbackSession& s, const SfxtInput& local) const override
+	{
+		if (!s.Idle(sf4e::diag::OP_GGPO_IDLE_PRE_SIM)) return StepResult::Failed;
+		if (s.run_.streamWatch.Poll(NowMs(), false) != sf4e::SpectatorStreamWatch::Step::Wait) {
+			char why[64];
+			std::snprintf(why, sizeof(why), "P1's stream did not start within %llu s",
+				static_cast<unsigned long long>(sf4e::SpectatorPolicy::StreamSyncTimeoutMs / 1000));
+			s.Fail(Failure::PeerLeft, why);
+			return StepResult::Failed;
+		}
+		if (!s.run_.gate.CanAdvanceDeterministicFrame()) return StepResult::Waiting;
+		if (const std::optional<StepResult> stopped = s.AdvanceLive(*this, local)) return *stopped;
+		// The backlog after this step's own frame, as SF4's CatchUpSpectator reads it.
+		const int backlog = s.WatchedBacklog();
+		s.run_.stats.largestBacklog = (std::max)(s.run_.stats.largestBacklog, backlog + 1);
+		const int extra = sf4e::SpectatorCatchUp::ExtraFrames(backlog);
+		for (int played = 0; played < extra; ++played) {
+			if (const std::optional<StepResult> stopped = s.AdvanceLive(*this, local)) {
+				return *stopped == StepResult::Failed ? *stopped : StepResult::Advanced;
+			}
+			++s.run_.stats.caughtUp;
+		}
+		return StepResult::Advanced;
 	}
-	if (!run_.gate.CanAdvanceDeterministicFrame()) return StepResult::Waiting;
-	if (const std::optional<StepResult> stopped = PlayWatchedFrame()) return *stopped;
-	// The backlog after this step's own frame, as SF4's CatchUpSpectator reads it.
-	const int backlog = WatchedBacklog();
-	run_.stats.largestBacklog = (std::max)(run_.stats.largestBacklog, backlog + 1);
-	const int extra = sf4e::SpectatorCatchUp::ExtraFrames(backlog);
-	for (int played = 0; played < extra; ++played) {
-		if (const std::optional<StepResult> stopped = PlayWatchedFrame()) return *stopped == StepResult::Failed ? *stopped : StepResult::Advanced;
-		++run_.stats.caughtUp;
+	std::optional<StepResult> Begin(RollbackSession& s, const SfxtInput&) const override
+	{
+		// Frame 0, the battle's first state, is saved before the first frame runs, as GGPO saves it on the fighters before
+		// their first input.
+		if (s.run_.timeline.Held() < 0 && !s.SaveWatched(0)) return StepResult::Failed;
+		return std::nullopt;
 	}
-	return StepResult::Advanced;
-}
+	std::optional<StepResult> Inputs(RollbackSession& s, FrameInputs& synced) const override
+	{
+		int disconnectFlags = 0;
+		const GGPOErrorCode result =
+			ggpo_synchronize_input(s.session_, synced.machine.data(), static_cast<int>(sizeof(synced.machine)), &disconnectFlags);
+		if (s.DrainPendingAbort()) return StepResult::Failed;
+		// The spectator backend answers these for a frame P1 has not sent yet: it never predicts.
+		if (result == GGPO_ERRORCODE_NOT_SYNCHRONIZED) return StepResult::Waiting;
+		if (result == GGPO_ERRORCODE_PREDICTION_THRESHOLD) {
+			++s.run_.stats.stalls;
+			return StepResult::PredictionStall;
+		}
+		if (!GGPO_SUCCEEDED(result)) {
+			// The frame was overwritten before it was played (the backlog outgrew GGPO's ring): the rest of the stream
+			// cannot be played.
+			char why[96];
+			std::snprintf(why, sizeof(why), "P1's stream broke at frame %d (synchronize_input returned %d)", s.Frame(), static_cast<int>(result));
+			s.Fail(Failure::GgpoRefused, why);
+			return StepResult::Failed;
+		}
+		return std::nullopt;
+	}
+	std::optional<StepResult> End(RollbackSession& s, int frame) const override
+	{
+		if (s.FailedByGame()) return StepResult::Failed;
+		if (const GGPOErrorCode advanced = ggpo_advance_frame(s.session_); !GGPO_SUCCEEDED(advanced)) {
+			char why[64];
+			std::snprintf(why, sizeof(why), "advance_frame returned %d", static_cast<int>(advanced));
+			s.Fail(Failure::GgpoRefused, why);
+			return StepResult::Failed;
+		}
+		if (s.DrainPendingAbort() || !s.SaveWatched(frame + 1)) return StepResult::Failed;
+		return std::nullopt;
+	}
+};
 
-std::optional<RollbackSession::StepResult> RollbackSession::PlayWatchedFrame()
+const RollbackSession::FrameSource& RollbackSession::WatchedSource()
 {
-	// Frame 0, the battle's first state, is saved before the first frame runs, as GGPO saves it on the fighters before
-	// their first input.
-	if (run_.timeline.Held() < 0 && !SaveWatched(0)) return StepResult::Failed;
-	FrameInputs synced;
-	int disconnectFlags = 0;
-	const GGPOErrorCode result =
-		ggpo_synchronize_input(session_, synced.machine.data(), static_cast<int>(sizeof(synced.machine)), &disconnectFlags);
-	if (DrainPendingAbort()) return StepResult::Failed;
-	// The spectator backend answers these for a frame P1 has not sent yet: it never predicts.
-	if (result == GGPO_ERRORCODE_NOT_SYNCHRONIZED) return StepResult::Waiting;
-	if (result == GGPO_ERRORCODE_PREDICTION_THRESHOLD) {
-		++run_.stats.stalls;
-		return StepResult::PredictionStall;
-	}
-	const int frame = Frame();
-	if (!GGPO_SUCCEEDED(result)) {
-		// The frame was overwritten before it was played (the backlog outgrew GGPO's ring): the rest of the stream cannot
-		// be played.
-		char why[96];
-		std::snprintf(why, sizeof(why), "P1's stream broke at frame %d (synchronize_input returned %d)", frame, static_cast<int>(result));
-		Fail(Failure::GgpoRefused, why);
-		return StepResult::Failed;
-	}
-	// What the fighters' sessions give the game for this frame (PlayFrame), without telling GGPO: every frame a watcher
-	// plays is confirmed.
-	run_.lastInputs = synced;
-	game_.Advance(GameInputs(synced, game_.InputsIgnored()), FramePass::Live);
-	if (FailedByGame()) return StepResult::Failed;
-	if (const GGPOErrorCode advanced = ggpo_advance_frame(session_); !GGPO_SUCCEEDED(advanced)) {
-		char why[64];
-		std::snprintf(why, sizeof(why), "advance_frame returned %d", static_cast<int>(advanced));
-		Fail(Failure::GgpoRefused, why);
-		return StepResult::Failed;
-	}
-	if (DrainPendingAbort() || !SaveWatched(frame + 1)) return StepResult::Failed;
-	++run_.stats.advanced;
-	return std::nullopt;
+	static const WatchedFrames source;
+	return source;
 }
 
 bool RollbackSession::SaveWatched(int frame)
