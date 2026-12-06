@@ -4,6 +4,7 @@
 // set, frames with runs and changes, and a field-by-field comparison of headers (the launch types have no ==).
 
 #include "battle/ReplayFile.hxx"
+#include "netplay/IntroSkipPrompt.hxx"
 
 #include <doctest/doctest.h>
 
