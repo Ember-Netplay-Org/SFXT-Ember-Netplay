@@ -19,6 +19,8 @@
 
 #include "FastBoot.hxx"
 #include "Sfxt.hxx"
+#include "pads/PadRecord.hxx"
+#include "pads/PadSlots.hxx"
 #include "game/GameLog.hxx"
 #include "game/GameString.hxx"
 #include "game/FrameLimiter.hxx"
@@ -136,12 +138,22 @@ bool DeviceConnected(void* device) {
 	return reinterpret_cast<StatusFn>((*reinterpret_cast<void***>(device))[7])(device) == 0;
 }
 
+// The input driver makes its four XInput devices before any other (S 0x5806A0), and the device list adds the driver's
+// devices in its order (S 0x7CE730), so the list's PadDevices at positions 0-3 are XInput slots 0-3.
+constexpr char kXInputDevice[] = ".?AVPadDevice@QLOC@SFTK@XG@@";
+bool PressedLast(size_t position, const char* className) {
+	return position < 4 && static_cast<int>(position) == pads::PressedLast() && !strcmp(className, kXInputDevice);
+}
+
 // Menu pad 0 gets the device the player most likely holds (fastboot::PickDevice); -1 when there is none. Called on
-// every armed title frame, so only the device count is read each frame: the names, the log line and the assign happen
-// once per new count (DirectInput can enumerate after the first title frame; an assign that left pad 0 without a
-// device waits for the count to change rather than retrying every frame).
+// every armed title frame: nothing is picked until the controller layer has placed the pads (fastboot::PadsPlaced), and
+// then only the device count is read each frame: the names, the log line and the assign happen once per new count
+// (DirectInput can enumerate after the first title frame; an assign that left pad 0 without a device waits for the count
+// to change rather than retrying every frame).
 int GiveFirstPadADevice(BYTE* manager) {
 	if (!g_padDevices || !g_padAssign) return -1;
+	static fastboot::PadsPlaced placed;
+	if (!placed.Update(pads::LayerSettled(), pads::CurrentLayerState() == pads::LayerState::Placed, pads::Reads())) return -1;
 	const GameDeviceList* list = g_padDevices();
 	void* const* begin = list->first;
 	void* const* end = list->last;
@@ -150,12 +162,15 @@ int GiveFirstPadADevice(BYTE* manager) {
 	if (count == triedCount) return -1;
 	triedCount = count;
 	std::vector<fastboot::Device> devices;
-	for (size_t i = 0; i < count; ++i)
-		devices.push_back({begin[i] ? ClassName(begin[i]) : "", begin[i] && DeviceConnected(begin[i])});
+	for (size_t i = 0; i < count; ++i) {
+		const char* className = begin[i] ? ClassName(begin[i]) : "";
+		devices.push_back({className, begin[i] && DeviceConnected(begin[i]), PressedLast(i, className)});
+	}
 	const int device = fastboot::PickDevice(devices);
 	std::string all;
 	for (size_t i = 0; i < devices.size(); ++i)
-		all += (i ? ", " : "") + std::to_string(i) + " " + devices[i].className + (devices[i].connected ? "" : " (not connected)");
+		all += (i ? ", " : "") + std::to_string(i) + " " + devices[i].className + (devices[i].connected ? "" : " (not connected)") +
+		       (devices[i].pressedLast ? " (pressed last)" : "");
 	Log("fastboot: no menu pad has a device; pad 0 gets device %d of [%s]", device, all.c_str());
 	if (device >= 0) AssignPad(manager, 0, device);
 	return device;

@@ -82,6 +82,9 @@ int PickDevice(const std::vector<Device>& devices) {
 		for (char& c : name) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
 		return name.find(part) != std::string::npos;
 	};
+	for (size_t i = 0; i < devices.size(); ++i) {
+		if (devices[i].connected && devices[i].pressedLast) return static_cast<int>(i);
+	}
 	int first = -1;
 	for (size_t i = 0; i < devices.size(); ++i) {
 		if (!devices[i].connected) continue;
@@ -89,6 +92,20 @@ int PickDevice(const std::vector<Device>& devices) {
 		if (first < 0) first = static_cast<int>(i);
 	}
 	return first;
+}
+
+bool PadsPlaced::Update(bool layerSettled, bool layerPlaced, const std::array<uint64_t, 4>& reads) {
+	if (!layerSettled) return false;
+	if (!layerPlaced) return true;
+	if (!settled_) {
+		settled_ = true;
+		since_ = reads;
+		return false;
+	}
+	for (size_t slot = 0; slot < reads.size(); ++slot) {
+		if (reads[slot] <= since_[slot]) return false;
+	}
+	return true;
 }
 
 Countdown FreezeCountdown(uint8_t* site) {

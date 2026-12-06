@@ -19,6 +19,7 @@
 #include "game/MenuFlow.hxx"
 #include "game/MenuPadHold.hxx"
 #include "game/ModulePlace.hxx"
+#include "pads/LayerThread.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include "common/GameCatalog.hxx"
@@ -224,13 +225,15 @@ void TakeExitHandOver()
 	if (s_exitHandOver.done) SetEvent(s_exitHandOver.done);
 }
 
-// The game's own Quit (and a process end after its window closed) goes through ExitProcess; the room is left first.
+// The game's own Quit (and a process end after its window closed) goes through ExitProcess; the room is left first, then
+// the controller layer lets its pads go.
 using ExitProcessFn = void(WINAPI*)(UINT code);
 ExitProcessFn s_exitProcess;
 void WINAPI ExitProcessDetour(UINT code)
 {
 	sfxt::Log("ember: the game exits (ExitProcess %u on %s)", code, GetCurrentThreadId() == s_gameThread ? "the game thread" : "another thread");
 	Exit();
+	sfxt::pads::StopLayer(); // the pads' motors and lights let go, SDL quit on its own thread
 	sfxt::FlushLog();
 	s_exitProcess(code);
 }

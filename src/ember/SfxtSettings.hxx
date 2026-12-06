@@ -44,6 +44,10 @@ bool LauncherSaved(std::uint64_t revision);
 bool Pending();
 std::string Error();
 
+// The player's controller layer setting (settings.json's controllerLayer: on unless turned off), read now on the calling
+// thread: the controller layer's thread asks it once, at its start (pads/LayerThread). Unreadable settings are taken as on.
+bool SavedControllerLayer();
+
 // The game exits (EmberHost): what is queued is written, nothing is taken after. Logs when something could not be.
 void Stop();
 

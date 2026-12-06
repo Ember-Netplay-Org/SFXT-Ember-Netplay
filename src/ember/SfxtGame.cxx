@@ -15,14 +15,18 @@
 #include "game/BattleAddresses.hxx"
 #include "game/MenuFlow.hxx"
 #include "game/VersusLaunch.hxx"
+#include "pads/PadRecord.hxx"
+#include "pads/PadSlots.hxx"
 #include "sfxt/GameData.hxx"
 #include "sfxt/Sfxt.hxx"
 #include "Version.hxx"
 
 #include "common/InstalledContent.hxx"
+#include "common/GamepadBrand.hxx"
 #include "common/PadKind.hxx"
 #include "netplay/PlayerPreferencesJson.hxx"
 #include "sf4e/sf4e__AbsentGameFeatures.hxx"
+#include "sf4e/sf4e__DirectInputFilter.hxx"
 #include "sf4e/sf4e__GameAdapter.hxx"
 
 #include <windows.h>
@@ -91,10 +95,12 @@ input::Device Keyboard()
 	return keyboard;
 }
 
-// XInput's connected slots (SfxtPads), then the keyboard, which is always there. Ember's menu follows the pad pressed
-// last (the first pad until one is), or the keyboard with none: a second pad, or a pad the system lists first that
-// nobody holds, never leaves the player's without the menu. Capabilities::gameplayDeviceChoice is off: the battle's
-// device is the game's own.
+// XInput's connected slots as the game reads them (SfxtPads), the controller layer's pads among them (pads/PadSlots: a
+// PlayStation or Switch pad, or a DirectInput stick, in a slot no real XInput pad holds), then the keyboard, which is
+// always there. Ember's menu follows the pad pressed last (the first pad until one is: pads/PadRecord), or the keyboard
+// with none: a second pad, or a pad the system lists first that nobody holds, never leaves the player's without the
+// menu. Capabilities::gameplayDeviceChoice is off: the battle's device is the game's own, which the title's pick gives
+// the pad the player pressed (Match.cxx).
 class SfxtInput final : public Input {
 public:
 	std::vector<input::Device> ReadDevices(bool) override
@@ -109,7 +115,6 @@ public:
 			device.name = "Controller " + std::to_string(slot + 1);
 			device.connected = true;
 			device.buttons = pad.physical;
-			if (pad.physical || pad.directions) pressedSlot_ = slot;
 			devices.push_back(device);
 		}
 		devices.push_back(Keyboard());
@@ -118,10 +123,11 @@ public:
 	void ScanKeyboard(std::vector<input::Device>&) override {}
 	input::Device MenuDevice(const std::vector<input::Device>& devices) override
 	{
+		const int pressed = sfxt::pads::PressedLast();
 		const input::Device* first = nullptr;
 		for (const input::Device& device : devices) {
 			if (device.type != input::PadXInput || !device.connected) continue;
-			if (device.index == pressedSlot_) return device;
+			if (device.index == pressed) return device;
 			if (!first) first = &device;
 		}
 		return first ? *first : Keyboard();
@@ -149,11 +155,23 @@ public:
 		return pad.connected;
 	}
 	input::MenuButtons MenuButtons(int, int) override { return {}; }
-	std::vector<sf4e::gamepads::NativeController> NativeControllers() override { return {}; }
+	// The game's DirectInput controllers, the layer's copies left out (the library's DirectInputFilter, pads/GameImports).
+	std::vector<sf4e::gamepads::NativeController> NativeControllers() override { return sf4e::DirectInputFilter::ReadControllers(); }
 	bool MenuTakesPads() override { return ShellTakesPads(); }
+	// The Controllers page and its pad wizard are not offered (SettingsFeatures::padLayer is off, as in SFV Ember: SFxT
+	// has no button layouts of Ember's), so the runtime lists the devices themselves: a layer pad is named by PadInSlot
+	// and drawn with its own prompts by BrandForDevice.
 	sf4e::Gamepads::LayerFrame ReadPadLayer() override { return {}; }
-	std::optional<sf4e::gamepads::Identity> PadInSlot(int) override { return std::nullopt; }
-	sf4e::gamepads::PromptBrand BrandForDevice(int, int) override { return {}; }
+	std::optional<sf4e::gamepads::Identity> PadInSlot(int slot) override
+	{
+		const std::optional<sf4e::gamepads::Pad> pad = sfxt::pads::PadInSlot(slot);
+		return pad ? std::make_optional(pad->identity) : std::nullopt;
+	}
+	sf4e::gamepads::PromptBrand BrandForDevice(int deviceType, int slot) override
+	{
+		const std::optional<sf4e::gamepads::Pad> pad = deviceType == input::PadXInput ? sfxt::pads::PadInSlot(slot) : std::nullopt;
+		return sf4e::gamepads::GameplayBrand(deviceType, pad ? &*pad : nullptr);
+	}
 	void SetLayouts(std::vector<sf4e::gamepads::StoredLayout>) override {}
 	void SetupPrompt(const sf4e::gamepads::Identity&) override {}
 	void BeginSetup(const sf4e::gamepads::Identity&, unsigned) override {}
@@ -162,7 +180,6 @@ public:
 
 private:
 	std::size_t loggedPads_ = ~std::size_t{0};
-	int pressedSlot_ = -1; // the XInput slot pressed last, -1 before any
 };
 
 // The preferences go to Ember's settings through the process's one writer (SfxtSettings.hxx), as SFV Ember's do. A test

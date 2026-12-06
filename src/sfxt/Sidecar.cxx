@@ -59,6 +59,9 @@
 #include "ember/PlayerName.hxx"
 #include "xlive/include/EmberSidecar.hxx"
 #include "ember/RoomBattleInstall.hxx"
+#include "ember/SfxtSettings.hxx"
+#include "pads/GameImports.hxx"
+#include "pads/LayerThread.hxx"
 
 namespace sfxt {
 
@@ -293,6 +296,10 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 		return TRUE;
 	}
 	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, game::Name(*exe));
+	// The controller layer (pads/PadSlots.hxx): the game's pad imports before its entry point (its input driver makes its
+	// DirectInput at its start), then the layer's thread, which reads the player's setting and starts SDL off the game's
+	// thread. The game's exit stops it (EmberHost).
+	if (pads::PatchGameImports()) pads::StartLayer(&sfxte::settings::SavedControllerLayer);
 	const game::PortAddresses& port = game::PortAddressesFor(*exe);
 	// Before the exe's entry point: the game reads its render-thread flag once, at its start (Instance.hxx).
 	instance::DisableRenderingThread();
