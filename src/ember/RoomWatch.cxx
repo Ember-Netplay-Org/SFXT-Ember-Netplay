@@ -1,8 +1,9 @@
-// The watchers of a room's match, on the room's side (RoomWatch.hxx).
+// The seats of a room's match, on the room's side (RoomWatch.hxx).
 #include "ember/RoomWatch.hxx"
 
 #include "sfxt/Sfxt.hxx"
 
+#include "common/InputDelay.hxx"
 #include "common/Localization.hxx"
 #include "session/RoomQueries.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
@@ -12,7 +13,14 @@ namespace sfxte::roomwatch {
 
 namespace facade = sf4e::NetplayFacade;
 
-std::optional<sfxt::battle::SessionPlan> WatchPlan(const Endpoints& endpoints, WatchedDelay& delay, std::string* why) {
+namespace {
+
+// The room's match session carries the datagrams: GGPO reaches the other end through the room's local port for it.
+sfxt::netplay::GgpoLink RoomLink(const Endpoints& endpoints, std::size_t remoteSlot) {
+	return {endpoints.localPort, {"127.0.0.1", endpoints.remotePorts[remoteSlot]}};
+}
+
+std::optional<sfxt::netplay::Seat> WatcherSeatFor(const Endpoints& endpoints, std::string* why) {
 	const auto& netplay = ember::RuntimeSession::netplay;
 	if (!netplay) {
 		*why = "no session client";
@@ -26,22 +34,42 @@ std::optional<sfxt::battle::SessionPlan> WatchPlan(const Endpoints& endpoints, W
 	const auto& match = netplay->client._matchData;
 	const sf4e::room::GameDelay granted =
 		sf4e::room::WatchedGameDelay(netplay->client.GetRoomSnapshot().delayPolicy, match.inputDelay[0], match.inputDelay[1]);
-	delay = {granted.frames, granted.own};
-	sfxt::battle::SessionPlan plan;
-	plan.watching = true;
-	plan.localPort = endpoints.localPort;
-	plan.remote = {"127.0.0.1", endpoints.remotePorts[0]}; // the room's match session carries the datagrams
-	return plan;
+	return sfxt::netplay::WatcherSeat{RoomLink(endpoints, 0), granted.frames, granted.own};
 }
 
-void AddWatchers(const Endpoints& endpoints, sfxt::battle::SessionPlan& plan) {
-	const auto& netplay = ember::RuntimeSession::netplay;
-	if (plan.localSide != 0 || !netplay) return;
-	for (std::size_t slot = kFighterSlots; slot < endpoints.participantCount; ++slot) {
-		if (endpoints.remotePorts[slot]) plan.watchers.push_back({slot, "127.0.0.1", endpoints.remotePorts[slot]});
-		else sfxt::Log("netplay: the watcher in slot %zu has no link yet; it sits this game out", slot);
+std::optional<sfxt::netplay::Seat> FighterSeatFor(const Endpoints& endpoints, std::string* why) {
+	const auto refuse = [why](const char* reason) {
+		*why = reason;
+		return std::nullopt;
+	};
+	const std::size_t slot = endpoints.localSlot;
+	if (endpoints.participantCount < kFighterSlots || !endpoints.remotePorts[1 - slot]) {
+		sfxt::Log("netplay: slot %zu of %zu, the other fighter's port %u", slot, endpoints.participantCount, endpoints.remotePorts[1 - slot]);
+		return refuse("not a match of two fighters this copy plays in");
 	}
-	plan.watcherSyncDeadlineMs = netplay->client.SpectatorSyncDeadlineMs();
+	const auto& netplay = ember::RuntimeSession::netplay;
+	if (!netplay) return refuse("no session client");
+	const int delay = netplay->client._matchData.inputDelay[slot];
+	if (delay > sf4e::InputDelayWireCeiling) return refuse("the room granted a delay past the wire's ceiling");
+	if (!facade::BindRuntimeInput(static_cast<int>(slot))) return refuse("this copy's pad could not be bound to its side");
+	sfxt::netplay::FighterSeat seat;
+	seat.side = static_cast<int>(slot);
+	seat.inputDelay = delay;
+	seat.link = RoomLink(endpoints, 1 - slot);
+	if (seat.side == 0) {
+		for (std::size_t watcher = kFighterSlots; watcher < endpoints.participantCount; ++watcher) {
+			if (endpoints.remotePorts[watcher]) seat.watchers.push_back({watcher, "127.0.0.1", endpoints.remotePorts[watcher]});
+			else sfxt::Log("netplay: the watcher in slot %zu has no link yet; it sits this game out", watcher);
+		}
+		seat.watcherSyncDeadlineMs = netplay->client.SpectatorSyncDeadlineMs();
+	}
+	return seat;
+}
+
+} // namespace
+
+std::optional<sfxt::netplay::Seat> SeatFor(const Endpoints& endpoints, std::string* why) {
+	return endpoints.localSlot >= kFighterSlots ? WatcherSeatFor(endpoints, why) : FighterSeatFor(endpoints, why);
 }
 
 void EndDroppedLinks(sfxt::battle::NetplayBattle& battle) {
@@ -49,7 +77,7 @@ void EndDroppedLinks(sfxt::battle::NetplayBattle& battle) {
 }
 
 void NoteStreamLoss(const sfxt::netplay::RollbackSession& session, bool resultSeen, bool& told) {
-	if (!session.Watching() || !session.Failed() || told) return;
+	if (!session.Failed() || told) return;
 	told = true;
 	const std::string why(session.FailureReason());
 	sfxt::Log("netplay: the watched stream ended: %s", why.c_str());

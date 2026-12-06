@@ -29,7 +29,7 @@ using sfxt::battle::BattlePhase;
 using sfxt::battle::Ending;
 using sfxt::battle::MatchFlow;
 using sfxt::battle::NetplayBattle;
-using sfxt::battle::SessionPlan;
+using sfxt::netplay::FighterSeat;
 using sfxt::game::LeaveAnswer;
 using sfxt::game::LeaveReason;
 using sfxt::netplay::testbed::ImpairedLink;
@@ -137,13 +137,13 @@ void AMatchDroppedBeforeItsBattleIsNotPlayed() {
 	CHECK_EQ(m.battle.updates, 1);
 }
 
-// A plan whose local side is not 0 or 1 is refused before anything indexes the remotes by it; the battle still waits.
+// A seat whose side is not 0 or 1 is refused before anything indexes GGPO's players by it; the battle still waits.
 void APlanWithNoRealSideIsRefused() {
 	Machine m;
 	CHECK(m.netplay.Arm(kSeed));
 	m.Launch();
-	SessionPlan plan;
-	plan.localSide = 2;
+	FighterSeat plan;
+	plan.side = 2;
 	std::string why;
 	CHECK(!m.netplay.StartSession(plan, &why));
 	CHECK(why.find("local side 2") != std::string::npos);
@@ -157,10 +157,9 @@ void APeerThatNeverSynchronisesHoldsTheBattleUntilItIsLeft() {
 	CHECK(m.netplay.Arm(kSeed));
 	m.Launch();
 	ImpairedLink nobody({0, 0, 0}); // its relay answers nothing: no peer behind it
-	SessionPlan plan;
-	plan.localSide = 1;
-	plan.localPort = nobody.PeerPort(1);
-	plan.remote = {"127.0.0.1", nobody.PeerPort(0)};
+	FighterSeat plan;
+	plan.side = 1;
+	plan.link = {nobody.PeerPort(1), {"127.0.0.1", nobody.PeerPort(0)}};
 	std::string why;
 	CHECK(m.netplay.StartSession(plan, &why));
 	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
@@ -210,10 +209,9 @@ void ABattleHeldForAMatchThatIsGoneLeaves() {
 	CHECK(m.netplay.Arm(kSeed));
 	m.Launch();
 	ImpairedLink nobody({0, 0, 0});
-	SessionPlan plan;
-	plan.localSide = 0;
-	plan.localPort = nobody.PeerPort(0);
-	plan.remote = {"127.0.0.1", nobody.PeerPort(1)};
+	FighterSeat plan;
+	plan.side = 0;
+	plan.link = {nobody.PeerPort(0), {"127.0.0.1", nobody.PeerPort(1)}};
 	std::string why;
 	CHECK(m.netplay.StartSession(plan, &why));
 	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
@@ -243,11 +241,10 @@ struct Pair {
 			Machine& m = machines[side];
 			CHECK(m.netplay.Arm(kSeed));
 			m.Launch();
-			SessionPlan plan;
-			plan.localSide = side;
+			FighterSeat plan;
+			plan.side = side;
 			plan.inputDelay = delay;
-			plan.localPort = link.PeerPort(side);
-			plan.remote = {"127.0.0.1", link.RelayPort()};
+			plan.link = {link.PeerPort(side), {"127.0.0.1", link.RelayPort()}};
 			std::string why;
 			CHECK(m.netplay.StartSession(plan, &why));
 		}

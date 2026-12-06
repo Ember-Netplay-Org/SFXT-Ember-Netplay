@@ -602,15 +602,15 @@ void TickDevRoom() {
 	if (std::optional<DevRoom>& room = TheDevRoom()) room->Tick();
 }
 
-void RouteThroughDevProxy(sfxt::battle::SessionPlan& plan) {
+void RouteThroughDevProxy(sfxt::netplay::GgpoLink& link) {
 	wchar_t file[MAX_PATH] = {};
 	const DWORD length = GetEnvironmentVariableW(L"SFXT_DEV_GGPO_PROXY", file, MAX_PATH);
 	if (!length || length >= MAX_PATH) return;
-	const std::uint16_t room = plan.localPort, helper = plan.remote.port;
-	plan.localPort = static_cast<std::uint16_t>(room + kProxyBind);
-	plan.remote.port = static_cast<std::uint16_t>(room + kProxyRemote);
+	const std::uint16_t room = link.localPort, helper = link.remote.port;
+	link.localPort = static_cast<std::uint16_t>(room + kProxyBind);
+	link.remote.port = static_cast<std::uint16_t>(room + kProxyRemote);
 	char line[64];
-	std::snprintf(line, sizeof line, "%u %u %u %u", room, helper, plan.localPort, plan.remote.port);
+	std::snprintf(line, sizeof line, "%u %u %u %u", room, helper, link.localPort, link.remote.port);
 	const bool written = WriteLine(file, line);
 	sfxt::Log("dev room: GGPO through a proxy: %s%s", line, written ? "" : " (the file could not be written)");
 }

@@ -87,7 +87,7 @@ unsigned char* RollbackSession::SaveFrame(int frame, int* checksum)
 	// per frame. GGPO saves after every frame it advances, replays included,
 	// so this is also where a failure the game latched while advancing ends
 	// the session, before a state it can no longer restore is kept. A session
-	// kept only for the watchers has no battle to save.
+	// draining for P1's watchers has no battle to save.
 	if (Inert() || FailedByGame()) return pool_.Inert();
 	SaveSlot* slot = pool_.Acquire(frame);
 	if (!slot) {
@@ -99,26 +99,37 @@ unsigned char* RollbackSession::SaveFrame(int frame, int* checksum)
 		if (!FailedByGame()) Fail(Failure::StateLost, "the game refused a save");
 		return pool_.Inert();
 	}
-	if (config_.mode == Config::Mode::GgpoSyncTest) {
-		*checksum = static_cast<int>(game_.HashSlot(slot->index, HashScope::Local));
-	} else if (run_.checkpoints.Wants(frame)) {
-		diag::ScopedTimer hashTimer(diag::OP_SEMANTIC_HASH);
-		run_.checkpoints.Saved(frame, game_.HashSlot(slot->index, HashScope::Peers));
-	}
+	role_->Saved(slot->index, frame, checksum);
 	return SavePool::BufferOf(*slot);
+}
+
+void RollbackSession::Role::Saved(int slot, int frame, int*)
+{
+	if (!s_.run_.checkpoints.Wants(frame)) return;
+	diag::ScopedTimer hashTimer(diag::OP_SEMANTIC_HASH);
+	s_.run_.checkpoints.Saved(frame, s_.game_.HashSlot(slot, HashScope::Peers));
+}
+
+bool RollbackSession::SaveForward(int frame)
+{
+	run_.timeline.Saved(frame);
+	const int slot = frame % SavePool::kSlots;
+	if (!game_.Save(slot, frame)) {
+		if (!FailedByGame()) Fail(Failure::StateLost, "the game refused a save");
+		return false;
+	}
+	if (run_.checkpoints.Wants(frame)) run_.checkpoints.Saved(frame, game_.HashSlot(slot, HashScope::Peers));
+	return true;
 }
 
 bool RollbackSession::LoadFrame(const unsigned char* buffer)
 {
 	Scope scope(run_.latch);
 	diag::ScopedTimer timer(diag::OP_LOAD_TOTAL);
-	if (Inert()) return true; // a failed or kept session's rollback touches nothing
+	if (Inert()) return true; // a failing or draining session's rollback touches nothing
 	if (FailedByGame()) return false;
-	// A watcher plays only frames P1 confirmed, so it has nothing to take back: GGPO's spectator backend never loads.
-	// If it asks, GGPO is no longer the stream this session was built on, and the frames after a load would be played
-	// from the wrong state, so the session ends rather than load a save of its own.
-	if (Watching()) {
-		Fail(Failure::GgpoRefused, "GGPO asked a watcher to load a save");
+	if (const char* refused = role_->RefusesLoad()) {
+		Fail(Failure::GgpoRefused, refused);
 		return false;
 	}
 	const SaveSlot* slot = pool_.Held(buffer);
@@ -184,48 +195,22 @@ void RollbackSession::AdvanceFromRollback()
 void RollbackSession::Event(const GGPOEvent& info)
 {
 	Scope scope(run_.latch);
+	if (role_->TakeEvent(info)) return;
 	switch (info.code) {
 	case GGPO_EVENTCODE_SYNCHRONIZED_WITH_PEER:
-		if (run_.watchers.OnSynchronized(info.u.synchronized.player, NowMs(), config_.log)) break;
 		Logf(config_.log, "session: synchronized with player handle %d", info.u.synchronized.player);
 		break;
 	case GGPO_EVENTCODE_RUNNING:
 		run_.gate.OnRunning();
-		run_.watchers.OnRunning(NowMs());
-		run_.streamWatch.OnRunning();
 		Logf(config_.log, "session: running");
 		break;
-	case GGPO_EVENTCODE_DISCONNECTED_FROM_PEER: {
-		// A watcher's link is not the fight's; kept for the watchers, the other fighter leaving is expected.
-		if (run_.watchers.OnDisconnected(info.u.disconnected.player, config_.log)) break;
-		if (run_.keptForWatchers) {
-			Logf(config_.log, "session: the other fighter left; the session stays for the watchers");
-			break;
-		}
-		run_.disconnectTimeoutMs = 0;
-		if (Watching()) {
-			Fail(Failure::PeerLeft, "P1's stream ended");
-			break;
-		}
-		// GGPO's send-errors patch: a send that failed for good disconnects the
-		// endpoint that sent, so the other machine may never have left.
-		int sendError = 0;
-		if (ggpo_get_send_error(session_, info.u.disconnected.player, &sendError) == GGPO_OK && sendError) {
-			Fail(Failure::CannotSend, "this machine could not send to the other (Winsock error " + std::to_string(sendError) + ")");
-		} else {
-			Fail(Failure::PeerLeft, "the other machine stopped answering");
-		}
-		break;
-	}
 	case GGPO_EVENTCODE_CONNECTION_INTERRUPTED:
-		if (run_.watchers.Owns(info.u.connection_interrupted.player) || run_.keptForWatchers) break;
 		if (run_.gate.OnConnectionInterrupted(static_cast<std::uint32_t>(NowMs()))) {
 			run_.disconnectTimeoutMs = info.u.connection_interrupted.disconnect_timeout;
 			Logf(config_.log, "session: connection interrupted (dropped in %d ms without a reply)", run_.disconnectTimeoutMs);
 		}
 		break;
 	case GGPO_EVENTCODE_CONNECTION_RESUMED:
-		if (run_.watchers.Owns(info.u.connection_resumed.player)) break;
 		if (run_.gate.OnConnectionResumed()) {
 			run_.disconnectTimeoutMs = 0;
 			Logf(config_.log, "session: connection resumed");
@@ -237,7 +222,7 @@ void RollbackSession::Event(const GGPOEvent& info)
 		run_.stats.timesyncFramesAhead = info.u.timesync.frames_ahead;
 		Logf(config_.log, "session: GGPO timesync: %d frame(s) ahead", run_.stats.timesyncFramesAhead);
 		break;
-	default:
+	default: // the other machine gone is the role's to judge (TakeEvent)
 		break;
 	}
 }

@@ -50,11 +50,7 @@ struct Watcher {
 
 	void Start(std::uint16_t p1Port)
 	{
-		RollbackSession::Config config;
-		config.mode = RollbackSession::Config::Mode::Watch;
-		config.localPort = port;
-		config.remotes[0] = {"127.0.0.1", p1Port};
-		config.log = StderrLog("W");
+		const RollbackSession::Config config{WatcherSeat{{port, {"127.0.0.1", p1Port}}}, StderrLog("W")};
 		std::string error;
 		if (!session.Start(config, &error)) std::fprintf(stderr, "the watcher did not start: %s\n", error.c_str());
 		CHECK(session.Live());
@@ -132,9 +128,10 @@ bool WatchTo(SessionPair& pair, Watcher& watcher, int frames)
 void Report(const char* name, const Watcher& watcher)
 {
 	const RollbackSession::Stats& s = watcher.session.GetStats();
+	const RollbackSession::CatchUp caught = watcher.session.WatcherCatchUp().value_or(RollbackSession::CatchUp{});
 	std::printf("%s: watcher at frame %d: %llu frames (%llu catching up, largest backlog %d), %llu stalls, %zu checkpoints, "
 		"%d saves, %d loads\n", name, watcher.session.Frame(), static_cast<unsigned long long>(s.advanced),
-		static_cast<unsigned long long>(s.caughtUp), s.largestBacklog, static_cast<unsigned long long>(s.stalls),
+		static_cast<unsigned long long>(caught.caughtUp), caught.largestBacklog, static_cast<unsigned long long>(s.stalls),
 		watcher.checkpoints.size(), watcher.game.CallCount().saves, watcher.game.CallCount().loads);
 }
 
@@ -228,8 +225,8 @@ void KeepsTheSessionForTheWatcher()
 	SynchronizeAll(pair, watcher);
 	CHECK(RunAll(pair, watcher, kFrames, std::chrono::seconds(30), [](int) {}));
 	RollbackSession& p1 = pair.sessions[0];
-	p1.KeepForWatchers();
-	CHECK(p1.KeptForWatchers());
+	CHECK(p1.DrainWatchers());
+	CHECK(p1.Draining());
 	pair.sessions[1].Close();
 	const MockBattle::Calls atKeep = pair.games[0].CallCount();
 	const auto kept = Clock::now();
@@ -247,7 +244,7 @@ void KeepsTheSessionForTheWatcher()
 	CHECK(watcher.checkpoints.size() >= static_cast<std::size_t>(kFrames / sf4e::statehash::CheckpointInterval) - 1);
 	for (std::size_t i = 0; i < watcher.checkpoints.size(); ++i) CHECK(watcher.checkpoints[i] == pair.checkpoints[0].at(i));
 	p1.Close();
-	CHECK(!p1.Live() && !p1.KeptForWatchers());
+	CHECK(!p1.Live() && !p1.Draining());
 	Report("keep", watcher);
 }
 

@@ -8,7 +8,7 @@ runtime to use it. Section names here are what the source files cite.
 
 - **P1 streams.** Of the two fighters only P1 sends to watchers: each watcher is one of GGPO's spectator players in P1's
   session, and GGPO sends it every frame both fighters have confirmed. P2 sends nothing to anyone but P1.
-- **A watcher plays that stream.** Its session (`RollbackSession::Config::Mode::Watch`) never predicts and never loads: it
+- **A watcher plays that stream.** Its session (a `netplay::WatcherSeat`, played by the session's watcher role) never predicts and never loads: it
   plays the same confirmed inputs P1 played, so it reaches the same states.
 - **The room decides who watches.** The room's match gives each member a slot: 0 and 1 fight, every later slot watches.
   A table's watchers and its queue (members waiting for a seat, who sit the game out as watchers) take those slots.
@@ -43,13 +43,14 @@ session on the loopback; the plan is `RoomWatch::WatchPlan`). Nothing is told of
 `StreamSyncTimeoutMs`, the session fails with `Failure::PeerLeft`.
 
 A watched frame goes through the same path a fighter's does, `RollbackSession::AdvanceLive`; the difference is the
-`FrameSource` (`WatchedFrames` here, `PeerFrames` in `RollbackSession.cxx`):
+session's role, the one object the seat chose at `Start` (`WatcherRole` in `RollbackSessionWatch.cxx`, `FighterRole` in
+`RollbackSessionFight.cxx`), which also owns the watcher's stream watch, its catch-up totals and its share of GGPO's events:
 - before the first frame it saves frame 0, as GGPO does on the fighters before their first input;
 - `ggpo_synchronize_input` answers `NOT_SYNCHRONIZED` for a frame P1 has not sent (the step waits) and
   `PREDICTION_THRESHOLD` as a stall; any other refusal means the backlog outgrew GGPO's ring, and the stream is lost
   (`Failure::GgpoRefused`);
 - the frame is played as `FramePass::Live`, GGPO is not told about ignored inputs, and after `ggpo_advance_frame` the session
-  makes the save itself (`SaveWatched`; GGPO's spectator backend saves nothing), into the game's slots in turn, so the game's
+  makes the save itself (`SaveForward`; GGPO's spectator backend saves nothing), into the game's slots in turn, so the game's
   presentation (HUD history, effects ring, sound stubs) runs exactly as on a fighter with no rollback;
 - checkpoints are hashed from those saves (`CheckpointLog`) and are confirmed as soon as they are made
   (`LastConfirmedFrame` is the last held frame minus one);
@@ -71,9 +72,10 @@ joins the queue (a Queue action with seat -1) waits out the current game as a wa
 when it ends. Watch puts a member among the table's spectators and, after the game, in the queue. `RoomWatch::Watches` is
 the test for "this copy watches" (`localSlot >= kFighterSlots`).
 
-A watcher's plan: `RoomWatch::WatchPlan` returns nothing when P1 left this watcher out (no stream port), so it watches the
-next game; otherwise a `SessionPlan` with `watching = true` and P1's port. The delay the fighters were granted
-(`room::WatchedGameDelay`) is kept for the watcher's HUD (`RoomBattle::watched_`).
+This copy's seat: `roomwatch::SeatFor` returns one typed seat, a `FighterSeat` (side, delay, the link to the other
+fighter, and on P1 the watchers) or a `WatcherSeat` (the link to P1's stream, and the delay the fighters were granted,
+`room::WatchedGameDelay`, for the watcher's HUD); nothing when P1 left this watcher out (no stream port), so it watches
+the next game. `RoomBattle` keeps the seat for the match (`seat_`), and the session takes it as it is.
 
 A watcher hears only of its own stream: lost before the game's end is known, it loses this game but not its place at the
 table (`RoomWatch::NoteStreamLoss` tells the runtime, which leaves the game); after the end is seen or committed, nothing is lost.
@@ -91,8 +93,8 @@ then waits for the rotation to seat it.
 When the fight ends, P1's session is kept so the watchers receive the last frames. `RoomBattle` calls
 `facade::NotifyMatchEnded`; the library, when `SpectatorStreams()` (the session's `ServedWatchers`) is non-zero and the room's
 control plane is intact, sets the drain (`SetDrainingSpectators(true)`, with a 10 s deadline) and `RoomBattle` keeps the
-session (`RollbackSession::KeepForWatchers`: its game is no longer called, its callbacks touch nothing, and the other
-fighter leaving is expected). With no watcher left the session closes at once (`ReleaseWatchers`). A watcher plays out its
+session draining (`RollbackSession::DrainWatchers`, the session's `Draining` life: its game is no longer called, its
+callbacks touch nothing, and the other fighter leaving is expected). With no watcher left the session closes at once (`ReleaseWatchers`). A watcher plays out its
 backlog after P1's link closes.
 
 ## Retiring a kept session

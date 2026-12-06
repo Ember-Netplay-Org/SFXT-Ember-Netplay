@@ -44,7 +44,7 @@ public:
 	PresentProbe(const PresentProbe&) = delete;
 	PresentProbe& operator=(const PresentProbe&) = delete;
 
-	void Begin(unsigned battle, const battle::Seat& seat) override {
+	void Begin(unsigned battle, const netplay::Seat& seat) override {
 		if (inner_) inner_->Begin(battle, seat);
 		const game::BattleSystem s = game_.View();
 		evaManager_ = game::EffectBuildFor(s.Addresses(), game::MainImage()).evaManager;
@@ -57,7 +57,7 @@ public:
 		effects_.Begin();
 		view_.Begin(battle);
 		active_ = true;
-		netplay::Logf(log_, "present: probe on for session %u, this copy %s%s", battle, seat.Label().c_str(),
+		netplay::Logf(log_, "present: probe on for session %u, this copy %s%s", battle, netplay::Label(seat).c_str(),
 		              view_.On() ? "; the view director dumped each present" : "");
 	}
 

@@ -61,14 +61,13 @@ struct SessionPair {
 	{
 		const int delays[2] = {delayP1, delayP2};
 		for (int side = 0; side < 2; ++side) {
-			RollbackSession::Config config;
-			config.localPlayer = side;
-			config.localPort = link.PeerPort(side);
-			config.remotes[1 - side] = {"127.0.0.1", link.RelayPort()};
-			config.inputDelay = delays[side];
-			config.watchers = watchers;
-			config.watcherSyncDeadlineMs = watcherSyncDeadlineMs;
-			config.log = StderrLog(side ? "P2" : "P1");
+			FighterSeat seat;
+			seat.side = side;
+			seat.inputDelay = delays[side];
+			seat.link = {link.PeerPort(side), {"127.0.0.1", link.RelayPort()}};
+			seat.watchers = watchers;
+			seat.watcherSyncDeadlineMs = watcherSyncDeadlineMs;
+			const RollbackSession::Config config{seat, StderrLog(side ? "P2" : "P1")};
 			std::string error;
 			if (!sessions[side].Start(config, &error)) {
 				std::fprintf(stderr, "P%d did not start: %s\n", side + 1, error.c_str());

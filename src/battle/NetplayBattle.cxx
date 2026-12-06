@@ -64,22 +64,24 @@ NetplayBattle::~NetplayBattle() {
 	if (game_.Bound()) game_.Unbind();
 }
 
+void NetplayBattle::EndSaveWatch() {
+	if (saveWatchOpen_) game_.Watch()->End();
+	saveWatchOpen_ = false;
+}
+
 // The session closes, and a save watch's battle with it.
 void NetplayBattle::CloseSession() {
-	if (watching_) game_.Watch()->End();
-	watching_ = false;
+	EndSaveWatch();
 	session_.Close();
 }
 
 void NetplayBattle::EndSession() {
-	if (endKind_ != Ending::Kind::Finished || !session_.Live() || !session_.ServedWatchers()) return CloseSession();
-	if (watching_) game_.Watch()->End();
-	watching_ = false;
-	session_.KeepForWatchers();
+	EndSaveWatch();
+	if (endKind_ != Ending::Kind::Finished || !session_.DrainWatchers()) session_.Close();
 }
 
 void NetplayBattle::ReleaseWatchers() {
-	if (session_.KeptForWatchers()) session_.Close();
+	if (session_.Draining()) session_.Close();
 }
 
 bool NetplayBattle::Arm(std::uint32_t seed) {
@@ -104,33 +106,18 @@ void NetplayBattle::Disarm() {
 	End(Ending::Kind::NotPlayed);
 }
 
-bool NetplayBattle::StartSession(const SessionPlan& plan, std::string* why) {
+bool NetplayBattle::StartSession(const netplay::Seat& seat, std::string* why) {
 	if (phase_ != BattlePhase::Loaded) {
 		*why = std::string("no battle waits for its session (") + Name(phase_) + ")";
 		return false;
 	}
-	if (plan.localSide != 0 && plan.localSide != 1) { // the remote's side is the other one: index it only for a real side
-		*why = "a session plan with local side " + std::to_string(plan.localSide) + " (0 or 1)";
-		return false;
-	}
-	RollbackSession::Config config;
-	config.mode = plan.watching ? RollbackSession::Config::Mode::Watch : RollbackSession::Config::Mode::Peer;
-	config.localPlayer = plan.localSide;
-	config.localPort = plan.localPort;
-	config.remotes[static_cast<std::size_t>(plan.watching ? 0 : 1 - plan.localSide)] = plan.remote;
-	config.inputDelay = plan.inputDelay;
-	config.watchers = plan.watchers;
-	if (plan.watcherSyncDeadlineMs) config.watcherSyncDeadlineMs = plan.watcherSyncDeadlineMs;
-	config.log = log_;
-	watching_ = game_.Watch() != nullptr;
-	if (watching_) game_.Watch()->Begin(++sessions_, battle::Seat{plan.localSide, plan.watching});
-	if (!session_.Start(config, why)) {
-		CloseSession();
-		return false;
-	}
+	if (!session_.Start({seat, log_}, why)) return false;
+	saveWatchOpen_ = game_.Watch() != nullptr;
+	if (saveWatchOpen_) game_.Watch()->Begin(++sessions_, seat);
 	sessionStarted_ = true;
 	times_.Begin(); // after the session's start, which starts the diagnostics' counts over (ResetForMatch)
-	localSide_ = plan.localSide;
+	const auto* fighter = std::get_if<netplay::FighterSeat>(&seat);
+	localSide_ = fighter ? fighter->side : 0;
 	pacer_.Reset();
 	phase_ = BattlePhase::Synchronizing;
 	return true;

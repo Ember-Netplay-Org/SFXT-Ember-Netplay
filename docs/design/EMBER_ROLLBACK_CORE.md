@@ -798,15 +798,10 @@ public:
 // netplay/RollbackSession.hxx
 class RollbackSession {
 public:
-    struct Endpoint { std::string host; std::uint16_t port = 0; };
     struct Config {
-        int localPlayer = 0;                               // GGPO player index of this machine
-        int players = 2;
-        std::uint16_t localPort = 0;
-        std::array<Endpoint, kMaxMachines> remotes{};      // by player index; the local one unused
-        int inputDelay = 2;
-        enum class Mode { Peer, GgpoSyncTest } mode = Mode::Peer;
-        int syncTestDistance = 0;                          // Mode::GgpoSyncTest
+        Seat seat;   // SessionSeat.hxx: FighterSeat {side, inputDelay, link, watchers}, WatcherSeat {link},
+                     // SyncTestSeat {distance}; the seat makes the session's role at Start
+        LogSink log;
     };
     enum class StepResult { NoSession, Waiting, Advanced, PredictionStall, Failed };
     struct Rift { double localFramesBehind, remoteFramesBehind; int pingMs; };
@@ -854,7 +849,7 @@ public:
   inside one, a rollback may be about to save a confirmed frame again. Storage is fixed: 2 pending checkpoints (the
   prediction window plus the largest delay is under one cadence) and a 64-entry outbox whose overflow drops the oldest,
   counted in the close line.
-- `Mode::GgpoSyncTest` hands GGPO the save's `Local` hash as its checksum and keeps no checkpoints (the synctest backend
+- The synctest seat's role hands GGPO the save's `Local` hash as its checksum and keeps no checkpoints (the synctest backend
   has no confirmed frame); it has no ignored inputs either, which `GameInputs` makes harmless.
 - `FramePacer::Sample` has a second form, `Sample(const PaceSample&)` (`Gated`, `Stalled`, `Measured` with the rift):
   `Sample(session)` only reads the session into one, and the R1 (e) test drives the pacer on simulated time with it.
@@ -1305,7 +1300,7 @@ and keeps driving the battle (neutral input) until `BattleGone`.
 **As built (A3, 2026-12-03).** Departures from 5.3 and 5.4, each for a reason:
 
 - **`NetplayBattle` reports, the room asks.** No `BattleCallbacks`: the battle owns no library call. `ember/RoomBattle`
-  arms it (`Arm(seed)`), hands it a `SessionPlan` (side, delay, local port, the other fighter's endpoint) in
+  arms it (`Arm(seed)`), hands it this copy's seat (`netplay::Seat`: side, delay, the link to the other fighter) in
   `OnSessionSynced` (`StartSession`), and each outer tick reads its typed `Phase()` (Idle, Armed, Loaded,
   Synchronizing, Running, Finished, Alone), `TakeResult()` and `TakeEnding()` (Finished, Failed, Left, NotPlayed, and
   whether a session started), which it turns into the runtime's events. The match flow (`TakeLaunchedBattle`,

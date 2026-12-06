@@ -32,7 +32,6 @@
 #include "battle/NetplayBattle.hxx"
 #include "ember/ReplayRecording.hxx"
 #include "ember/RoomBattleInstall.hxx"
-#include "ember/RoomWatch.hxx"
 #include "game/VersusLaunch.hxx"
 
 #include "common/MatchResult.hxx"
@@ -102,16 +101,15 @@ private:
 	// The session's link as the player hears it: an unstable connection as it starts, its return, the other fighter gone.
 	void NoteLink();
 	void NoteSyncPhase(sf4e::GgpoSyncPhase phase);
-	// A fighter's session plan from the endpoints, with P1's watchers; nothing (the reason in *why) when this copy cannot
-	// fight the match.
-	std::optional<sfxt::battle::SessionPlan> FighterPlan(std::string* why) const;
 	// Back at the main menu after the match's end: the runtime hears it.
 	void Close(const sfxt::battle::Ending& ending);
 	const sfxt::netplay::RollbackSession* LiveSession() const;
+	// This copy's seat when it watches the match, else null.
+	const sfxt::netplay::WatcherSeat* Watched() const { return seat_ ? std::get_if<sfxt::netplay::WatcherSeat>(&*seat_) : nullptr; }
 
 	std::unique_ptr<sfxt::battle::BattleStack> stack_;
 	std::optional<sfxt::battle::NetplayBattle> netplay_;
-	void (*routeSession_)(sfxt::battle::SessionPlan& plan) = nullptr; // a lab build's (NetplayDevelopment::routeSession)
+	void (*routeSession_)(sfxt::netplay::GgpoLink& link) = nullptr;   // a lab build's (NetplayDevelopment::routeSession)
 	int forcedDesyncFrom_ = -1;                    // a lab build's (NetplayDevelopment::desyncFrom)
 	std::optional<sfxt::game::BattleLaunch> launched_;
 
@@ -122,7 +120,7 @@ private:
 	std::optional<sfxt::battle::Ending> ended_;    // the match ended; closed once the main menu is back
 	sf4e::GgpoSyncPhase phase_ = sf4e::GgpoSyncPhase::None;
 	sf4e::NetplayFacade::RuntimeMatchEndpoints endpoints_;
-	std::optional<roomwatch::WatchedDelay> watched_; // this copy watches the match (its fighters' delay)
+	std::optional<sfxt::netplay::Seat> seat_;        // this copy's seat in the match, once its session starts
 	bool streamLossTold_ = false;                    // a watcher's stream loss was told
 	bool draining_ = false;                          // the runtime drains P1's watchers (SetDrainingSpectators)
 	sf4e::room::MatchResult gameResult_ = sf4e::room::MatchResult::Abort;

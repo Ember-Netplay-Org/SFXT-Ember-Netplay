@@ -1,8 +1,9 @@
 #pragma once
 
-// The watchers of a room's match, on the room's side (docs/design/EMBER_SPECTATE.md, "The room: watchers and the seat queue"): which copy watches, P1's list of
-// watchers, a watcher's session plan, and what a watcher and P1 tell the runtime of the streams. RoomBattle asks it; the
-// streams themselves are netplay/WatcherStreams (P1) and the watching session (netplay/RollbackSessionWatch.cxx).
+// The seats of a room's match, on the room's side (docs/design/EMBER_SPECTATE.md, "The room: watchers and the seat queue"):
+// which copy fights and which watches, as one typed seat (netplay/SessionSeat: a fighter's with P1's list of watchers, or
+// a watcher's), and what a watcher and P1 tell the runtime of the streams. RoomBattle asks it; the streams themselves are
+// netplay/WatcherStreams (P1) and the watcher's role (netplay/RollbackSessionWatch.cxx).
 //
 // The room's match gives each member a slot: 0 and 1 fight, every later one watches (a table's watchers and its queue,
 // which waits the game out as its watchers: the library's room model, BeginMatch). The library's runtime opens a link from
@@ -22,22 +23,13 @@ using Endpoints = sf4e::NetplayFacade::RuntimeMatchEndpoints;
 
 // The room's slots that fight; every later one watches.
 constexpr std::size_t kFighterSlots = 2;
-inline bool Watches(const Endpoints& endpoints) {
-	return endpoints.localSlot >= kFighterSlots;
-}
 
-// The delay the watched game's fighters were granted (room::WatchedGameDelay), which a watcher's HUD shows.
-struct WatchedDelay {
-	int frames = -1;
-	bool own = false; // each fighter plays at their own
-};
-
-// A watcher's plan: P1's stream through the room's link. Nothing when P1 left this watcher out (its link did not come up
-// before the start): it watches the next game, and *why says so.
-std::optional<sfxt::battle::SessionPlan> WatchPlan(const Endpoints& endpoints, WatchedDelay& delay, std::string* why);
-// P1's watchers: every later slot whose link came up before the start (one without sits this game out rather than hold
-// the fighters, as SF4's StartRuntimeGgpo has it), and how long P1 waits for them.
-void AddWatchers(const Endpoints& endpoints, sfxt::battle::SessionPlan& plan);
+// This copy's seat in the room's match, from the runtime's endpoints: a fighter's (its pad bound to its side, the delay
+// the room granted it, and on P1 the watchers: every later slot whose link came up before the start, one without
+// sitting this game out rather than holding the fighters, as SF4's StartRuntimeGgpo has it), or a watcher's (P1's stream,
+// and the fighters' delay for its HUD). Both reach the other end through the room's link. Nothing, *why saying why, when
+// this copy cannot take its seat; a watcher P1 left out (its link did not come up before the start) watches the next game.
+std::optional<sfxt::netplay::Seat> SeatFor(const Endpoints& endpoints, std::string* why);
 
 // Each tick on P1, while its session lives: the links of the watchers it dropped or lost are ended, so each one's copy
 // gives up at once (SF4's EndRuntimeSpectatorStream).
@@ -45,7 +37,7 @@ void EndDroppedLinks(sfxt::battle::NetplayBattle& battle);
 
 // A watcher hears only of its own stream, as SF4's spectator does: lost before the game's end is known, it loses this
 // game but not its place at the table, and the runtime leaves the game. Nothing is lost of a game whose end it has seen
-// or the room has committed. `told` keeps it to once per game.
+// or the room has committed. `told` keeps it to once per game. A watcher's only.
 void NoteStreamLoss(const sfxt::netplay::RollbackSession& session, bool resultSeen, bool& told);
 
 } // namespace sfxte::roomwatch

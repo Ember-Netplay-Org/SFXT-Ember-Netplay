@@ -34,9 +34,9 @@ public:
 	// The room's match was launched (`launch`, built from `room`): a new file with its header. `battleId` is the rollback
 	// state's layout (BattleGame::BuildId). Nothing is recorded when the file cannot be made (logged).
 	void Begin(const RoomMatch& room, const sfxt::game::BattleLaunch& launch, std::string_view battleId);
-	// The match's session started on `plan` (after the runtime noted the match's sides, whose names it records). A plan
-	// that watches drops the file.
-	void Session(const sfxt::battle::SessionPlan& plan);
+	// The match's session started on this copy's `seat` (after the runtime noted the match's sides, whose names it
+	// records). A watcher's seat drops the file.
+	void Session(const sfxt::netplay::Seat& seat);
 	// Each tick: the frames the battle's session made final, and its confirmed checkpoints.
 	void Follow(const sfxt::battle::NetplayBattle& battle);
 	void Result(const sfxt::battle::BattleResult& result);

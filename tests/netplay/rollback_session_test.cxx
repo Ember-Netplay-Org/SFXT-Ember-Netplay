@@ -221,10 +221,7 @@ void PassesGgposSyncTest()
 	constexpr int kFrames = 600;
 	MockBattle game;
 	RollbackSession session(game);
-	RollbackSession::Config config;
-	config.mode = RollbackSession::Config::Mode::GgpoSyncTest;
-	config.syncTestDistance = 3;
-	config.log = StderrLog("synctest");
+	const RollbackSession::Config config{SyncTestSeat{3}, StderrLog("synctest")};
 	std::string error;
 	CHECK(session.Start(config, &error));
 	for (int step = 0; session.Frame() < kFrames; ++step) {

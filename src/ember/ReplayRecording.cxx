@@ -150,17 +150,18 @@ void ReplayRecording::Begin(const RoomMatch& room, const sfxt::game::BattleLaunc
 	sfxt::Log("replay: recording %s", path_.filename().string().c_str());
 }
 
-void ReplayRecording::Session(const sfxt::battle::SessionPlan& plan)
+void ReplayRecording::Session(const sfxt::netplay::Seat& seat)
 {
 	if (!file_) return;
-	if (plan.watching) {
+	const auto* fighter = std::get_if<sfxt::netplay::FighterSeat>(&seat);
+	if (!fighter) {
 		sfxt::Log("replay: %s dropped: this copy watches the match", path_.filename().string().c_str());
 		Close(false);
 		return;
 	}
 	replay::Session session;
-	session.side = plan.localSide;
-	session.inputDelay = plan.inputDelay;
+	session.side = fighter->side;
+	session.inputDelay = fighter->inputDelay;
 	if (const auto& netplay = ember::RuntimeSession::netplay) {
 		for (std::size_t side = 0; side < 2; ++side) session.names[side] = netplay->matchSides[side].name;
 	}
