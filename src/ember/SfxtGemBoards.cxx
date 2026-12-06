@@ -63,12 +63,7 @@ const MenuEntry* EntryWithId(const std::vector<MenuEntry>& entries, const std::s
 	return found == entries.end() ? nullptr : &*found;
 }
 
-// A card's or a row's ground: the hover's where the pointer is, the frame's elsewhere; focus is its outline, drawn last.
-void Ground(ImDrawList* draw, v2::Box box, bool hovered)
-{
-	v2::CardGround(draw, box, false, hovered);
-}
-
+// Focus is an outline, drawn last over a card's or a row's ground (v2::CardGround: the hover's where the pointer is).
 void FocusOutline(ImDrawList* draw, v2::Box box, bool focused)
 {
 	if (focused) v2::Focus(draw, box.min, box.max, false);
@@ -90,7 +85,7 @@ void DrawCard(ImDrawList* draw, const gemchoice::Card& card, v2::Box b, bool foc
 	const float s = S(), pad = kCardPad * s, gap = kIconGap * s;
 	const auto& colours = v2::Colors();
 	const float icon = std::floor((std::min)(kLargestIcon * s, (b.W() - 2 * pad - 2 * gap) / 3));
-	Ground(draw, b, hovered);
+	v2::CardGround(draw, b, false, hovered);
 	const ImVec2 top(b.min.x + pad, b.min.y + pad);
 	if (card.kind == gemchoice::CardKind::NewSet) Plus(draw, top, icon);
 	else
@@ -108,18 +103,12 @@ void DrawCard(ImDrawList* draw, const gemchoice::Card& card, v2::Box b, bool foc
 	FocusOutline(draw, b, focused);
 }
 
-// The focused entry, or null when the focus is on none of them (a page's first frame).
-const MenuEntry* Focused(const std::vector<MenuEntry>& entries, const MenuNavigation& nav)
-{
-	return EntryWithId(entries, nav.Focus());
-}
-
 // Name's row: its label, and the set's name (or that it has none).
 void DrawNameRow(ImDrawList* draw, v2::Box b, const MenuEntry& row, bool focused, bool hovered)
 {
 	const float s = S(), pad = kCardPad * s;
 	const auto& colours = v2::Colors();
-	Ground(draw, b, hovered);
+	v2::CardGround(draw, b, false, hovered);
 	pieces::BoxText(draw, {ImVec2(b.min.x + pad, b.min.y), ImVec2(b.min.x + kLabelColumn * s, b.max.y)}, row.label, 15 * s, colours.muted, ImGui::GetFont());
 	const v2::Box value{ImVec2(b.min.x + kLabelColumn * s, b.min.y), ImVec2(b.max.x - pad, b.max.y)};
 	if (row.value.empty()) pieces::BoxText(draw, value, kNotNamed, 20 * s, colours.muted, ImGui::GetFont());
@@ -132,7 +121,7 @@ void DrawPlaceRow(ImDrawList* draw, v2::Box b, const MenuEntry& row, const GemSe
 {
 	const float s = S(), pad = kCardPad * s;
 	const auto& colours = v2::Colors();
-	Ground(draw, b, hovered);
+	v2::CardGround(draw, b, false, hovered);
 	pieces::BoxText(draw, {ImVec2(b.min.x + pad, b.min.y), ImVec2(b.min.x + kLabelColumn * s, b.max.y)}, row.label, 15 * s, colours.muted, ImGui::GetFont());
 	const float icon = std::floor((std::min)(64 * s, b.H() - 2 * pad)), x = b.min.x + kLabelColumn * s;
 	const ImVec2 at(x, b.min.y + (b.H() - icon) * .5f);
@@ -170,7 +159,7 @@ void DrawGemRow(ImDrawList* draw, v2::Box b, const MenuEntry& row, const gempage
 {
 	const float s = S(), pad = kCardPad * s, icon = kRowIcon * s, gap = 16 * s;
 	const auto& colours = v2::Colors();
-	Ground(draw, b, hovered);
+	v2::CardGround(draw, b, false, hovered);
 	const ImVec2 at(b.min.x + pad, b.min.y + (b.H() - icon) * .5f);
 	if (const gems::GemRecord* record = gem ? gems::Find(gem->id) : nullptr) pieces::Picture(draw, pieces::IconOf(*record), at, icon);
 	else pieces::EmptySlot(draw, at, icon);
@@ -237,7 +226,7 @@ void DrawChoiceCards(const std::vector<MenuEntry>& entries, MenuNavigation& nav,
 	const v2::Box copyBox{button.min, ImVec2((std::min)(button.max.x, button.min.x + kButtonWidth * s), button.max.y)};
 	const bool hovered = sf4e::ui::PressEntry(nav, entries, copy, copyBox, action).hovered;
 	v2::Button(draw, copyBox, copy.label, v2::ButtonKind::Secondary, copy.id == nav.Focus(), hovered, copy.enabled);
-	if (const MenuEntry* focused = Focused(entries, nav)) pieces::DrawChoicePane(draw, body.pane, *focused, gemchoice::CardWithId(cards, focused->id));
+	if (const MenuEntry* focused = EntryWithId(entries, nav.Focus())) pieces::DrawChoicePane(draw, body.pane, *focused, gemchoice::CardWithId(cards, focused->id));
 	pieces::EndGemBody(body);
 }
 
@@ -320,7 +309,7 @@ void DrawListPage(const std::vector<MenuEntry>& entries, MenuNavigation& nav, Me
 	ImGui::EndChild();
 	ImGui::PopStyleColor();
 
-	if (const MenuEntry* focused = Focused(entries, nav)) pieces::DrawListPane(draw, body.pane, view, *focused);
+	if (const MenuEntry* focused = EntryWithId(entries, nav.Focus())) pieces::DrawListPane(draw, body.pane, view, *focused);
 	pieces::EndGemBody(body);
 }
 
