@@ -31,7 +31,7 @@ IntroSkip::FrameScope::~FrameScope()
 }
 
 // The game's own answer unless the frame's decision skips: the original's side effects (the step's getter and its
-// shared_ptr release) stay the game's, and an offline battle keeps the game's Start.
+// shared_ptr release) stay the game's, and a battle nothing decided keeps the game's own Start.
 int __fastcall IntroSkip::CheckDetour(void* self, void*)
 {
 	IntroSkip& owner = *s_owner;

@@ -7,8 +7,8 @@
 // that reached one machine only would split the match.
 //
 // The request is netplay's (netplay/IntroSkipPrompt.hxx: both machines' stamped asks, decided by the frame's synced
-// inputs); it reaches the check as the frame's decision, and the game's own skip (offline battles, where Start is not
-// masked) still runs when nothing decided. This class owns the detour and the frame's answer, nothing of the ask.
+// inputs); it reaches the check as the frame's decision, and the game's own answer stands whenever nothing decided.
+// This class owns the detour and the frame's answer, nothing of the ask.
 //
 // The check is a step's thiscall with no arguments (`(**this)(this, &timeState)` through the step's getter, then the
 // time state's +0x1F4 bit 0x10 gate). The detour calls it as the game does when nothing decided, so its side effects
@@ -31,7 +31,7 @@ public:
 	void InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 
 	// One simulated frame: while it runs, the check answers `skipIntro`. The previous decision is put back when the
-	// frame ends, so a battle nothing drives (an offline one) never runs with a stale one.
+	// frame ends, so a battle nothing drives never runs with a stale one.
 	class FrameScope {
 	public:
 		FrameScope(IntroSkip& intro, bool skipIntro);
