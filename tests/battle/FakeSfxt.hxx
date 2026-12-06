@@ -115,7 +115,7 @@ public:
 	int ReadPads(std::uint8_t* director) const;
 
 	// The vftables of the fake's classes.
-	Vtable fighter, match, time, inputOuter, inputDetail, sound, cockpit, fightScene, finishScene;
+	Vtable fighter, match, time, inputOuter, inputDetail, sound, cockpit, fightScene, finishScene, system;
 
 	// The battle driver every update of the process goes to: onUpdate when set (a test's lab or session loop), else the
 	// game's own update.
@@ -182,6 +182,10 @@ public:
 	int Update();
 	// What the pad manager holds for each slot: readPads copies it into the director.
 	std::array<std::uint32_t, 4> hardware{};
+	// The battle's end (System vf9) the fake reports, and the Restart messages its vf10 has taken.
+	void SetFinished(bool finished) { system_.system.Set<std::uint32_t>(FakeSystem::kFinished, finished ? 1u : 0u); }
+	int RestartPosts() const { return static_cast<int>(system_.system.Get<std::uint32_t>(FakeSystem::kRestarts)); }
+
 	// GameBattle's log lines.
 	std::vector<std::string> log;
 

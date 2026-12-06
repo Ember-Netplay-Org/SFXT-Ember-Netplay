@@ -84,6 +84,9 @@ FakeProcess::FakeProcess() : driver_(std::make_unique<Driver>()) {
 	                        reinterpret_cast<const void*>(&FakeSfxt::Cockpit::Restore)});
 	fightScene = vtables_.Add({nullptr});
 	finishScene = vtables_.Add({nullptr});
+	// The fake System's vftable: vf9 finished and vf10 the SystemMessage post, the two slots the game side calls.
+	system = vtables_.Add({nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+	                       reinterpret_cast<const void*>(&FakeSystem::Finished), reinterpret_cast<const void*>(&FakeSystem::Post)});
 	a_.input.director = inputOuter;
 	a_.input.detailDirector = inputDetail;
 	a_.objects.charaActor = fighter;
@@ -177,6 +180,7 @@ FakeSfxt::FakeSfxt() {
 	fightScene_.Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.fightScene.va, image)));
 	finishScene_.Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.finishScene.va, image)));
 	soundActor_.owner = cockpit_.owner = this;
+	system_.system.SetVtable(process.system, image);
 	system_.actors.Set({fighter_[0].Ptr(), fighter_[1].Ptr(), soundActor_.Ptr(), cockpit_.Ptr()});
 	system_.directors.Set({input_.outer.Ptr(), match_.Ptr(), time_.Ptr()});
 	system_.SetMachine(machine_.Ptr());

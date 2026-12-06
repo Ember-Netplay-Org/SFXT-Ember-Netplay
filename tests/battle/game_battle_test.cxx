@@ -275,6 +275,34 @@ void ItsBytesAreKeptWhenAsked() {
 	CHECK(differing);
 }
 
+// A Rematch both chose over a finished battle posts the game's own Restart once, on the decision frame; a load that
+// restores a frame before it re-arms the latch, so the replay of the decision posts it again, and the battle counts each
+// game. The frame's prompt words are the whole decision (netplay/RematchPrompt.hxx).
+void TheRestartIsEdgeTriggeredAndSurvivesARollback() {
+	FakeSfxt b;
+	GameBattle& game = b.Game();
+	Bind(b);
+	for (int frame = 0; frame < 60; ++frame) Play(game, frame); // well into the fight, so a load is allowed
+	CHECK(game.Save(0, 60));
+	game.OfferRematch(true);
+	b.SetFinished(true);
+	FrameInputs inputs = Scripted(61);
+	for (sfxt::netplay::SfxtInput& machine : inputs.machine) machine.prompt = sf4e::rematch::ChoiceBit;
+	const sfxt::netplay::BattleFrame frame = sfxt::netplay::BattleInputs(inputs, game.InputsIgnored(), false);
+	game.Advance(frame, FramePass::Live);
+	CHECK_EQ(b.RestartPosts(), 1);
+	CHECK_EQ(game.GamesInPlace(), 1);
+	// The same two choices on the next frames: the edge holds, no second Restart.
+	game.Advance(frame, FramePass::Live);
+	game.Advance(frame, FramePass::Live);
+	CHECK_EQ(b.RestartPosts(), 1);
+	// A rollback before the decision frame undoes the edge; the replay of the frame posts it again, as the first time.
+	CHECK(game.Load(0));
+	game.Advance(frame, FramePass::Live);
+	CHECK_EQ(b.RestartPosts(), 2);
+	CHECK_EQ(game.GamesInPlace(), 2);
+}
+
 } // namespace
 
 int main() {
@@ -286,6 +314,7 @@ int main() {
 	TheSyncTestFindsNothingAtEveryDistance();
 	AForgottenExtraIsCaughtAndNamed();
 	ItsBytesAreKeptWhenAsked();
+	TheRestartIsEdgeTriggeredAndSurvivesARollback();
 	std::puts("game_battle_test: ok");
 	return 0;
 }

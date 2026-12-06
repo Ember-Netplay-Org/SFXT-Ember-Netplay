@@ -153,6 +153,16 @@ private:
 
 // Battle::Detail::System: the two managers, the scene machine and the update control.
 struct FakeSystem {
+	// Two words the fake System's own vtable answers (the rest of its slots are null): vf9 "the battle finished" and vf10
+	// "a SystemMessage is posted" (the game's own Restart goes through it: game/VersusRematch).
+	static constexpr std::size_t kFinished = 0x58, kRestarts = 0x5C;
+	static int __fastcall Finished(FakeObject<0x60>* self, void*) { return self->Get<std::uint32_t>(kFinished) ? 1 : 0; }
+	static int __fastcall Post(FakeObject<0x60>* self, void*, const void*)
+	{
+		self->Set<std::uint32_t>(kRestarts, self->Get<std::uint32_t>(kRestarts) + 1);
+		return 1;
+	}
+
 	FakeObject<0x60> system;
 	FakeMap actors, directors;
 	FakeObject<0x80> control;

@@ -121,6 +121,29 @@ TEST_CASE("a finished recording reads whole, the held frames written at the end"
 	CHECK(replay.stopped.empty());
 }
 
+// A battle that went on in place records into the same file: its Result records list the games in the order played.
+TEST_CASE("a battle that restarts in place keeps one file, its results listing the games")
+{
+	std::string file;
+	ReplayRecorder recorder;
+	REQUIRE(recorder.Begin(SampleHeader(), Into(file)));
+	FakeSession session(200);
+	session.Play(120);
+	recorder.Follow(session.history, session.checkpoints);
+	const Result first{90, 87, 0, {0, 1}};
+	recorder.Result(first);
+	session.Play(80);
+	recorder.Follow(session.history, session.checkpoints);
+	const Result second{190, 187, 1, {1, 0}};
+	recorder.Result(second);
+	recorder.Finish({EndKind::Finished, {}}, session.checkpoints);
+	const Replay replay = Read(file);
+	CHECK(replay.games.size() == 2);
+	CHECK(replay.games[0] == first);
+	CHECK(replay.games[1] == second);
+	CHECK(replay.frames == session.frames);
+}
+
 TEST_CASE("a recorder that fell behind the history ends Cut where its frames stop")
 {
 	std::string file;
