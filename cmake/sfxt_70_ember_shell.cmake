@@ -1,9 +1,9 @@
-// M2: Ember's shell in the game (docs/design/EMBER_SHELL.md). The game-facing half joins sfxt_game under its rule (Windows,
-// Direct3D 9 and Detours only): the device's hooks, the game's error box, the main menu's LIVE Battle item, the menu pads'
-// owner and where modules are. The library glue is src/ember, the only code
-// that includes the library's ui/, session/ and sf4e/ headers: SFxT Ember's identity with its embedded mark, its catalog
-// (in the adapter, beside the pick codec it hands on), and the runtime's host, the game adapter, the shell, the D3D9
-// overlay and the display window, which the sidecar links (CMakeLists.txt).
+# M2: Ember's shell in the game (docs/design/EMBER_SHELL.md). The game-facing half joins sfxt_game under its rule (Windows,
+# Direct3D 9 and Detours only): the device's hooks, the game's error box, the main menu's LIVE Battle item, the menu pads'
+# owner and where modules are. The library glue is src/ember, the only code
+# that includes the library's ui/, session/ and sf4e/ headers: SFxT Ember's identity with its embedded mark, its catalog
+# (in the adapter, beside the pick codec it hands on), and the runtime's host, the game adapter, the shell, the D3D9
+# overlay and the display window, which the sidecar links (CMakeLists.txt).
 target_sources(sfxt_game PRIVATE "${SFXT_GAME_DIR}/D3D9Hooks.cxx" "${SFXT_GAME_DIR}/GameErrorBox.cxx" "${SFXT_GAME_DIR}/MainMenuItems.cxx"
     "${SFXT_GAME_DIR}/MenuPadHold.cxx" "${SFXT_GAME_DIR}/ModulePlace.cxx")
 target_link_libraries(sfxt_game PUBLIC d3d9)

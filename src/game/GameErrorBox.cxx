@@ -14,8 +14,8 @@ namespace {
 using ErrorBoxFn = int(__thiscall*)(void* game);
 ErrorBoxFn s_errorBox;
 ErrorLog s_log;
-// The app object's offsets the box's own code reads (PortAddresses errors).
-std::uint32_t s_window, s_text, s_caption, s_code;
+// The app object's fields the box's own code reads (window, text, caption, exit code), as the table says them.
+PortAddresses::Errors s_errors;
 
 // The game's text is UTF-16 and short ("Failed resetting the Direct3D device."): one line, cut if it is longer.
 void Note(long code, const wchar_t* text)
@@ -34,11 +34,11 @@ int __fastcall ErrorBox(void* game, void*)
 {
 	const auto at = static_cast<const std::uint8_t*>(game);
 	HWND window = nullptr;
-	std::memcpy(&window, at + s_window, sizeof window);
-	const auto* text = reinterpret_cast<const wchar_t*>(at + s_text);
-	const auto* caption = reinterpret_cast<const wchar_t*>(at + s_caption);
+	std::memcpy(&window, at + s_errors.window, sizeof window);
+	const auto* text = reinterpret_cast<const wchar_t*>(at + s_errors.text);
+	const auto* caption = reinterpret_cast<const wchar_t*>(at + s_errors.caption);
 	long code = 0;
-	std::memcpy(&code, at + s_code, sizeof code);
+	std::memcpy(&code, at + s_errors.code, sizeof code);
 	Note(code, text);
 	if (window) ShowWindow(window, SW_MINIMIZE);
 	return MessageBoxW(nullptr, text, caption, MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
@@ -49,13 +49,10 @@ int __fastcall ErrorBox(void* game, void*)
 void AttachErrorBox(HookSet& hooks, const PortAddresses::Errors& table, ErrorLog log, const void* image)
 {
 	s_log = log;
-	s_window = table.window;
-	s_text = table.text;
-	s_caption = table.caption;
-	s_code = table.code;
-	s_errorBox = reinterpret_cast<ErrorBoxFn>(Resolve(table.errorBox.va, image));
+	s_errors = table;
+	s_errorBox = reinterpret_cast<ErrorBoxFn>(Resolve(s_errors.errorBox.va, image));
 	hooks.Attach(reinterpret_cast<void**>(&s_errorBox), reinterpret_cast<void*>(&ErrorBox), "errors.errorBox",
-		table.errorBox.prologue);
+		s_errors.errorBox.prologue);
 }
 
 } // namespace sfxt::game

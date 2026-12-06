@@ -23,7 +23,6 @@ public:
 	// every other field stay the game's (its buffer, multisampling and swap effect): only the windowed flag, the
 	// refresh rate and the present interval change.
 	bool Apply(D3DPRESENT_PARAMETERS& params);
-	bool Borderless() const { return borderless_; }
 
 private:
 	bool borderless_;

@@ -248,10 +248,9 @@ Capabilities SfxtCapabilities()
 {
 	Capabilities caps;
 	caps.settingsFeatures.shortcutHint = true;
-	// Borderless (src/ember/SfxtDisplayWindow): SFxT keeps the game's own resolution in a window over its monitor,
-	// where SF4 draws at the monitor's 16:9 size with bars beside it.
+	// Borderless (src/ember/SfxtDisplayWindow) is offered; its row's words are the shell's fill (SfxtShell's FillView:
+	// SFxT keeps the game's own resolution in a window over its monitor, where SF4 draws at the monitor's 16:9 size).
 	caps.settingsFeatures.borderless = true;
-	caps.settingsFeatures.borderlessDetail = "player.borderless_detail_window";
 	caps.spectators = true;
 	caps.training = true;
 	caps.trainingFeatures.inputHistory = true;
