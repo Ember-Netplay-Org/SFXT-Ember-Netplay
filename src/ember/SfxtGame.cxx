@@ -9,6 +9,7 @@
 #include "ember/SfxtOverlay.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtPads.hxx"
+#include "ember/SfxtRoomBuild.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtShell.hxx"
 #include "ember/SfxtTraining.hxx"
@@ -19,7 +20,6 @@
 #include "pads/PadSlots.hxx"
 #include "sfxt/GameData.hxx"
 #include "sfxt/Sfxt.hxx"
-#include "Version.hxx"
 
 #include "common/InstalledContent.hxx"
 #include "common/GamepadBrand.hxx"
@@ -33,7 +33,6 @@
 #include <bcrypt.h>
 
 #include <atomic>
-#include <cstdio>
 #include <memory>
 #include <mutex>
 
@@ -268,9 +267,7 @@ const std::string* ReadBuildId()
 		const char* setting = sfxt::game::VersusLaunchAvailable() ? sfxt::game::kVersusSettingFormat : "versus-setting/none";
 		const char* exe = sfxt::game::Name(std::get<sfxt::game::ExeBuild>(sfxt::game::RunningExe()));
 		const std::string parts = std::string(exe) + "|" + *data + "|" + roster::Fingerprint() + "|" + setting;
-		char hash[17];
-		std::snprintf(hash, sizeof hash, "%016llx", static_cast<unsigned long long>(Hash(parts)));
-		id = std::string("sfxt/") + SFXT_EMBER_VERSION + "/" + hash;
+		id = room::BuildId(Hash(parts));
 		sfxt::Log("ember: build id %s (exe %s, game data %s, roster %s, %s)", id.c_str(), exe, data->c_str(),
 			roster::Fingerprint(), setting);
 		ready.store(true, std::memory_order_release);

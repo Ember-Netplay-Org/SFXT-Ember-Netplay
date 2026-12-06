@@ -17,6 +17,10 @@ add_library(sfxt_ember_product STATIC "${SFXT_EMBER_DIR}/SfxtProduct.cxx")
 target_link_libraries(sfxt_ember_product PRIVATE sfxt_ember_headers)
 # Its ranks are SfxtRanks.hxx's table (src/ember), which the picture store reads too.
 target_include_directories(sfxt_ember_product PRIVATE "${SFXT_ROOT}/src")
+# The account service friends live on (ProductIdentity::accountService): SF4 Ember's production bridge, as the library
+# hands it over (cmake/ember-library EMBER_ACCOUNT_SERVICE; -DEMBER_ACCOUNT_SERVICE=<origin> points a test build at a
+# staging or local bridge, and an empty one keeps friends on SFxT's own bridge), as SFV Ember's build does.
+target_compile_definitions(sfxt_ember_product PRIVATE "SF4E_ACCOUNT_SERVICE=\"${EMBER_ACCOUNT_ORIGIN}\"")
 sf4e_embed_brand_mark(sfxt_ember_product "${SFXT_ROOT}/assets/brand/sfxt-ember-mark.rgba")
 
 add_library(sfxt_ember STATIC

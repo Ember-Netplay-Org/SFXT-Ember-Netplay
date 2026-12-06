@@ -2,6 +2,8 @@
 #include "ember/DevRoom.hxx"
 
 #include "battle/NetplayBattle.hxx"
+#include "ember/DevLoopback.hxx"
+#include "ember/DevPublicRoom.hxx"
 #include "ember/DevTraining.hxx"
 
 #include "ember/SfxtCostumes.hxx"
@@ -12,6 +14,7 @@
 #include "game/MenuFlow.hxx"
 #include "sfxt/Sfxt.hxx"
 
+#include "netplay/OwnService.hxx"
 #include "session/RoomQueries.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 
@@ -39,6 +42,8 @@ using sf4e::netplay::MatchState;
 using sf4e::netplay::RoomState;
 
 enum class Side { Host, Guest };
+// A private room, met by the invitation file, or a public room on the product's own service (DevPublicRoom).
+enum class Door { Private, Public };
 enum class Stage { Setup, Join, Opening, Seat, Play, Departing, Done, Stopped };
 
 // SFXT_DEV_LEAVE: this copy leaves the room `seconds` after its seat, or that long into its first match; or, as the
@@ -53,6 +58,10 @@ struct Leave {
 // What the switches ask, read once.
 struct Plan {
 	Side side = Side::Host;
+	Door door = Door::Private;
+	// SFXT_DEV_TRUST=1 (and every public room): the Ember ID made and the own service trusted before the room, as a
+	// player who reports private rooms' games to it has them.
+	bool trust = false;
 	int matches = 1;
 	std::wstring inviteFile;
 	std::optional<int> fixedDelay = 2; // empty: the library's Auto (the delay from the measured ping)
@@ -98,24 +107,37 @@ std::optional<Plan> ReadPlan() {
 	Plan plan;
 	char side[16] = {};
 	int matches = 1;
-	if (std::sscanf(room, "%15[a-z],%d", side, &matches) < 1 || matches < 1) {
-		sfxt::Log("dev room: SFXT_DEV_ROOM=%s is not host|guest[,<matches>]: off", room);
+	if (std::sscanf(room, "%15[a-z-],%d", side, &matches) < 1 || matches < 1) {
+		sfxt::Log("dev room: SFXT_DEV_ROOM=%s is not [public-]host|[public-]guest[,<matches>]: off", room);
 		return std::nullopt;
 	}
-	if (std::string(side) == "host") plan.side = Side::Host;
-	else if (std::string(side) == "guest") plan.side = Side::Guest;
+	std::string_view named = side;
+	if (named.substr(0, 7) == "public-") {
+		plan.door = Door::Public;
+		named.remove_prefix(7);
+	}
+	if (named == "host") plan.side = Side::Host;
+	else if (named == "guest") plan.side = Side::Guest;
 	else {
 		sfxt::Log("dev room: SFXT_DEV_ROOM side \"%s\" is not host or guest: off", side);
 		return std::nullopt;
 	}
 	plan.matches = matches;
+	const char* trust = std::getenv("SFXT_DEV_TRUST");
+	plan.trust = plan.door == Door::Public || (trust && std::strcmp(trust, "1") == 0);
+	// The trust and public-room steps act on the own service for real: only a lab build made against a service on this PC.
+	if (plan.trust && !IsLoopbackOrigin(sf4e::netplay::OwnServiceOrigin)) {
+		sfxt::Log("dev room: refused: SFXT_DEV_ROOM=public-* and SFXT_DEV_TRUST act on the own service, %s, which is not on this "
+			"PC; build the lab with -DEMBER_SERVICE=http://127.0.0.1:<port>: off", sf4e::netplay::OwnServiceOrigin);
+		return std::nullopt;
+	}
 	wchar_t file[MAX_PATH] = {};
 	const DWORD length = GetEnvironmentVariableW(L"SFXT_DEV_INVITE", file, MAX_PATH);
-	if (!length || length >= MAX_PATH) {
+	if (plan.door == Door::Private && (!length || length >= MAX_PATH)) {
 		sfxt::Log("dev room: SFXT_DEV_INVITE names no file: off");
 		return std::nullopt;
 	}
-	plan.inviteFile = file;
+	if (length && length < MAX_PATH) plan.inviteFile = file;
 	if (const char* delay = std::getenv("SFXT_DEV_DELAY"))
 		plan.fixedDelay = std::strcmp(delay, "auto") == 0 ? std::nullopt : std::optional<int>(std::atoi(delay));
 	if (const char* rules = std::getenv("SFXT_DEV_RULES")) std::sscanf(rules, "%d/%d", &plan.rounds, &plan.roundSeconds);
@@ -171,11 +193,12 @@ constexpr int kOpenings = 3;
 class DevRoom {
 public:
 	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
-		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s", plan_.side == Side::Host ? "host" : "guest",
+		sfxt::Log("dev room: %s%s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s",
+		          plan_.door == Door::Public ? "public " : plan_.trust ? "trusting " : "", plan_.side == Side::Host ? "host" : "guest",
 		          plan_.matches, plan_.fixedDelay.value_or(-1), plan_.rounds, plan_.roundSeconds, static_cast<int>(plan_.type),
 		          !plan_.leave ? "" : plan_.leave->from == Leave::From::Seat ? ", leaving after its seat" : ", leaving during its first match",
 		          plan_.waitInTraining ? ", waiting in Training until called" : "", plan_.sitWhenOtherTrains ? ", sitting once the other trains" : "");
-		if (plan_.side == Side::Host) DeleteFileW(plan_.inviteFile.c_str()); // a stale invitation from an earlier run
+		if (plan_.side == Side::Host && !plan_.inviteFile.empty()) DeleteFileW(plan_.inviteFile.c_str()); // a stale invitation from an earlier run
 		Enter(Stage::Setup);
 	}
 
@@ -237,6 +260,7 @@ private:
 			if (Late(90)) Stop("setup", "rooms never became available: " + now.helperError);
 			return;
 		}
+		if (plan_.trust && !trusted_ && !ThroughService(now)) return;
 		if (plan_.side == Side::Host) {
 			commands::HostRoom host;
 			host.generation = now.session.generation;
@@ -249,6 +273,32 @@ private:
 			facade::SubmitRuntimeCommand(commands::SavePreferences{now.session.generation, Preferences(now)});
 			Enter(Stage::Join);
 		}
+	}
+
+	// The own service's steps (DevPublicRoom) before the room's: false while they go on. A public room's steps end in its
+	// join, which goes to Opening; a private room's in the trust alone, after which Setup goes on.
+	bool ThroughService(const Snapshot& now) {
+		if (!service_) {
+			const auto goal = plan_.door == Door::Private ? DevPublicRoom::Goal::Trust
+				: plan_.side == Side::Host ? DevPublicRoom::Goal::Create : DevPublicRoom::Goal::Find;
+			service_.emplace(goal, Preferences(now).tableRules);
+			// A public room is joined, never hosted from here: this copy's settings go first, as the guest's do.
+			if (plan_.door == Door::Public)
+				facade::SubmitRuntimeCommand(commands::SavePreferences{now.session.generation, Preferences(now)});
+		}
+		DevPublicRoom::Step step = service_->Tick(now);
+		if (!step.stopped.empty()) {
+			Stop("service", step.stopped);
+			return false;
+		}
+		if (step.join) {
+			facade::SubmitRuntimeCommand(std::move(*step.join));
+			sfxt::Log("dev room: joining the public room");
+			Enter(Stage::Opening);
+			return false;
+		}
+		trusted_ = step.trusted;
+		return trusted_;
 	}
 
 	void Join(const Snapshot& now) {
@@ -271,16 +321,18 @@ private:
 
 	void Opening(const Snapshot& now) {
 		const bool host = plan_.side == Side::Host;
-		if (now.session.room == RoomState::Joined && (!host || !now.invitation.empty())) {
-			if (host && !WriteLine(plan_.inviteFile, now.invitation)) return Stop("room", "the invitation could not be written");
-			sfxt::Log("dev room: in the room%s", host ? "; the invitation is in the file" : "");
+		const bool invites = host && plan_.door == Door::Private;
+		if (now.session.room == RoomState::Joined && (!invites || !now.invitation.empty())) {
+			if (invites && !WriteLine(plan_.inviteFile, now.invitation)) return Stop("room", "the invitation could not be written");
+			sfxt::Log("dev room: in the room%s", invites ? "; the invitation is in the file" : "");
 			Enter(Stage::Seat);
 		} else if (!now.session.error.empty()) {
 			Stop("room", now.session.error);
 		} else if (now.session.room == RoomState::Idle && Late(kOpeningRetrySeconds) && ++openings_ < kOpenings) {
 			// The command was dropped (a press the runtime was not ready for) or the opening failed quietly: again.
 			sfxt::Log("dev room: still no room after %u s: asking again (%d of %d)", kOpeningRetrySeconds, openings_ + 1, kOpenings);
-			Enter(host ? Stage::Setup : Stage::Join);
+			service_.reset();
+			Enter(host || plan_.door == Door::Public ? Stage::Setup : Stage::Join);
 		} else if (Late(90)) {
 			Stop("room", "never joined");
 		}
@@ -431,6 +483,9 @@ private:
 
 	Plan plan_;
 	Stage stage_ = Stage::Setup;
+	// The own service's steps, while they go on, and whether they ended in its trust.
+	std::optional<DevPublicRoom> service_;
+	bool trusted_ = false;
 	bool trained_ = false;
 	// SFXT_DEV_LEAVE's clock: from the seat or the first match going live (0: not started).
 	bool LeaveDue() const {

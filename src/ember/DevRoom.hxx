@@ -19,6 +19,10 @@
 // guest who may be inside the colour editor: SFXT_DEV_EDIT); quit:<seconds>|quit-seat:<seconds>: this copy's game quits
 // instead, through ExitProcess on a thread of its own (EmberHost's exit hand-over).
 //
+// SFXT_DEV_ROOM=public-host|public-guest: the same in a public room on SFxT's own service, met through it instead of an
+// invitation file (DevPublicRoom.hxx); SFXT_DEV_TRUST=1: a private room's copy trusts that service first, so its games
+// are reported for points.
+//
 // Every step logs one "dev room:" line; a step that does not happen in time logs why and the copy stays where it is.
 // Off unless SFXT_DEV_ROOM is set. Game thread (Ember's tick).
 //

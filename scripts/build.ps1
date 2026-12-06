@@ -2,7 +2,7 @@
 # and the tests, on the Ember library.
 #   scripts\build.ps1 -EmberRoot <library checkout> [-Vcpkg <vcpkg root>] [-BuildDir <folder>] [-Config RelWithDebInfo|Debug|Release]
 #       [-Target <cmake target>...] [-VersionSuffix -nightly.<date>.<commit>] [-Clean] [-SkipTests] [-KeepGoing] [-NoCompilerCache]
-#       [-Lab]
+#       [-Lab [-LabAccountService <origin>] [-LabService <origin>]]
 #
 # -EmberRoot (or SFXT_EMBER_ROOT) names the Ember library checkout (the maintainer's, branch sfxt/lib): the project adds its
 # cmake/ember-library, and its vcpkg-overlays give the packages the GGPO patched for Ember and the triplet with the
@@ -32,6 +32,8 @@ param(
     [switch]$KeepGoing,                        # report every failed compile, not the first
     [switch]$NoCompilerCache,                  # compiles go through ccache (Windows) or sccache (Linux) unless this is given
     [switch]$Lab,                              # the in-game lab (SFXT_LAB=ON: synctest, bots, probes); a player build never has it
+    [string]$LabAccountService = 'http://127.0.0.1:47924',   # -Lab only: the friends service a lab build names (a local bridge), never SF4 Ember's production one; empty keeps friends on the game's own bridge
+    [string]$LabService = '',                  # -Lab only: the game's own service, such as http://127.0.0.1:<port>, for the dev room's public rooms
     [string]$TestEmulator = $env:SFXT_TEST_EMULATOR   # Linux only: the program that runs a Windows test (Wine)
 )
 $ErrorActionPreference = 'Stop'
@@ -154,7 +156,13 @@ $configureArgs = @('-S', $root, '-B', $BuildDir, '-G', 'Ninja', "-DCMAKE_MAKE_PR
     "-DCMAKE_TOOLCHAIN_FILE=$(Join-Path $Vcpkg 'scripts/buildsystems/vcpkg.cmake')", "-DVCPKG_TARGET_TRIPLET=$triplet",
     "-DVCPKG_INSTALLED_DIR=$(Join-Path $BuildDir 'vcpkg_installed')", "-DSFXT_EMBER_ROOT=$EmberRoot", "-DSFXT_VERSION_SUFFIX=$VersionSuffix",
     # Every configure states the lab's choice, so a tree never keeps an old one; the receipt records it.
-    "-DSFXT_LAB=$(if ($Lab) { 'ON' } else { 'OFF' })")
+    "-DSFXT_LAB=$(if ($Lab) { 'ON' } else { 'OFF' })",
+    # A lab copy's friends go to a local service, never to production; a player build takes the library's default, and
+    # states so, so a tree configured as a lab once keeps nothing of it (cmake/sfxt_70_ember_shell.cmake).
+    $(if ($Lab) { "-DEMBER_ACCOUNT_SERVICE=$LabAccountService" } else { '-UEMBER_ACCOUNT_SERVICE' }),
+    # The dev room's public-room and trust steps run only against a service on this PC (src/ember/DevLoopback.hxx): a lab
+    # build that uses them names one with -LabService; otherwise the build's own service stays the default one.
+    $(if ($Lab -and $LabService) { "-DEMBER_SERVICE=$LabService" } else { '-UEMBER_SERVICE' }))
 if ($vcpkgOptions) { $configureArgs += "-DVCPKG_INSTALL_OPTIONS=$vcpkgOptions" }
 if ($IsWindows) {
     # The library's triplet reads the environment loaded above; the library's overlay port carries the patched GGPO.
