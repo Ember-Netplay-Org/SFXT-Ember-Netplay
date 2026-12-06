@@ -5,7 +5,6 @@
 
 #include "ui/AppearanceGrid.hxx"
 #include "ui/GameMenu.hxx"
-#include "ui/RoomCards.hxx"
 #include "ui/Theme.hxx"
 
 #include <imgui.h>
@@ -22,18 +21,19 @@ namespace {
 
 using pieces::S;
 
-// The Gems page's cards (logical pixels): three icons across the top, at most this large (twice the game's 32), the name
-// at the foot; a card's height for its width (FitGallery: a third of the width for the icons, the rest fixed), its
-// narrowest and widest, the gap between two; the copy button under them.
+// The Gems page's cards (logical pixels): three icons across the top, at most this large (two and a half times the
+// game's 32), the name under them; a card's height for its width (FitGallery: a third of the width for the icons, the
+// rest fixed), its narrowest and widest, the gap between two; the copy button under them.
 constexpr float kCardPad = 14;
 constexpr float kIconGap = 8;
 constexpr float kLargestIcon = 80;
 constexpr float kCardIconShare = 1.f / 3;
-constexpr float kCardCaption = 50;
+constexpr float kCardCaption = 68;
 constexpr float kNarrowestCard = 120;
 constexpr float kWidestCard = 284;
 constexpr float kCardGap = 12;
 constexpr float kCardName = 18;
+constexpr float kBadgeText = 14;
 constexpr float kButtonHeight = 48;
 constexpr float kButtonWidth = 320;
 
@@ -79,7 +79,7 @@ void Plus(ImDrawList* draw, ImVec2 at, float side)
 }
 
 // A Gems page card: its three places along the top (a gem's category icon, the empty slot where it has none, a plus on
-// + New set), its name at the foot with "In use" beside it on the set the room match takes; a set the table refuses dimmed.
+// + New set), its name under them, over "In use" on the set the room match takes; a set the table refuses dimmed.
 void DrawCard(ImDrawList* draw, const gemchoice::Card& card, v2::Box b, bool focused, bool hovered)
 {
 	const float s = S(), pad = kCardPad * s, gap = kIconGap * s;
@@ -94,11 +94,15 @@ void DrawCard(ImDrawList* draw, const gemchoice::Card& card, v2::Box b, bool foc
 			if (const gems::GemRecord* gem = gems::Find(card.unit[static_cast<std::size_t>(place)])) pieces::Picture(draw, pieces::IconOf(*gem), at, icon);
 			else pieces::EmptySlot(draw, at, icon);
 		}
-	const float size = kCardName * s, foot = b.max.y - pad - size;
-	const float badge = card.equipped ? pieces::BadgeWidth(pieces::kInUse, 14 * s) + 8 * s : 0;
-	std::string elided;
-	sf4e::ui::DrawCardText(elided, ImVec2(b.min.x + pad, foot), b.W() - 2 * pad - badge, card.name, size, colours.text);
-	if (card.equipped) pieces::CheckBadge(draw, ImVec2(b.max.x - pad - badge + 8 * s, foot + (size - pieces::BadgeHeight(14 * s)) * .5f), pieces::kInUse, 14 * s);
+	// The caption under the icons: the name from its top, on two lines where it needs them (one over "In use").
+	v2::Box caption{ImVec2(b.min.x + pad, top.y + icon + gap), ImVec2(b.max.x - pad, b.max.y - pad)};
+	if (card.equipped) {
+		const v2::Box badge = v2::CutBottom(caption, pieces::BadgeHeight(kBadgeText * s), 4 * s);
+		pieces::CheckBadge(draw, badge.min, pieces::kInUse, kBadgeText * s);
+	}
+	const float size = kCardName * s;
+	const float need = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, caption.W(), card.name.c_str()).y;
+	pieces::BoxText(draw, v2::CutTop(caption, (std::min)(need, caption.H())), card.name, size, colours.text, ImGui::GetFont());
 	if (card.refusal) pieces::Dimmed(draw, b);
 	FocusOutline(draw, b, focused);
 }
@@ -281,6 +285,13 @@ void DrawListPage(const std::vector<MenuEntry>& entries, MenuNavigation& nav, Me
 	ImGui::SetCursorScreenPos(room.min);
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
 	ImGui::BeginChild("gem-rows", ImVec2(room.W(), room.H()), 0, ImGuiWindowFlags_NoNavInputs);
+	// Another search starts the rows from their top.
+	const ImGuiID searched = ImGui::GetID("query");
+	const int query = static_cast<int>(ImGui::GetID(view.query.c_str()));
+	if (ImGui::GetStateStorage()->GetInt(searched) != query) {
+		ImGui::GetStateStorage()->SetInt(searched, query);
+		ImGui::SetScrollY(0);
+	}
 	ImDrawList* rows = ImGui::GetWindowDrawList();
 	const ImVec2 origin = ImGui::GetCursorScreenPos();
 	const float width = ImGui::GetContentRegionAvail().x, tall = kListRow * s;

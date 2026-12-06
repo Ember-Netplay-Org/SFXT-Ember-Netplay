@@ -229,8 +229,11 @@ void BoxText(ImDrawList* draw, v2::Box box, const std::string& text, float size,
 {
 	if (text.empty() || box.W() <= 0) return;
 	const ImVec2 need = font->CalcTextSizeA(size, FLT_MAX, box.W(), text.c_str());
-	const float y = need.y <= box.H() ? box.min.y + std::floor((box.H() - need.y) * .5f) : box.min.y;
-	const ImVec4 clip(box.min.x, box.min.y, box.max.x, box.max.y);
+	const bool fits = need.y <= box.H();
+	const float y = fits ? box.min.y + std::floor((box.H() - need.y) * .5f) : box.min.y;
+	// Where it does not fit, the lines that fit whole: never half a line.
+	const float line = font->CalcTextSizeA(size, FLT_MAX, 0, "Ag").y;
+	const ImVec4 clip(box.min.x, box.min.y, box.max.x, fits ? box.max.y : box.min.y + std::floor(box.H() / line) * line);
 	draw->AddText(font, size, ImVec2(box.min.x, y), colour, text.c_str(), nullptr, box.W(), &clip);
 }
 

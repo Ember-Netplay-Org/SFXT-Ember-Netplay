@@ -40,7 +40,7 @@ void EmptySlot(ImDrawList* draw, ImVec2 at, float side);
 float CheckBadge(ImDrawList* draw, ImVec2 at, const std::string& text, float size);
 float BadgeWidth(const std::string& text, float size);
 float BadgeHeight(float size);
-// `text` in `box`, wrapped to its width, in the middle of it where it fits and cut off at its foot where it does not.
+// `text` in `box`, wrapped to its width, in the middle of it where it fits; where it does not, as many whole lines as fit.
 void BoxText(ImDrawList* draw, v2::Box box, const std::string& text, float size, ImU32 colour, ImFont* font);
 // What a refused or unreachable thing is drawn under: the ink at half strength.
 void Dimmed(ImDrawList* draw, v2::Box box);
