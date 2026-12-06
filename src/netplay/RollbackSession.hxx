@@ -19,7 +19,7 @@
 //   holds pointers into the pool.
 // * Every frame, live or replayed, runs through PlayFrame: the backend is told
 //   whether the game ignores the frame's inputs (ggpo_set_inputs_ignored, so
-//   no rollback starts there) and the game gets GameInputs. AdvanceLive is the
+//   no rollback starts there) and the game gets BattleInputs. AdvanceLive is the
 //   one path every live frame runs.
 // * Checkpoints (CheckpointLog) are hashed as they are saved and published once
 //   confirmed, between GGPO calls. The inputs each frame was played on

@@ -5,6 +5,7 @@
 
 #include "RollbackSession.hxx"
 
+#include "IntroSkipPrompt.hxx"
 #include "sf4e__RollbackDiagnostics.hxx"
 
 #include <algorithm>
@@ -15,6 +16,10 @@
 namespace sfxt::netplay {
 
 namespace diag = sf4e::diag;
+
+// The skip's wait is only sound while it exceeds GGPO's prediction window (IntroSkipPrompt.hxx): a fork bump of the
+// window must fail here, not desync a match.
+static_assert(kIntroSkipConfirmLag > GGPO_MAX_PREDICTION_FRAMES, "the intro's skip must wait out GGPO's prediction window");
 
 namespace {
 
@@ -137,7 +142,7 @@ void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 	run_.lastInputs = synced;
 	// The inputs the game got, and the intro's skip: a pure function of this frame's synced prompts and the frame, so a
 	// replay or a watcher reads the same decision (SfxtInput.hxx).
-	const BattleFrame played = GameInputs(synced, ignored, IntroSkipDecision(synced, Frame()));
+	const BattleFrame played = BattleInputs(synced, ignored, IntroSkipDecision(synced, Frame()));
 	// The synced inputs, prompt bits and ignored-frame pads included: a replay carries the asks its frames were played on.
 	run_.inputs.Played(Frame(), synced);
 	diag::ScopedTimer timer(diag::OP_ENGINE_BATTLE_UPDATE);

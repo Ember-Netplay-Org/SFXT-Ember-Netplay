@@ -584,10 +584,19 @@ One function runs every simulated frame of every pass (live, resimulated, syncte
 ```cpp
 struct SfxtInput {
     std::uint16_t pad[2];   // [0] the machine's first fighter slot, [1] its second (2v2 on two machines; 0 in 1v1)
-    std::uint32_t prompt;   // the library's rematch prompt bits (ReadRuntimeMatchInput raw); never reaches the game
+    std::uint32_t prompt;   // the library's rematch prompt bits (ReadRuntimeMatchInput raw) and SFxT's intro-skip
+                            // ask (IntroSkipPrompt.hxx); never reaches the game
 };
 static_assert(sizeof(SfxtInput) == 8, "== sf4e::session::GgpoInputBytes");   // checked again in ember/RoomBattle.cxx
 ```
+
+The prompt word's app bits (`netplay/IntroSkipPrompt.hxx`): bit 0 is "this machine's player asked for the intro's skip",
+bits 8..23 the session frame the ask was made on; the ask is sticky from then until the first fight frame. A frame
+skips the intro when both asks are present and each is at least `kIntroSkipConfirmLag` (10) frames old; the wait
+exceeds GGPO's prediction window (`GGPO_MAX_PREDICTION_FRAMES`, 8, asserted in `RollbackSession.cxx`), so a predicted
+prompt (a copy of the machine's last real input, hence of its real stamp) can never decide one machine a frame before
+the other. The decision is a pure function of the frame's synced inputs and its frame number, and
+`game/battle/IntroSkip` answers the game's own intro skip check from it.
 
 GGPO players are machines (GGPO matches endpoints by address). This slice is 1v1: two players, player p's `pad[0]` is
 director slot p. The battle's pad word is 32-bit, but its values fit in 16 bits (the native wire truncates to 16; R29):
@@ -830,8 +839,9 @@ public:
 **As built (A1).** Where the code departs from the signatures above, and why:
 
 - `SfxtInput.hxx`: `kGgpoInputBytes = 8` names the room's input size beside the `static_assert` (this layer may not
-  include `session/`; `ember/RoomBattle.cxx` asserts the two equal). `GameInputs(synced, ignored)` is the one rule for
-  what a frame gives the game (prompt bits cleared always, pads too on an ignored frame), used by every pass.
+  include `session/`; `ember/RoomBattle.cxx` asserts the two equal). `BattleInputs(synced, ignored, introSkip)` is the
+  one rule for what a frame gives the game (prompt bits cleared always, pads too on an ignored frame), used by every
+  pass; the decision itself is `netplay/IntroSkipPrompt.hxx`'s.
 - `SavePool`: `Owns` became `Classify(buffer)` (`Held`, `Inert`, `Free`, `Foreign`) plus `Held(buffer)`, and `Release`
   returns the kind, so a bad free is reported by what it was instead of a bool. The inert token is the pool's own
   member, not a static. The bodies live in `SavePool.cxx` (the target's first compiled file).
@@ -850,7 +860,7 @@ public:
   prediction window plus the largest delay is under one cadence) and a 64-entry outbox whose overflow drops the oldest,
   counted in the close line.
 - The synctest seat's role hands GGPO the save's `Local` hash as its checksum and keeps no checkpoints (the synctest backend
-  has no confirmed frame); it has no ignored inputs either, which `GameInputs` makes harmless.
+  has no confirmed frame); it has no ignored inputs either, which `BattleInputs` makes harmless.
 - `FramePacer::Sample` has a second form, `Sample(const PaceSample&)` (`Gated`, `Stalled`, `Measured` with the rift):
   `Sample(session)` only reads the session into one, and the R1 (e) test drives the pacer on simulated time with it.
   `Reset` touches only the pacing side; a limiter call in flight is fenced by the mailbox's generation.

@@ -59,8 +59,8 @@ public:
 	virtual bool Load(int slot) = 0;
 
 	// Exactly one deterministic frame on these inputs, already shaped by
-	// GameInputs (no prompt bits; zero pads on an ignored frame), and the
-	// frame's intro-skip decision.
+	// BattleInputs (no prompt bits; zero pads on an ignored frame), and the
+	// frame's intro-skip decision (IntroSkipPrompt.hxx).
 	virtual void Advance(const BattleFrame& frame, FramePass pass) = 0;
 
 	// Whether the next frame ignores the players' inputs, read from the state

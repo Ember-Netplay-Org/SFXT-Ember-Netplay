@@ -20,10 +20,15 @@
 //                    assertion would end the process).
 //   disconnect       the link cut at frame 500: both machines warn, count down
 //                    and fail as PeerLeft within 8.5 s.
+//   intro            both players ask for the intro's skip, at different frames: both
+//                    games decide it on the same frame, past the later ask + the wait,
+//                    and neither before.
 //   synctest         GGPO's own synctest backend over the same callbacks (also
 //                    what a run without an argument does).
 
 #include "SessionPair.hxx"
+
+#include "netplay/IntroSkipPrompt.hxx"
 
 #include <cstdlib>
 #include <cstring>
@@ -50,6 +55,7 @@ void __cdecl OnGgpoAssertion(const char* message)
 }
 
 const ImpairedLink::Shape kBadLink = {25, 10, 17};
+const ImpairedLink::Shape kCleanLink = {25, 0, 0};
 
 // R1 (b): two machines agree on every confirmed checkpoint through a bad link.
 void PlaysInStep(int delay)
@@ -97,7 +103,7 @@ void PlaysInStep(int delay)
 		// Each frame on the intro-skip decision its own synced prompts make, as the session plays it.
 		const std::size_t at = static_cast<std::size_t>(frame);
 		const netplay::FrameInputs& recorded = pair.inputs[0][at];
-		replayed.Advance(GameInputs(recorded, replayed.InputsIgnored(), netplay::IntroSkipDecision(recorded, frame)), FramePass::Live);
+		replayed.Advance(BattleInputs(recorded, replayed.InputsIgnored(), netplay::IntroSkipDecision(recorded, frame)), FramePass::Live);
 		if (reached < p1.size() && p1[reached].frame == frame + 1) {
 			CHECK_EQ(replayed.LiveHash(HashScope::Peers), p1[reached].hash);
 			++reached;
@@ -217,6 +223,30 @@ void LosesThePeer()
 	}
 }
 
+// Both players ask for the intro's skip, at frames 5 and 8: the two battles skip it from the same frame, the later ask
+// plus the wait (netplay/IntroSkipPrompt.hxx), through the session's stamped prompt.
+void SkipsTheIntroTogether()
+{
+	SessionPair pair(kCleanLink, 2, 2);
+	pair.Synchronize();
+	CHECK(pair.RunTo(5, std::chrono::seconds(10)));
+	pair.sessions[0].WantIntroSkip(5);
+	CHECK(pair.RunTo(8, std::chrono::seconds(10)));
+	pair.sessions[1].WantIntroSkip(8);
+	constexpr int kLater = 8;
+	CHECK(pair.RunTo(kLater + kIntroSkipConfirmLag + 30, std::chrono::seconds(20)));
+	CHECK(!pair.sessions[0].Failed() && !pair.sessions[1].Failed());
+	const int first[2] = {pair.games[0].FirstIntroSkipFrame(), pair.games[1].FirstIntroSkipFrame()};
+	CHECK(first[0] >= 0);
+	CHECK_EQ(first[0], first[1]);
+	CHECK(first[0] >= kLater + kIntroSkipConfirmLag);
+	CHECK_EQ(pair.games[0].IntroSkips(), pair.games[1].IntroSkips());
+	CHECK_EQ(pair.games[0].InputViolations(), 0);
+	CHECK_EQ(pair.games[1].InputViolations(), 0);
+	std::printf("intro: both asked (5, 8); skipped from frame %d on both, %d frames played with it\n", first[0],
+		pair.games[0].IntroSkips());
+}
+
 // GGPO's synctest backend replays 3 frames every frame and compares the
 // saves' Local hashes; a correct game passes, frames and rollbacks counted.
 void PassesGgposSyncTest()
@@ -256,6 +286,7 @@ int main(int argc, char** argv)
 	else if (!std::strcmp(which, "desync")) SeesADesync();
 	else if (!std::strcmp(which, "callbacks")) FailsInsideEveryCallback();
 	else if (!std::strcmp(which, "disconnect")) LosesThePeer();
+	else if (!std::strcmp(which, "intro")) SkipsTheIntroTogether();
 	else if (!std::strcmp(which, "synctest")) PassesGgposSyncTest();
 	else CHECK(!"unknown case");
 	timeEndPeriod(1);

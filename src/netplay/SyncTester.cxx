@@ -1,5 +1,7 @@
 #include "SyncTester.hxx"
 
+#include "IntroSkipPrompt.hxx"
+
 #include <algorithm>
 #include <limits>
 #include <utility>
@@ -32,16 +34,23 @@ SyncTester::SyncTester(BattleGame& game, const Config& config)
 	ScheduleNextCheck();
 }
 
+// One frame, live or replayed, on the decision its own inputs make: the intro's skip cannot differ between a first
+// play and its re-simulation because both come through here.
+void SyncTester::Play(const FrameInputs& inputs, int frame, FramePass pass)
+{
+	const bool introSkip = IntroSkipDecision(inputs, frame);
+	if (pass == FramePass::Live && introSkip) {
+		if (stats_.firstIntroSkip < 0) stats_.firstIntroSkip = frame;
+		++stats_.introSkips;
+	}
+	game_.Advance(BattleInputs(inputs, game_.InputsIgnored(), introSkip), pass);
+}
+
 bool SyncTester::Step(const FrameInputs& inputs)
 {
 	if (report_.verdict != Verdict::Clean) return false;
 	At(frame_).inputs = inputs;
-	const bool introSkip = IntroSkipDecision(inputs, frame_);
-	if (introSkip) {
-		if (stats_.firstIntroSkip < 0) stats_.firstIntroSkip = frame_;
-		++stats_.introSkips;
-	}
-	game_.Advance(GameInputs(inputs, game_.InputsIgnored(), introSkip), FramePass::Live);
+	Play(inputs, frame_, FramePass::Live);
 	++frame_;
 	if (!SaveFrame(frame_)) return false; // also reports a failure the Advance latched
 	if (frame_ < nextCheck_) return true;
@@ -129,17 +138,11 @@ bool SyncTester::Check(int from, int now)
 	if (config_.mispredict) {
 		if (!Restore(from, depth)) return false;
 		for (int frame = from; frame < now; ++frame) {
-			PlayChecked(Perturbed(At(frame).inputs, frame, config_.perturbSeed), frame);
+			Play(Perturbed(At(frame).inputs, frame, config_.perturbSeed), frame, FramePass::Check);
 			if (!Healthy(frame, depth)) return false;
 		}
 	}
 	return CheckRestore(from, depth) && CheckReplay(from, now);
-}
-
-// One replayed frame, as every pass plays it: on the same intro-skip decision its first play took.
-void SyncTester::PlayChecked(const FrameInputs& inputs, int frame)
-{
-	game_.Advance(GameInputs(inputs, game_.InputsIgnored(), IntroSkipDecision(inputs, frame)), FramePass::Check);
 }
 
 // Restores `from` and checks that it is what was saved.
@@ -159,7 +162,7 @@ bool SyncTester::CheckReplay(int from, int now)
 {
 	const int depth = now - from;
 	for (int frame = from; frame < now; ++frame) {
-		PlayChecked(At(frame).inputs, frame);
+		Play(At(frame).inputs, frame, FramePass::Check);
 		if (!SaveTo(ScratchSlot(), frame + 1, depth)) return false;
 		++stats_.compared;
 		if (game_.HashSlot(ScratchSlot(), HashScope::Local) == At(frame + 1).hash) continue;

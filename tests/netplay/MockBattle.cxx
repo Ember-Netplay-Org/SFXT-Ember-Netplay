@@ -148,7 +148,10 @@ void MockBattle::Advance(const BattleFrame& frame, FramePass pass)
 		const bool padsGiven = machine.pad[0] != 0 || machine.pad[1] != 0;
 		if (machine.prompt != 0 || (InputsIgnored() && padsGiven)) ++inputViolations_;
 	}
-	if (frame.introSkip) ++introSkips_;
+	if (frame.introSkip) {
+		if (firstIntroSkip_ < 0) firstIntroSkip_ = world_.frame;
+		++introSkips_;
+	}
 	Simulate(frame.inputs);
 }
 

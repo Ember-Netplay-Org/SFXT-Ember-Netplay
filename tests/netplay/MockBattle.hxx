@@ -94,10 +94,11 @@ public:
 	int Health(int player) const { return world_.fighters[player].health; }
 	int RoundsWon(int player) const { return world_.roundsWon[player]; }
 	// Frames that were handed pads while their inputs are ignored, or prompt
-	// bits at all: what GameInputs exists to prevent.
+	// bits at all: what BattleInputs exists to prevent.
 	int InputViolations() const { return inputViolations_; }
-	// Frames played with the intro's skip decided.
+	// Frames played with the intro's skip decided, and the first of them (-1 none).
 	int IntroSkips() const { return introSkips_; }
+	int FirstIntroSkipFrame() const { return firstIntroSkip_; }
 	// The live state's hash, as a save of it would hash.
 	std::uint64_t LiveHash(HashScope scope) const;
 
@@ -148,6 +149,7 @@ private:
 	Calls calls_;
 	int inputViolations_ = 0;
 	int introSkips_ = 0;
+	int firstIntroSkip_ = -1;
 	int desyncFrom_ = -1, refuseSaveOf_ = -1, failLoadAfter_ = -1;
 	std::function<void(int, FramePass)> onAdvance_;
 	const char* stateFailure_ = nullptr;

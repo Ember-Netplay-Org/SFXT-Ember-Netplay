@@ -139,9 +139,9 @@ std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* wh
 	}
 	if (const char* skip = env("SFXT_LAB_INTRO_SKIP"); skip && *skip) {
 		const std::string_view side(skip);
-		if (side == "both") o.introSkip = 3;
-		else if (side == "p1") o.introSkip = 1;
-		else if (side == "p2") o.introSkip = 2;
+		if (side == "both") o.introSkip = {true, true};
+		else if (side == "p1") o.introSkip = {true, false};
+		else if (side == "p2") o.introSkip = {false, true};
 		else {
 			Fail(why, "SFXT_LAB_INTRO_SKIP: both, p1 or p2");
 			return std::nullopt;

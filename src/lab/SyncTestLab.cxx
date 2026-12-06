@@ -1,5 +1,7 @@
 #include "lab/SyncTestLab.hxx"
 
+#include "netplay/IntroSkipPrompt.hxx"
+
 #include <windows.h>
 
 #include <algorithm>
@@ -224,9 +226,9 @@ int SyncTestLab::Frame() {
 	const bool fight = !probe_->InputsIgnored();
 	// SFXT_LAB_INTRO_SKIP: the players' asks, on the ignored frames of the intro (as a Start during a fight's intro would
 	// send them), stamped with the frame of the first of them. The skip lands kIntroSkipConfirmLag frames after the later.
-	if (!fight && options_.introSkip && introSkipAsked_ < 0) introSkipAsked_ = frame_;
+	if (!fight && options_.introSkip.Any() && introSkipAsked_ < 0) introSkipAsked_ = frame_;
 	for (std::size_t machine = 0; machine < inputs.machine.size(); ++machine)
-		if (!fight && (options_.introSkip & (1u << machine)) && introSkipAsked_ >= 0)
+		if (!fight && options_.introSkip.Asks(machine) && introSkipAsked_ >= 0)
 			inputs.machine[machine].prompt |= netplay::SkipIntroPrompt(static_cast<std::uint32_t>(introSkipAsked_));
 	if (!tester_->Step(inputs)) {
 		const int result = game_->LastUpdateResult();
