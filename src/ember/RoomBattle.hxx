@@ -14,8 +14,13 @@
 //   Poll             the GGPO phase (NotifyGgpoSyncPhase), the link's notices, the result once it is taken on a confirmed
 //                    frame (NotifyRuntimeMatchResult); after the battle is gone and the main menu is back, the match's end
 //                    (NotifyMatchEnded, or NotifyRuntimeBattleClosedWithoutSession when no session ran)
-// Retire, Abort and Fail leave the battle (NetplayBattle::Leave). No rematch in place and no spectators in this slice
-// (caps.spectators is false): those members answer nothing.
+// Retire, Abort and Fail leave the battle (NetplayBattle::Leave). No rematch in place in this slice: those members answer
+// nothing.
+//
+// Watchers (docs/design/EMBER_SPECTATE.md, "Drain after the result"; ember/RoomWatch): a member in a later slot than the fighters' watches the
+// match: its battle enters and loads as a fighter's does, its session plays P1's stream, and it reports no result. P1
+// streams to every watcher whose link is up, ends the links of those it drops, and keeps its session after the result
+// while the runtime drains them (SpectatorStreams, SetDrainingSpectators).
 //
 // Installed once (InstallRoomBattles) after the sidecar's own hooks; until then, and when the install failed, every
 // room match is refused with UnsupportedMatch. Game thread.
@@ -23,6 +28,7 @@
 #include "battle/BattleStack.hxx"
 #include "battle/NetplayBattle.hxx"
 #include "ember/RoomBattleInstall.hxx"
+#include "ember/RoomWatch.hxx"
 #include "game/VersusLaunch.hxx"
 
 #include "common/MatchResult.hxx"
@@ -33,6 +39,7 @@
 #include <atomic>
 #include <memory>
 #include <optional>
+#include <string>
 
 namespace sfxte {
 
@@ -77,10 +84,10 @@ public:
 	sf4e::RollbackHud::Totals RollbackTotals() const override;
 	void PollTelemetry() override;
 	void ResetPacing() override {}
-	std::size_t SpectatorStreams() const override { return 0; }
-	bool DrainingSpectators() const override { return false; }
-	void SetDrainingSpectators(bool) override {}
-	bool SpectatorBacklog(int&) const override { return false; }
+	std::size_t SpectatorStreams() const override;
+	bool DrainingSpectators() const override { return draining_; }
+	void SetDrainingSpectators(bool draining) override;
+	bool SpectatorBacklog(int& frames) const override;
 	int VerificationHeldAt() const override { return -1; }
 	void ClearVerification() override {}
 
@@ -88,6 +95,9 @@ private:
 	// The session's link as the player hears it: an unstable connection as it starts, its return, the other fighter gone.
 	void NoteLink();
 	void NoteSyncPhase(sf4e::GgpoSyncPhase phase);
+	// A fighter's session plan from the endpoints, with P1's watchers; nothing (the reason in *why) when this copy cannot
+	// fight the match.
+	std::optional<sfxt::battle::SessionPlan> FighterPlan(std::string* why) const;
 	// Back at the main menu after the match's end: the runtime hears it.
 	void Close(const sfxt::battle::Ending& ending);
 	const sfxt::netplay::RollbackSession* LiveSession() const;
@@ -105,6 +115,9 @@ private:
 	std::optional<sfxt::battle::Ending> ended_;    // the match ended; closed once the main menu is back
 	sf4e::GgpoSyncPhase phase_ = sf4e::GgpoSyncPhase::None;
 	sf4e::NetplayFacade::RuntimeMatchEndpoints endpoints_;
+	std::optional<roomwatch::WatchedDelay> watched_; // this copy watches the match (its fighters' delay)
+	bool streamLossTold_ = false;                    // a watcher's stream loss was told
+	bool draining_ = false;                          // the runtime drains P1's watchers (SetDrainingSpectators)
 	sf4e::room::MatchResult gameResult_ = sf4e::room::MatchResult::Abort;
 	sf4e::MatchTelemetry telemetry_;
 };

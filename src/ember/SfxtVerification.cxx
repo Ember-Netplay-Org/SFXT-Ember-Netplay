@@ -4,7 +4,9 @@
 // BattleHashV2; each of the other player's hashes is compared once the checkpoint of its frame is confirmed here. The
 // first mismatch is logged with both hashes, written down for the launcher to report (SfxtDesyncReporter), the player sees
 // the desync notice and the fight ends (Battle::Fail). A lab build's forced desync (SFXT_DEV_DESYNC) changes this copy's
-// hashes from its frame on, so both players' checks find the mismatch as they would a real one.
+// hashes from its frame on, so both players' checks find the mismatch as they would a real one. A watcher
+// (docs/design/EMBER_SPECTATE.md, "Verification by a watcher") sends nothing and compares the fighters' hashes too, as a
+// diagnostic only: its first mismatch is logged, nothing is reported and the view goes on.
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtDesyncReporter.hxx"
 #include "sfxt/Sfxt.hxx"
@@ -83,16 +85,23 @@ private:
 	}
 
 	void Compare(const sfxt::battle::NetplayBattle& battle, const sf4e::SessionClient& client, std::map<int, BattleHashV2>& remote) {
+		const bool watching = battle.Session().Watching();
 		sf4e::statehash::ReconcileRemoteHashes(
 			remote, battle.Session().LastConfirmedFrame(),
 			[this](int frame) -> const Local* {
 				const auto it = local_.find(frame);
 				return it == local_.end() ? nullptr : &it->second;
 			},
-			[&](const Local& local, const BattleHashV2& theirs) {
-				// A watcher's hash is a diagnostic only (there are none in this slice).
+			[&, watching](const Local& local, const BattleHashV2& theirs) {
+				// A watcher's hash is a diagnostic only.
 				if (!theirs.fromPlayer || local.overall == theirs.overall || reported_) return;
 				reported_ = true;
+				if (watching) {
+					sfxt::Log("desync: checkpoint %d is %016llx in this watcher's view and %016llx at a fighter; the view goes on",
+					          local.ggpoStateFrame, static_cast<unsigned long long>(local.overall),
+					          static_cast<unsigned long long>(theirs.overall));
+					return;
+				}
 				sfxt::Log("desync: checkpoint %d is %016llx here and %016llx at the other player; the fight ends", local.ggpoStateFrame,
 				          static_cast<unsigned long long>(local.overall), static_cast<unsigned long long>(theirs.overall));
 				sfxte::ReportDesync(battle, client, local.ggpoStateFrame, local.overall, theirs.overall);

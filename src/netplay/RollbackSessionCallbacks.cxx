@@ -86,8 +86,9 @@ unsigned char* RollbackSession::SaveFrame(int frame, int* checksum)
 	// A failed session's saves are the inert token: GGPO still needs a buffer
 	// per frame. GGPO saves after every frame it advances, replays included,
 	// so this is also where a failure the game latched while advancing ends
-	// the session, before a state it can no longer restore is kept.
-	if (Failed() || FailedByGame()) return pool_.Inert();
+	// the session, before a state it can no longer restore is kept. A session
+	// kept only for the watchers has no battle to save.
+	if (Inert() || FailedByGame()) return pool_.Inert();
 	SaveSlot* slot = pool_.Acquire(frame);
 	if (!slot) {
 		Fail(Failure::StateLost, "rollback buffer full: GGPO holds more saves than it can load");
@@ -111,8 +112,15 @@ bool RollbackSession::LoadFrame(const unsigned char* buffer)
 {
 	Scope scope(run_.latch);
 	diag::ScopedTimer timer(diag::OP_LOAD_TOTAL);
-	if (Failed()) return true; // a failed session's rollback touches nothing
+	if (Inert()) return true; // a failed or kept session's rollback touches nothing
 	if (FailedByGame()) return false;
+	// A watcher plays only frames P1 confirmed, so it has nothing to take back: GGPO's spectator backend never loads.
+	// If it asks, GGPO is no longer the stream this session was built on, and the frames after a load would be played
+	// from the wrong state, so the session ends rather than load a save of its own.
+	if (Watching()) {
+		Fail(Failure::GgpoRefused, "GGPO asked a watcher to load a save");
+		return false;
+	}
 	const SaveSlot* slot = pool_.Held(buffer);
 	if (!slot) {
 		const bool freed = pool_.Classify(buffer) == SavePool::Buffer::Free;
@@ -155,7 +163,7 @@ void RollbackSession::AdvanceFromRollback()
 	Scope scope(run_.latch);
 	diag::ScopedTimer timer(diag::OP_ROLLBACK_CALLBACK);
 	if (diag::Enabled()) diag::G().OnRollbackCallback(diag::NowMs());
-	if (!Failed()) {
+	if (!Inert()) {
 		FrameInputs synced;
 		int disconnectFlags = 0;
 		const GGPOErrorCode result =
@@ -178,14 +186,27 @@ void RollbackSession::Event(const GGPOEvent& info)
 	Scope scope(run_.latch);
 	switch (info.code) {
 	case GGPO_EVENTCODE_SYNCHRONIZED_WITH_PEER:
+		if (run_.watchers.OnSynchronized(info.u.synchronized.player, NowMs(), config_.log)) break;
 		Logf(config_.log, "session: synchronized with player handle %d", info.u.synchronized.player);
 		break;
 	case GGPO_EVENTCODE_RUNNING:
 		run_.gate.OnRunning();
+		run_.watchers.OnRunning(NowMs());
+		run_.streamWatch.OnRunning();
 		Logf(config_.log, "session: running");
 		break;
 	case GGPO_EVENTCODE_DISCONNECTED_FROM_PEER: {
+		// A watcher's link is not the fight's; kept for the watchers, the other fighter leaving is expected.
+		if (run_.watchers.OnDisconnected(info.u.disconnected.player, config_.log)) break;
+		if (run_.keptForWatchers) {
+			Logf(config_.log, "session: the other fighter left; the session stays for the watchers");
+			break;
+		}
 		run_.disconnectTimeoutMs = 0;
+		if (Watching()) {
+			Fail(Failure::PeerLeft, "P1's stream ended");
+			break;
+		}
 		// GGPO's send-errors patch: a send that failed for good disconnects the
 		// endpoint that sent, so the other machine may never have left.
 		int sendError = 0;
@@ -197,12 +218,14 @@ void RollbackSession::Event(const GGPOEvent& info)
 		break;
 	}
 	case GGPO_EVENTCODE_CONNECTION_INTERRUPTED:
+		if (run_.watchers.Owns(info.u.connection_interrupted.player) || run_.keptForWatchers) break;
 		if (run_.gate.OnConnectionInterrupted(static_cast<std::uint32_t>(NowMs()))) {
 			run_.disconnectTimeoutMs = info.u.connection_interrupted.disconnect_timeout;
 			Logf(config_.log, "session: connection interrupted (dropped in %d ms without a reply)", run_.disconnectTimeoutMs);
 		}
 		break;
 	case GGPO_EVENTCODE_CONNECTION_RESUMED:
+		if (run_.watchers.Owns(info.u.connection_resumed.player)) break;
 		if (run_.gate.OnConnectionResumed()) {
 			run_.disconnectTimeoutMs = 0;
 			Logf(config_.log, "session: connection resumed");

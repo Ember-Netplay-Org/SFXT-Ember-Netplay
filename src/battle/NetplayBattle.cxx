@@ -71,6 +71,17 @@ void NetplayBattle::CloseSession() {
 	session_.Close();
 }
 
+void NetplayBattle::EndSession() {
+	if (endKind_ != Ending::Kind::Finished || !session_.Live() || !session_.ServedWatchers()) return CloseSession();
+	if (watching_) game_.Watch()->End();
+	watching_ = false;
+	session_.KeepForWatchers();
+}
+
+void NetplayBattle::ReleaseWatchers() {
+	if (session_.KeptForWatchers()) session_.Close();
+}
+
 bool NetplayBattle::Arm(std::uint32_t seed) {
 	if (phase_ != BattlePhase::Idle) return false;
 	seed_ = seed;
@@ -80,8 +91,9 @@ bool NetplayBattle::Arm(std::uint32_t seed) {
 	result_.reset();
 	sessionStarted_ = false;
 	stalledAfterResult_ = 0;
-	// The last match's session is closed (Idle), but its run stays readable: its failure would read as this match's
-	// (a peer lost there told again here, over the whole next match).
+	// A new match ends the last one's drain of its watchers. Its session is then closed, but its run stays readable: its
+	// failure would read as this match's (a peer lost there told again here, over the whole next match).
+	ReleaseWatchers();
 	session_.Forget();
 	netplay::Logf(log_, "netplay: armed for the next launched battle, seed %08x", seed);
 	return true;
@@ -102,13 +114,16 @@ bool NetplayBattle::StartSession(const SessionPlan& plan, std::string* why) {
 		return false;
 	}
 	RollbackSession::Config config;
+	config.mode = plan.watching ? RollbackSession::Config::Mode::Watch : RollbackSession::Config::Mode::Peer;
 	config.localPlayer = plan.localSide;
 	config.localPort = plan.localPort;
-	config.remotes[static_cast<std::size_t>(1 - plan.localSide)] = plan.remote;
+	config.remotes[static_cast<std::size_t>(plan.watching ? 0 : 1 - plan.localSide)] = plan.remote;
 	config.inputDelay = plan.inputDelay;
+	config.watchers = plan.watchers;
+	if (plan.watcherSyncDeadlineMs) config.watcherSyncDeadlineMs = plan.watcherSyncDeadlineMs;
 	config.log = log_;
 	watching_ = game_.Watch() != nullptr;
-	if (watching_) game_.Watch()->Begin(++sessions_, plan.localSide);
+	if (watching_) game_.Watch()->Begin(++sessions_, battle::Seat{plan.localSide, plan.watching});
 	if (!session_.Start(config, why)) {
 		CloseSession();
 		return false;
@@ -244,7 +259,8 @@ void NetplayBattle::AfterGgpoCalls() {
 }
 
 void NetplayBattle::GoAlone(std::optional<game::LeaveReason> leave, const char* why) {
-	CloseSession();
+	if (leave) CloseSession();
+	else EndSession();
 	if (game_.Bound()) game_.Unbind();
 	pacer_.Reset();
 	phase_ = BattlePhase::Alone;
@@ -261,7 +277,7 @@ void NetplayBattle::BattleGone(void* system) {
 	              static_cast<unsigned long long>(stats.advanced), static_cast<unsigned long long>(stats.rollbacks), stats.deepest,
 	              static_cast<unsigned long long>(stats.resimulated), static_cast<unsigned long long>(stats.stalls), checkpoints_.size());
 	times_.LogBattle();
-	CloseSession();
+	EndSession();
 	if (game_.Bound()) game_.Unbind();
 	End(endKind_.value_or(Ending::Kind::Left));
 }

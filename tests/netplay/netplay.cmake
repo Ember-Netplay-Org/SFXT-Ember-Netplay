@@ -25,3 +25,17 @@ foreach(row IN ITEMS "Delay0;delay0;60" "Delay2;delay2;60" "Desync;desync;40" "C
     sfxt_test_locks(SfxtNetplayRollbackSession${name} loopback_udp_ports)
     sfxt_test_labels(SfxtNetplayRollbackSession${name} ggpo)
 endforeach()
+
+# A third session watching P1's stream beside the pair (docs/design/EMBER_SPECTATE.md, "Tests and lab"); watcher_session_test.cxx says
+# what each case checks. Run without one, it plays the watch case.
+sfxt_add_unit_test(NAME SfxtNetplayWatcherSession LABELS ggpo SOURCES watcher_session_test.cxx
+    LIBS sfxt_netplay_mock ws2_32 winmm STD 20 TIMEOUT 60 LOCKS loopback_udp_ports)
+foreach(row IN ITEMS "Drop;drop;60" "Late;late;40" "Keep;keep;60")
+    list(GET row 0 name)
+    list(GET row 1 case)
+    list(GET row 2 timeout)
+    add_test(NAME SfxtNetplayWatcherSession${name} COMMAND SfxtNetplayWatcherSessionTest ${case})
+    set_tests_properties(SfxtNetplayWatcherSession${name} PROPERTIES TIMEOUT ${timeout})
+    sfxt_test_locks(SfxtNetplayWatcherSession${name} loopback_udp_ports)
+    sfxt_test_labels(SfxtNetplayWatcherSession${name} ggpo)
+endforeach()

@@ -23,11 +23,11 @@ public:
 		game_.SetSignalWatch(&coverage_); // the stage's posts on live frames: each counts once
 	}
 
-	void Begin(unsigned battle, int localSide) override {
+	void Begin(unsigned battle, const battle::Seat& seat) override {
 		battle_ = battle;
 		newest_ = INT_MIN;
 		coverage_.Begin();
-		if (inner_) inner_->Begin(battle, localSide);
+		if (inner_) inner_->Begin(battle, seat);
 	}
 	void Fed(const netplay::FrameInputs& inputs) override {
 		if (inner_) inner_->Fed(inputs);

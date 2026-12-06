@@ -7,12 +7,22 @@
 
 #include "netplay/BattleGame.hxx"
 
+#include <string>
+
 namespace sfxt::battle {
+
+// Who this copy is in the session: a fighter's GGPO player (0: P1) or a watcher, which has no side.
+struct Seat {
+	int side = 0;
+	bool watching = false;
+	// "P1", "P2" or "a watcher": how the lab's logs name this copy.
+	std::string Label() const { return watching ? "a watcher" : "P" + std::to_string(side + 1); }
+};
 
 class SaveWatch {
 public:
 	virtual ~SaveWatch() = default;
-	virtual void Begin(unsigned battle, int localSide) = 0;
+	virtual void Begin(unsigned battle, const Seat& seat) = 0;
 	virtual void Fed(const netplay::FrameInputs& inputs) = 0;
 	virtual void Saved(int slot, int frame) = 0;
 	virtual void End() = 0;

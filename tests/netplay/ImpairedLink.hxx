@@ -48,6 +48,13 @@ public:
 	// The port session `side` binds, and the one both send to.
 	std::uint16_t PeerPort(int side) const { return peers_[side]; }
 	std::uint16_t RelayPort() const { return port_; }
+	// A loopback port free a moment ago, for a session beside the pair (a watcher's).
+	static std::uint16_t FreePort()
+	{
+		std::uint16_t port = 0;
+		closesocket(Bound(&port));
+		return port;
+	}
 
 	void Arm() { armed_ = true; }
 	// From now on nothing gets through, either way: the other machine is gone.

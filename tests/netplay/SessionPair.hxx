@@ -53,7 +53,9 @@ struct SessionPair {
 	// Every checkpoint each side published, taken as it is, as the verifier does.
 	std::vector<Checkpoint> checkpoints[2];
 
-	SessionPair(ImpairedLink::Shape shape, int delayP1, int delayP2) : link(shape)
+	// `watchers`: P1 also streams to these (watcher_session_test.cxx).
+	SessionPair(ImpairedLink::Shape shape, int delayP1, int delayP2, std::vector<WatcherStreams::Watcher> watchers = {},
+		std::uint64_t watcherSyncDeadlineMs = sf4e::SpectatorPolicy::SyncDeadlineMs) : link(shape)
 	{
 		const int delays[2] = {delayP1, delayP2};
 		for (int side = 0; side < 2; ++side) {
@@ -62,6 +64,8 @@ struct SessionPair {
 			config.localPort = link.PeerPort(side);
 			config.remotes[1 - side] = {"127.0.0.1", link.RelayPort()};
 			config.inputDelay = delays[side];
+			config.watchers = watchers;
+			config.watcherSyncDeadlineMs = watcherSyncDeadlineMs;
 			config.log = StderrLog(side ? "P2" : "P1");
 			std::string error;
 			if (!sessions[side].Start(config, &error)) {
