@@ -13,6 +13,9 @@
 //
 // Each step logs one "dev public room:" line. Game thread (Ember's tick).
 
+#include "ember/DevRoomRoles.hxx"
+#include "ember/DevStepTimer.hxx"
+
 #include "netplay/TableSetup.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 
@@ -24,7 +27,7 @@ namespace sfxte {
 
 class DevPublicRoom {
 public:
-	enum class Goal { Trust, Create, Find };
+	using Goal = devroom::ServiceGoal;
 
 	// What a tick came to: still working, the join to submit (Create and Find), trusted (Trust), or stopped with why.
 	struct Step {
@@ -42,13 +45,13 @@ private:
 
 	// An identity request to the own service; its ticket is the one the snapshot's identityTicket names when answered.
 	void AskIdentity(sf4e::netplay::IdentityOp op, const std::string& bridge);
-	bool Every(unsigned seconds);
 	Step Stop(const std::string& why);
 
 	Goal goal_;
 	sf4e::netplay::TableSetup rules_;
 	Phase phase_ = Phase::EmberId;
-	std::uint64_t ticket_ = 0, request_ = 0, phaseMs_ = 0, sentMs_ = 0;
+	DevStepTimer timer_; // the phase's
+	std::uint64_t ticket_ = 0, request_ = 0;
 	std::string bridge_;
 };
 

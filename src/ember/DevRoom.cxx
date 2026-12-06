@@ -4,6 +4,8 @@
 #include "battle/NetplayBattle.hxx"
 #include "ember/DevLoopback.hxx"
 #include "ember/DevPublicRoom.hxx"
+#include "ember/DevRoomRoles.hxx"
+#include "ember/DevStepTimer.hxx"
 #include "ember/DevTraining.hxx"
 
 #include "ember/SfxtCostumes.hxx"
@@ -41,10 +43,10 @@ namespace commands = sf4e::commands;
 using Snapshot = facade::RuntimeSnapshot;
 using sf4e::netplay::MatchState;
 using sf4e::netplay::RoomState;
+using devroom::Door;
+using devroom::Role;
+using devroom::SeatRule;
 
-enum class Side { Host, Guest, Watcher };
-// A private room, met by the invitation file, or a public room on the product's own service (DevPublicRoom).
-enum class Door { Private, Public };
 enum class Stage { Setup, Join, Opening, Busy, Seat, Play, Departing, Done, Stopped };
 
 // SFXT_DEV_LEAVE: this copy leaves the room `seconds` after its seat, or that long into its first match; or, as the
@@ -58,10 +60,10 @@ struct Leave {
 
 // What the switches ask, read once.
 struct Plan {
-	Side side = Side::Host;
-	Door door = Door::Private;
-	// SFXT_DEV_TRUST=1 (and every public room): the Ember ID made and the own service trusted before the room, as a
-	// player who reports private rooms' games to it has them.
+	explicit Plan(const Role& named) : role(named) {}
+	Role role; // SFXT_DEV_ROOM's word's row (DevRoomRoles.hxx)
+	// SFXT_DEV_TRUST=1 (and every role through the service): the Ember ID made and the own service trusted before the
+	// room, as a player who reports private rooms' games to it has them.
 	bool trust = false;
 	int matches = 1;
 	std::wstring inviteFile;
@@ -89,11 +91,11 @@ struct Plan {
 	bool watchFirst = false;
 };
 
-// SFXT_DEV_LEAVE: `<seconds>` into the first match, `seat:<seconds>` after the seat, or for the host `kick:<seconds>` and
-// `close:<seconds>` after its seat; `quit:<seconds>` into the first match and `quit-seat:<seconds>` after the seat quit the
-// game instead.
-std::optional<Leave> ReadLeave(std::string_view text, Side side) {
-	struct Word { std::string_view prefix; Leave::From from; Leave::How how; bool hostOnly; };
+// SFXT_DEV_LEAVE: `<seconds>` into the first match, `seat:<seconds>` after the seat, or for the room's owner
+// `kick:<seconds>` and `close:<seconds>` after its seat; `quit:<seconds>` into the first match and `quit-seat:<seconds>`
+// after the seat quit the game instead.
+std::optional<Leave> ReadLeave(std::string_view text, const Role& role) {
+	struct Word { std::string_view prefix; Leave::From from; Leave::How how; bool ownerOnly; };
 	constexpr Word kWords[] = {{"seat:", Leave::From::Seat, Leave::How::Leave, false}, {"kick:", Leave::From::Seat, Leave::How::Kick, true},
 		{"close:", Leave::From::Seat, Leave::How::Close, true}, {"quit-seat:", Leave::From::Seat, Leave::How::Quit, false},
 		{"quit:", Leave::From::FirstMatch, Leave::How::Quit, false}, {"", Leave::From::FirstMatch, Leave::How::Leave, false}};
@@ -102,7 +104,7 @@ std::optional<Leave> ReadLeave(std::string_view text, Side side) {
 		const std::string_view number = text.substr(word.prefix.size());
 		int seconds = 0;
 		const auto [end, error] = std::from_chars(number.data(), number.data() + number.size(), seconds);
-		if (error != std::errc() || end != number.data() + number.size() || seconds < 0 || (word.hostOnly && side != Side::Host)) return std::nullopt;
+		if (error != std::errc() || end != number.data() + number.size() || seconds < 0 || (word.ownerOnly && !role.owner)) return std::nullopt;
 		return Leave{word.from, word.how, seconds};
 	}
 	return std::nullopt;
@@ -111,28 +113,21 @@ std::optional<Leave> ReadLeave(std::string_view text, Side side) {
 std::optional<Plan> ReadPlan() {
 	const char* room = std::getenv("SFXT_DEV_ROOM");
 	if (!room || !*room) return std::nullopt;
-	Plan plan;
-	char side[16] = {};
+	char word[16] = {};
 	int matches = 1;
-	if (std::sscanf(room, "%15[a-z-],%d", side, &matches) < 1 || matches < 1) {
+	if (std::sscanf(room, "%15[a-z-],%d", word, &matches) < 1 || matches < 1) {
 		sfxt::Log("dev room: SFXT_DEV_ROOM=%s is not [public-]host|[public-]guest|watcher[,<matches>]: off", room);
 		return std::nullopt;
 	}
-	std::string_view named = side;
-	if (named.substr(0, 7) == "public-") {
-		plan.door = Door::Public;
-		named.remove_prefix(7);
-	}
-	if (named == "host") plan.side = Side::Host;
-	else if (named == "guest") plan.side = Side::Guest;
-	else if (named == "watcher" && plan.door == Door::Private) plan.side = Side::Watcher;
-	else {
-		sfxt::Log("dev room: SFXT_DEV_ROOM side \"%s\" is not host, guest or watcher: off", side);
+	const Role* role = devroom::FindRole(word);
+	if (!role) {
+		sfxt::Log("dev room: SFXT_DEV_ROOM role \"%s\" is not host, guest, watcher, public-host or public-guest: off", word);
 		return std::nullopt;
 	}
+	Plan plan(*role);
 	plan.matches = matches;
 	const char* trust = std::getenv("SFXT_DEV_TRUST");
-	plan.trust = plan.door == Door::Public || (trust && std::strcmp(trust, "1") == 0);
+	plan.trust = role->ThroughService() || (trust && std::strcmp(trust, "1") == 0);
 	// The trust and public-room steps act on the own service for real: only a lab build made against a service on this PC.
 	if (plan.trust && !IsLoopbackOrigin(sf4e::netplay::OwnServiceOrigin)) {
 		sfxt::Log("dev room: refused: SFXT_DEV_ROOM=public-* and SFXT_DEV_TRUST act on the own service, %s, which is not on this "
@@ -141,7 +136,7 @@ std::optional<Plan> ReadPlan() {
 	}
 	wchar_t file[MAX_PATH] = {};
 	const DWORD length = GetEnvironmentVariableW(L"SFXT_DEV_INVITE", file, MAX_PATH);
-	if (plan.door == Door::Private && (!length || length >= MAX_PATH)) {
+	if (!role->ThroughService() && (!length || length >= MAX_PATH)) {
 		sfxt::Log("dev room: SFXT_DEV_INVITE names no file: off");
 		return std::nullopt;
 	}
@@ -161,8 +156,8 @@ std::optional<Plan> ReadPlan() {
 		if (when[8] == ',') plan.sitAfterSeconds = std::atoi(when + 9);
 	}
 	if (const char* leave = std::getenv("SFXT_DEV_LEAVE"); leave && *leave) {
-		plan.leave = ReadLeave(leave, plan.side);
-		if (!plan.leave) sfxt::Log("dev room: SFXT_DEV_LEAVE=%s is not <s>, seat:<s>, quit:<s>, quit-seat:<s>, or (the host) kick:<s> or close:<s>: the copy stays", leave);
+		plan.leave = ReadLeave(leave, *role);
+		if (!plan.leave) sfxt::Log("dev room: SFXT_DEV_LEAVE=%s is not <s>, seat:<s>, quit:<s>, quit-seat:<s>, or (the room's owner) kick:<s> or close:<s>: the copy stays", leave);
 	}
 	if (const char* hold = std::getenv("SFXT_DEV_HOLD")) plan.holdSeconds = static_cast<unsigned>(std::strtoul(hold, nullptr, 10));
 	if (const char* set = std::getenv("SFXT_DEV_SET"); set && sf4e::room::ValidGamesToWin(std::atoi(set)))
@@ -204,12 +199,12 @@ constexpr int kOpenings = 3;
 class DevRoom {
 public:
 	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
-		sfxt::Log("dev room: %s%s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s",
-		          plan_.door == Door::Public ? "public " : plan_.trust ? "trusting " : "", SideName(plan_.side),
+		sfxt::Log("dev room: %s%.*s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s",
+		          plan_.trust && !plan_.role.ThroughService() ? "trusting " : "", static_cast<int>(plan_.role.word.size()), plan_.role.word.data(),
 		          plan_.matches, plan_.fixedDelay.value_or(-1), plan_.rounds, plan_.roundSeconds, static_cast<int>(plan_.type),
 		          !plan_.leave ? "" : plan_.leave->from == Leave::From::Seat ? ", leaving after its seat" : ", leaving during its first match",
 		          plan_.waitInTraining ? ", waiting in Training until called" : "", plan_.sitWhenOtherTrains ? ", sitting once the other trains" : "");
-		if (plan_.side == Side::Host && !plan_.inviteFile.empty()) DeleteFileW(plan_.inviteFile.c_str()); // a stale invitation from an earlier run
+		if (plan_.role.WritesInvitation()) DeleteFileW(plan_.inviteFile.c_str()); // a stale invitation from an earlier run
 		Enter(Stage::Setup);
 	}
 
@@ -229,23 +224,12 @@ public:
 	}
 
 private:
-	static const char* SideName(Side side) { return side == Side::Host ? "host" : side == Side::Guest ? "guest" : "watcher"; }
-	// The host's P1, the guest's P2; the watcher's is the seat the room gives it.
-	int SeatIndex() const { return plan_.side == Side::Host ? 0 : plan_.side == Side::Guest ? 1 : watcherSeat_; }
+	// The role's own seat, or the one the room's rotation gave the watcher.
+	int SeatIndex() const { return plan_.role.FixedSeat().value_or(watcherSeat_); }
 
 	void Enter(Stage stage) {
 		stage_ = stage;
-		enteredMs_ = lastSentMs_ = GetTickCount64();
-		sentOnce_ = false;
-	}
-	bool Late(unsigned seconds) const { return GetTickCount64() - enteredMs_ > seconds * 1000ull; }
-	// Once at once, then every `seconds`: a command sent while the room settles may be dropped.
-	bool Every(unsigned seconds) {
-		const ULONGLONG now = GetTickCount64();
-		if (sentOnce_ && now - lastSentMs_ < seconds * 1000ull) return false;
-		sentOnce_ = true;
-		lastSentMs_ = now;
-		return true;
+		timer_.Restart();
 	}
 	void Stop(const char* step, const std::string& why) {
 		sfxt::Log("dev room: stopped at %s: %s", step, why.c_str());
@@ -267,16 +251,16 @@ private:
 	// A controller (the keyboard, when none is kept: a room needs one) and the helper.
 	void Setup(const Snapshot& now) {
 		if (!now.controllerReady) {
-			if (Every(3)) facade::SubmitRuntimeCommand(commands::Input{now.session.generation, sf4e::input::Action::UseKeyboard});
-			if (Late(20)) Stop("setup", "no controller could be assigned");
+			if (timer_.Every(3)) facade::SubmitRuntimeCommand(commands::Input{now.session.generation, sf4e::input::Action::UseKeyboard});
+			if (timer_.Late(20)) Stop("setup", "no controller could be assigned");
 			return;
 		}
 		if (!now.helperReady || !now.canOpenRoom) {
-			if (Late(90)) Stop("setup", "rooms never became available: " + now.helperError);
+			if (timer_.Late(90)) Stop("setup", "rooms never became available: " + now.helperError);
 			return;
 		}
 		if (plan_.trust && !trusted_ && !ThroughService(now)) return;
-		if (plan_.side == Side::Host) {
+		if (plan_.role.door == Door::Opens) {
 			commands::HostRoom host;
 			host.generation = now.session.generation;
 			host.preferences = Preferences(now);
@@ -294,11 +278,9 @@ private:
 	// join, which goes to Opening; a private room's in the trust alone, after which Setup goes on.
 	bool ThroughService(const Snapshot& now) {
 		if (!service_) {
-			const auto goal = plan_.door == Door::Private ? DevPublicRoom::Goal::Trust
-				: plan_.side == Side::Host ? DevPublicRoom::Goal::Create : DevPublicRoom::Goal::Find;
-			service_.emplace(goal, Preferences(now).tableRules);
+			service_.emplace(plan_.role.service, Preferences(now).tableRules);
 			// A public room is joined, never hosted from here: this copy's settings go first, as the guest's do.
-			if (plan_.door == Door::Public)
+			if (plan_.role.ThroughService())
 				facade::SubmitRuntimeCommand(commands::SavePreferences{now.session.generation, Preferences(now)});
 		}
 		DevPublicRoom::Step step = service_->Tick(now);
@@ -319,11 +301,11 @@ private:
 	void Join(const Snapshot& now) {
 		const std::string invitation = ReadLine(plan_.inviteFile);
 		if (invitation.empty()) {
-			if (Late(300)) Stop("join", "no invitation arrived");
+			if (timer_.Late(300)) Stop("join", "no invitation arrived");
 			return;
 		}
 		if (now.preferences.autoInputDelay != !plan_.fixedDelay || (plan_.fixedDelay && now.preferences.inputDelay != *plan_.fixedDelay)) {
-			if (Late(30)) Stop("join", "this copy's settings were not taken");
+			if (timer_.Late(30)) Stop("join", "this copy's settings were not taken");
 			return;
 		}
 		commands::JoinRoom join;
@@ -335,20 +317,19 @@ private:
 	}
 
 	void Opening(const Snapshot& now) {
-		const bool host = plan_.side == Side::Host;
-		const bool invites = host && plan_.door == Door::Private;
+		const bool invites = plan_.role.WritesInvitation();
 		if (now.session.room == RoomState::Joined && (!invites || !now.invitation.empty())) {
 			if (invites && !WriteLine(plan_.inviteFile, now.invitation)) return Stop("room", "the invitation could not be written");
 			sfxt::Log("dev room: in the room%s", invites ? "; the invitation is in the file" : "");
-			Enter(plan_.side == Side::Watcher ? Stage::Busy : Stage::Seat);
+			Enter(plan_.role.seat == SeatRule::Rotation ? Stage::Busy : Stage::Seat);
 		} else if (!now.session.error.empty()) {
 			Stop("room", now.session.error);
-		} else if (now.session.room == RoomState::Idle && Late(kOpeningRetrySeconds) && ++openings_ < kOpenings) {
+		} else if (now.session.room == RoomState::Idle && timer_.Late(kOpeningRetrySeconds) && ++openings_ < kOpenings) {
 			// The command was dropped (a press the runtime was not ready for) or the opening failed quietly: again.
 			sfxt::Log("dev room: still no room after %u s: asking again (%d of %d)", kOpeningRetrySeconds, openings_ + 1, kOpenings);
 			service_.reset();
-			Enter(host || plan_.door == Door::Public ? Stage::Setup : Stage::Join);
-		} else if (Late(90)) {
+			Enter(plan_.role.door == Door::Invitation ? Stage::Join : Stage::Setup);
+		} else if (timer_.Late(90)) {
 			Stop("room", "never joined");
 		}
 	}
@@ -374,7 +355,7 @@ private:
 		const auto& room = now.Room();
 		const auto& table = room.tables[0];
 		if (table.phase != sf4e::room::TablePhase::Playing) {
-			if (Late(300)) Stop("busy", "table 1 played no game");
+			if (timer_.Late(300)) Stop("busy", "table 1 played no game");
 			return;
 		}
 		const bool watching = std::find(table.spectators.begin(), table.spectators.end(), room.localMember) != table.spectators.end();
@@ -386,8 +367,8 @@ private:
 			Enter(Stage::Seat);
 			return;
 		}
-		if (Every(3)) SendTableAction(now, plan_.watchFirst ? sf4e::room::ActionKind::Watch : sf4e::room::ActionKind::Queue, -1);
-		if (Late(60)) Stop("busy", now.helperError.empty() ? "the room never took the watcher's place" : now.helperError);
+		if (timer_.Every(3)) SendTableAction(now, plan_.watchFirst ? sf4e::room::ActionKind::Watch : sf4e::room::ActionKind::Queue, -1);
+		if (timer_.Late(60)) Stop("busy", now.helperError.empty() ? "the room never took the watcher's place" : now.helperError);
 	}
 
 	void SendTableAction(const Snapshot& now, sf4e::room::ActionKind kind, int seat) {
@@ -417,17 +398,17 @@ private:
 		}
 		const auto& table = room.tables[0];
 		const bool watchedOver = table.matchGeneration != watchedGeneration_ || table.phase != sf4e::room::TablePhase::Playing;
-		if (place.kind != sf4e::room::Place::Kind::Queue && watchedOver && Every(3)) {
+		if (place.kind != sf4e::room::Place::Kind::Queue && watchedOver && timer_.Every(3)) {
 			sfxt::Log("dev room: the watched game %llu is over: joining the queue", static_cast<unsigned long long>(watchedGeneration_));
 			SendTableAction(now, sf4e::room::ActionKind::Queue, -1);
 		}
-		if (Late(600)) Stop("seat", "the room never seated the watcher");
+		if (timer_.Late(600)) Stop("seat", "the room never seated the watcher");
 	}
 
 	void Seat(const Snapshot& now) {
-		if (plan_.side == Side::Watcher) return SeatWatcher(now);
+		if (!plan_.role.FixedSeat()) return SeatWatcher(now);
 		if (plan_.sitWhenOtherTrains && now.localSlot != SeatIndex() && !OtherSeenTraining(now)) {
-			if (Late(240)) Stop("seat", "no other member went into Training");
+			if (timer_.Late(240)) Stop("seat", "no other member went into Training");
 			return;
 		}
 		if (now.localSlot == SeatIndex()) {
@@ -437,8 +418,8 @@ private:
 			Enter(Stage::Play);
 			return;
 		}
-		if (Every(3)) SendTableAction(now, sf4e::room::ActionKind::Queue, SeatIndex());
-		if (Late(60)) Stop("seat", now.helperError.empty() ? "never taken" : now.helperError);
+		if (timer_.Every(3)) SendTableAction(now, sf4e::room::ActionKind::Queue, SeatIndex());
+		if (timer_.Late(60)) Stop("seat", now.helperError.empty() ? "never taken" : now.helperError);
 	}
 
 	// Ready with the picker's pick once both seats are filled and no game is on, again after each game (over its
@@ -476,13 +457,13 @@ private:
 		if (plan_.waitInTraining && !trained_ && !(SeatIndex() == 0 ? table.p2 : table.p1)) return WaitInTraining(now);
 		if (!table.p1 || !table.p2 || now.session.readyPending) return;
 		if (GetTickCount64() < readyNotBeforeMs_) return; // SFXT_DEV_HOLD
-		if (Every(5)) {
+		if (timer_.Every(5)) {
 			commands::Ready ready;
 			ready.generation = now.session.generation;
 			AddShellPick(ready);
 			facade::SubmitRuntimeCommand(std::move(ready));
 		}
-		if (Late(180) && GetTickCount64() > readyNotBeforeMs_ + 180000) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
+		if (timer_.Late(180) && GetTickCount64() > readyNotBeforeMs_ + 180000) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
 	}
 
 	// SFXT_DEV_LEAVE's moment: this copy leaves, or as the host kicks the other member or closes the room.
@@ -501,8 +482,8 @@ private:
 			Enter(Stage::Done);
 			return;
 		}
-		if (Late(30)) return Stop("departure", std::string(what) + " did not take");
-		if (!Every(3)) return;
+		if (timer_.Late(30)) return Stop("departure", std::string(what) + " did not take");
+		if (!timer_.Every(3)) return;
 		if (leave.how == Leave::How::Leave) {
 			facade::SubmitRuntimeCommand(commands::LeaveRoom{now.session.generation});
 			return;
@@ -544,8 +525,8 @@ private:
 			sfxt::Log("dev room: waiting in Training for an opponent");
 			return;
 		}
-		if (Every(5)) facade::SubmitRuntimeCommand(commands::Training{now.session.generation, sf4e::TrainingEntry::Room});
-		if (Late(120)) Stop("training", "no Training battle started");
+		if (timer_.Every(5)) facade::SubmitRuntimeCommand(commands::Training{now.session.generation, sf4e::TrainingEntry::Room});
+		if (timer_.Late(120)) Stop("training", "no Training battle started");
 	}
 
 	Plan plan_;
@@ -559,8 +540,8 @@ private:
 		return plan_.leave && leaveClockMs_ && GetTickCount64() - leaveClockMs_ > static_cast<ULONGLONG>(plan_.leave->seconds) * 1000;
 	}
 
-	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, leaveClockMs_ = 0, readyNotBeforeMs_ = 0, otherTrainingMs_ = 0;
-	bool sentOnce_ = false;
+	DevStepTimer timer_; // the stage's
+	ULONGLONG leaveClockMs_ = 0, readyNotBeforeMs_ = 0, otherTrainingMs_ = 0;
 	int played_ = 0;
 	int watcherSeat_ = -1;                  // the watcher's seat, once the room gave it one
 	std::uint64_t watchedGeneration_ = 0;   // the game the watcher first queued at or watched

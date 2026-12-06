@@ -20,6 +20,7 @@ sfxt_add_unit_test(NAME SfxtPicker LABELS unit
     SOURCES SfxtPickerTests.cxx SfxtGemPagesTests.cxx SfxtGemChoiceTests.cxx SfxtPicturesTests.cxx doctest_main.cxx
         "${SFXT_TESTS_DIR}/sidecar/log_stub.cxx"
     LIBS sfxt_ember doctest::doctest STD 20 TIMEOUT 60)
-# The dev room's loopback guard (src/ember/DevLoopback.hxx): its public-room and trust steps act on a service on this PC only.
-sfxt_add_unit_test(NAME SfxtDevLoopback LABELS unit SOURCES SfxtDevLoopbackTests.cxx doctest_main.cxx
+# The dev room's loopback guard (src/ember/DevLoopback.hxx): its public-room and trust steps act on a service on this PC only;
+# its roles (DevRoomRoles.hxx) and its step clock (DevStepTimer.hxx).
+sfxt_add_unit_test(NAME SfxtDevRoom LABELS unit SOURCES SfxtDevLoopbackTests.cxx SfxtDevRoomRolesTests.cxx doctest_main.cxx
     LIBS sfxt_ember_adapter doctest::doctest STD 20 TIMEOUT 30)

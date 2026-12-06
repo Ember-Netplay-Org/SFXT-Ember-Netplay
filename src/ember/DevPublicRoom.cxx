@@ -5,8 +5,6 @@
 
 #include "netplay/OwnService.hxx"
 
-#include <windows.h>
-
 #include <utility>
 
 namespace sfxte {
@@ -27,7 +25,7 @@ constexpr unsigned kStepSeconds = 60, kListedSeconds = 300;
 } // namespace
 
 DevPublicRoom::DevPublicRoom(Goal goal, const sf4e::room::Rules& rules)
-	: goal_(goal), rules_(sf4e::netplay::TableSetup::Same(rules)), phaseMs_(GetTickCount64())
+	: goal_(goal), rules_(sf4e::netplay::TableSetup::Same(rules))
 {
 }
 
@@ -41,15 +39,6 @@ void DevPublicRoom::AskIdentity(IdentityOp op, const std::string& bridge)
 	sf4e::NetplayFacade::SubmitRuntimeCommand(commands::Identity{std::move(request)});
 }
 
-// Once at once, then every `seconds`: a command sent while the runtime settles may be dropped.
-bool DevPublicRoom::Every(unsigned seconds)
-{
-	const std::uint64_t now = GetTickCount64();
-	if (sentMs_ && now - sentMs_ < seconds * 1000ull) return false;
-	sentMs_ = now;
-	return true;
-}
-
 DevPublicRoom::Step DevPublicRoom::Stop(const std::string& why)
 {
 	return {std::nullopt, false, why};
@@ -60,11 +49,10 @@ DevPublicRoom::Step DevPublicRoom::Tick(const sf4e::NetplayFacade::RuntimeSnapsh
 	const auto& identity = now.identity;
 	const auto next = [this](Phase phase) {
 		phase_ = phase;
-		phaseMs_ = GetTickCount64();
-		sentMs_ = 0;
+		timer_.Restart();
 	};
 	const unsigned limit = phase_ == Phase::Ask && goal_ == Goal::Find ? kListedSeconds : kStepSeconds;
-	if (GetTickCount64() - phaseMs_ > limit * 1000ull)
+	if (timer_.Late(limit))
 		return Stop("nothing in " + std::to_string(limit) + " s (" +
 			(!now.identityRefusal.empty() ? now.identityRefusal : !identity.failure.empty() ? identity.failure : now.publicRooms.failure) + ")");
 	const bool answered = ticket_ && now.identityTicket == ticket_;
@@ -73,7 +61,7 @@ DevPublicRoom::Step DevPublicRoom::Tick(const sf4e::NetplayFacade::RuntimeSnapsh
 		if (identity.state == "ready" && !identity.emberId.empty()) {
 			sfxt::Log("dev public room: Ember ID %s", identity.emberId.c_str());
 			next(sf4e::netplay::OwnService(identity) ? Phase::Ask : Phase::Inspect);
-		} else if (Every(5)) {
+		} else if (timer_.Every(5)) {
 			AskIdentity(identity.state == "disabled" ? IdentityOp::Enable : IdentityOp::Status, {});
 		}
 		break;
@@ -83,7 +71,7 @@ DevPublicRoom::Step DevPublicRoom::Tick(const sf4e::NetplayFacade::RuntimeSnapsh
 			next(Phase::Approve);
 		} else if (answered && !identity.ok) {
 			return Stop("the service " + std::string(sf4e::netplay::OwnServiceOrigin) + " was not found: " + identity.failure);
-		} else if (Every(10)) {
+		} else if (timer_.Every(10)) {
 			AskIdentity(IdentityOp::BridgeInspect, {});
 		}
 		break;
@@ -93,7 +81,7 @@ DevPublicRoom::Step DevPublicRoom::Tick(const sf4e::NetplayFacade::RuntimeSnapsh
 			next(Phase::Ask);
 		} else if (answered && !identity.ok) {
 			return Stop("the service was not trusted: " + identity.failure);
-		} else if (Every(10)) {
+		} else if (timer_.Every(10)) {
 			AskIdentity(IdentityOp::BridgeApprove, bridge_);
 		}
 		break;
@@ -113,7 +101,7 @@ DevPublicRoom::Step DevPublicRoom::Tick(const sf4e::NetplayFacade::RuntimeSnapsh
 			const auto& rooms = now.publicRooms;
 			if (rooms.bridge != bridge_ || rooms.rooms.empty()) {
 				// The list again until a room is in it.
-				if (!rooms.loading && Every(5)) {
+				if (!rooms.loading && timer_.Every(5)) {
 					Command list;
 					list.op = Command::Op::RoomList;
 					list.bridgeId = bridge_;
