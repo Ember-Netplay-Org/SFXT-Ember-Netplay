@@ -40,8 +40,9 @@ public:
 	const std::filesystem::path& Folder() const { return folder_; }
 
 	// The room's match was launched (`launch`, built from `room`): a new file with its header. `battleId` is the rollback
-	// state's layout (BattleGame::BuildId). Nothing is recorded when the file cannot be made (logged).
-	void Begin(const RoomMatch& room, const sfxt::game::BattleLaunch& launch, std::string_view battleId);
+	// state's layout (BattleGame::BuildId). Nothing is recorded when the file cannot be made (logged). `firstFrame` is the
+	// session frame it starts at: 0 for the battle's first game, the restart's frame for a game that went on in place.
+	void Begin(const RoomMatch& room, const sfxt::game::BattleLaunch& launch, std::string_view battleId, int firstFrame = 0);
 	// The match's session started on this copy's `seat` (after the runtime noted the match's sides, whose names it
 	// records). A watcher's seat drops the file.
 	void Session(const sfxt::netplay::Seat& seat);

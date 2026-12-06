@@ -77,7 +77,7 @@ public:
 		live_ = slots_.at(static_cast<std::size_t>(slot));
 		return true;
 	}
-	void Advance(const FrameInputs& inputs, FramePass) override
+	void Advance(const FrameInputs& inputs, const FramePrompts&, FramePass) override
 	{
 		if (inputs.machine[0].pad[0] & kPunch) latch_ = 1;
 		live_.total += 1 + latch_;

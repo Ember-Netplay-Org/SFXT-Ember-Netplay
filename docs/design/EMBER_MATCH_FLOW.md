@@ -55,7 +55,8 @@ build id says `versus-setting/none`.
    check, MenuFlow reads the result from the battle's progress (`vf19`: both team records, rounds won at +0x50) and
    writes 2 (Main Menu) into the pause menu's decided choice (+0x44): the task transits `Terminal` at once and never
    makes the result menu. `BattleFinished`. RoomBattle reported `NotifyRuntimeMatchResult` earlier, when the result was
-   taken on a confirmed frame (after the KO).
+   taken on a confirmed frame (after the KO). At a table with Instant rematch the WIN is held for the prompt instead
+   ("Rematch in place" below), and the room hears the result as a game of the running match.
 10. **Back.** VersusMode ends, the main menu is built (`MainMenuLoading`) and takes input (`MainMenu`). RoomBattle
     tells the runtime the match has ended (`NotifyMatchEnded`); the shell, hidden while the match was played, opens
     over the main menu again.
@@ -112,3 +113,80 @@ Community v1.2 under Proton, the clang cross build of this branch, rig `~/sf4/sc
 
 The build id: a copy with `language.cfg` JPN builds `e2c44d7d...` (`voice=jpn`) against `04deafa7...`; a join from it
 was not completed in the run (its join row stayed unavailable), so the room's refusal itself was not seen.
+
+## Rematch in place
+
+A room whose table has **Instant rematch** on keeps the match open over the WIN: both fighters choose Rematch, and the
+next game starts in the same Versus battle, with the fighters, costumes, colours, gems, stage and seat payloads the
+battle loaded. No main menu, no relaunch from the room. A Rematch whose pick or payload changed (an Ultra changed on the
+prompt, a Random pick) cannot go on in place; it leaves and the room's Ready launches the next game with the new payload,
+as before.
+
+### How SF4 Ember does it (the shape this copies)
+
+- **The library decides from the inputs.** `common/RematchInput.hxx`: `ChoiceBit`/`AskingBit` ride in each fighter's raw
+  input word (`LocalBits`), and `Decide(p1, p2)` answers `End` once both chose, `Hold` while either is still asked for the
+  prompt's ten seconds, `Run` otherwise. `GoesOnInPlace(played, playedPayload, next, nextPayload)` says whether a
+  Rematch can keep the battle.
+- **The game acts on it inside the simulated frame.** SF4's `fSystem::TakeRematchChoices` (called from
+  `SimulateGgpoFrame`) holds the WIN's last wait while a fighter is asked and ends it when both chose; `GetGameMode` then
+  answers 4 at `BF__BTL_OVER`, so the game starts the next match in the battle (`requestRoundStart(1)`).
+- **The runtime and the prompt.** `Battle::ResultHeld`/`ResultScreenShown` gate `PostMatchPromptDue`; a Rematch pressed
+  on the prompt is the parked `Ready`; `NotifyRuntimeMatchResult(..., continued=true)` tells the room the game went on,
+  and `GamesPlayedInPlace` counts the games. The shell's post-match prompt (`ui/ApplicationShell__PostMatch.cxx`) is the
+  player's UI. Each game of a battle is its own replay (`common/InPlaceReplays.hxx`).
+
+### SFxT's own Rematch
+
+- **The result task.** `VersusMode::BattleEvent`'s UPDATE task (C `0x9A76B0` / S `0x9ABF60`) reads the pause menu's
+  decided choice (`PauseMenu::Menu::vf14`, +0x44) first: 0 transits Customize, 1 CharaSelect, 2 Terminal (the main
+  menu; `community/funcs/009A/009A76B0.c:38`). Anything else falls through: when the battle reports its end (vf9) the
+  task opens the result menu and switches to the result task.
+- **Rematch choice 0.** The result task calls the Rematch task (C `0x9A7DC0` / S `0x9AC670`,
+  `community/funcs/009A/009A7DC0.c`). It builds a `SystemMessage` named **"Restart"** (`:29`), posts it to the battle
+  (`:39`: the battle's vf10), and arms the UPDATE task again (`:53`). The online modes post the same message
+  (`NetworkMode::OnlineBattle::BriefingRoom::BattleEvent`, S `0xAD2D60`).
+- **What "Restart" does.** The battle is `XG::SFTK::Battle::Detail::System` (`BattleAddresses` system.vtable); its vf10
+  (C `0x82BDB0` / S `0x830FA0`) hands the message synchronously to its listeners. The Match Director
+  (C `0x8178F0` / S `0x81CAF0`) compares the name with "Restart" (`community/funcs/0081/008178F0.c:132`) and issues a
+  **"MatchRestart"** Request (`:141`): the next game starts in the same battle from the same Setting. The `SystemMessage`
+  is `{vftable, the name's 16-byte inline buffer, size, capacity}` (0x1C bytes, its constructor C `0x423B70`); its vftable
+  is the `objects.systemMessage` row (S `0xE120E0`, C `0xE0D0B0`, RTTI `.?AVSystemMessage@Battle@SFTK@XG@@`).
+
+### In SFxT Ember
+
+1. **The catalog says it can.** `ember::Catalog().rematchInPlace` is on (`SfxtCatalog.cxx`), so a table offers Instant
+   rematch and the shared post-match prompt and runtime rules apply.
+2. **The prompt travels in the input.** `NetplayBattle::SetPromptSource` adds the library's
+   `NetplayFacade::LocalRematchPromptBits(due)` to each frame's `SfxtInput.prompt` (the app's PadIo is its own pad path),
+   from the result's WIN (`GameBattle::Prompt().Due()` and the battle's end, System vf9) until the battle's Restart. The
+   bits are part of the GGPO input, so both machines read the same ones on the same frame; `GameInputs` keeps them out of
+   what the game sees.
+3. **The decision is the frame's.** `GameBattle::Advance` runs `netplay::RematchPrompt::Frame` on the frame's two prompt
+   words. When the result is held, both chose (`End`), and the battle reports its end, `game/VersusRematch` posts the
+   game's own "Restart" **before that frame's update**, so the MatchRestart Request belongs to the frame: the same on
+   both machines and in a rollback's replay of it (no latch that a rollback could leave behind). The next game's result
+   counters begin again (`ResultWatch::Begin`).
+4. **The WIN is held, not cut.** `RoomBattle` holds a result the room offers a next game for
+   (`RematchInPlaceOffered`) and is the `game::ResultHold` of MenuFlow's UPDATE task: while the prompt holds, the task
+   opens no result menu and writes no Terminal, so the game stays on its WIN. `Hold` lasts while either fighter is asked
+   (the library's `AskingBit`); `End` lets the Restart through; `Run` (the asking time over, or a decline) leaves for the
+   main menu exactly as before.
+5. **The room hears it right.** The held result goes to the runtime with `NotifyRuntimeMatchResult(..., continued=true,
+   game=n)` once the next game starts, and with `continued=false` at the match's end; `GamesPlayedInPlace` counts them,
+   and `RematchChoices` are the prompt's last frame. A watcher's battle restarts from the stream's bits and counts each
+   game it saw end (`NotifyRuntimeWatchedGame`).
+6. **Replays are per game.** Each game is its own file: the recording of the game that went on closes with its result,
+   and the next begins at the restart frame (`ReplayRecorder::Begin`'s `firstFrame`, the file numbering its frames and
+   checkpoints from 0).
+7. **Changed payloads leave.** `rematch::GoesOnInPlace` (the library's, in `LocalRematchPromptBits`) sends no bits for a
+   Rematch whose pick or seat payload differs from the battle's, so the WIN runs out and the room's Ready launches the
+   next game with the new payload — the same rule SF4 Ember uses.
+
+### What is not verified
+
+The Restart's Request is expected to be taken by the same frame's System update (the post is synchronous and the
+RequestStrategy is serviced in that update). Should it instead take a frame, the next frame posts again; the lab pair
+(`SFXT_LOCAL_MATCH=1 SFXT_BOT=1`, two copies in a private room, Instant rematch on, both readied) decides it: the logs
+show one "rematch: the next game starts in place" line per game, and a second game's replay played on one copy would
+decide the replay's fresh-battle playback.

@@ -47,6 +47,7 @@
 #include "game/battle/RollbackWindow.hxx"
 #include "game/battle/SimFrame.hxx"
 #include "netplay/BattleGame.hxx"
+#include "netplay/RematchPrompt.hxx"
 #include "netplay/NetplayLog.hxx"
 
 namespace sfxt::battle {
@@ -139,12 +140,20 @@ public:
 	// live frames (null: none watched).
 	void SetSignalWatch(game::BattleEffects::SignalWatch* watch) { modules_.effects.SetSignalWatch(watch); }
 
+	// The rematch prompt over the WIN of a game that may go on in place: what the frames' prompt words decided. A game's
+	// result is taken (RoomBattle): whether the room offers the next one in place.
+	const netplay::RematchPrompt& Prompt() const { return prompt_; }
+	void OfferRematch(bool offered) { prompt_.Result(offered); }
+	// The frame whose update restarted the battle in place (the game's own Restart went in before it), or -1: a game that
+	// goes on in place starts its recording and its result counting there.
+	int RestartedAt() const { return restartedAt_; }
+
 	// netplay::BattleGame
 	std::string_view BuildId() const override;
 	bool PrepareSlots(int slots, std::string* why) override;
 	bool Save(int slot, int frame) override;
 	bool Load(int slot) override;
-	void Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) override;
+	void Advance(const netplay::FrameInputs& inputs, const netplay::FramePrompts& prompts, netplay::FramePass pass) override;
 	bool InputsIgnored() const override;
 	bool Loadable() const override;
 	std::uint64_t HashSlot(int slot, netplay::HashScope scope) const override;
@@ -164,6 +173,9 @@ private:
 	template <class F> decltype(auto) Step(BattleStep step, F&& run);
 
 	bool Fail(GameFailure failure);
+	// The prompt decided End over a finished battle: the game's own Restart message goes to the System before this
+	// frame's update, and the next game's result counters begin.
+	void RestartInPlace();
 	Slot* SlotAt(int slot);
 	void NoteEffects(game::SaveResult result);
 	void NoteEffects(game::RestoreResult result);
@@ -179,6 +191,8 @@ private:
 	mutable game::GameplayHash hash_; // its gap list grows as classes are met: hashing a const save still notes them
 	mutable BattleImages images_;     // HashSlot (Local) keeps the parts of the save it hashes, for DescribeDifference
 	ResultWatch result_;
+	netplay::RematchPrompt prompt_;
+	int restartedAt_ = -1;
 
 	void* system_ = nullptr;
 	std::array<Slot, kMaxSlots> slots_{};

@@ -169,6 +169,19 @@ struct FlowRedirect {
 	void (*taken)(const FlowRowName& asked) = nullptr;
 };
 
+// The WIN of a room game that may go on in place (docs/design/EMBER_MATCH_FLOW.md "Rematch in place"): while it holds,
+// the UPDATE task opens no result menu and writes no Main Menu, so the game stays on its WIN and the prompt's answer
+// decides (the battle's own Restart, or the leave). The room's battle owns the answer, and installs itself here.
+struct ResultHold {
+	virtual ~ResultHold() = default;
+	virtual bool Holding() const = 0;
+};
+// One per process; null (the default, and before the room's battle installs) means every finished Ember battle leaves.
+void SetResultHold(ResultHold* hold);
+// The UPDATE task last read the battle's end: the WIN (the win pose over) is up. False before a battle's end and after
+// its next game started. Any thread.
+bool BattleResultShown();
+
 // The hooks, into `hooks`, for the exe loaded at `image`, and `onMainMenu`, called on the game thread each time a main
 // menu first takes input (the sidecar's log line). MenuFlow acts once `hooks` has committed. Once per process.
 void InstallMenuFlow(HookSet& hooks, const BattleAddresses& addresses, void (*onMainMenu)(), const void* image = MainImage());

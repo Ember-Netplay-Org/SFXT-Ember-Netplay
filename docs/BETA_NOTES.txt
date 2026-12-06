@@ -21,6 +21,10 @@ What is in it
   floor you choose.
 - Training: Home's Training row, the dummy's team, Ember's lab (F6 controls, F7 record, F8 play, F5 hides the meter),
   and waiting in Training while you sit at a room's table.
+- Rematch in place at a table with Instant rematch on: both players choose Rematch over the WIN, and the next game starts
+  in the same battle (same fighters, costumes, colours, gems and stage) with no trip to the main menu. A Rematch with a
+  changed pick (an Ultra changed on the prompt) or a Random pick leaves and loads the next game from the room, as before.
+  Each game is its own replay.
 
 What we would like you to try
 - Matches between two PCs, near and far; long sets; both teams' tags, Cross Assault, Pandora, supers and throws.
@@ -35,8 +39,7 @@ Known limits
 - Your name: the first start gives you one, "Player-" and four digits, so two new players can share a room. Change it
   in Settings (Player).
 - No ranks yet: the Battle Class needs the server side, which is not live for SFxT.
-- No rematch in place yet; every game goes back to the main menu. Replays cannot be scrubbed, stepped or
-  taken over yet (Esc or a pad's View stops one).
+- Replays cannot be scrubbed, stepped or taken over yet (Esc or a pad's View stops one).
 - Windows only in this package.
 
 When something goes wrong

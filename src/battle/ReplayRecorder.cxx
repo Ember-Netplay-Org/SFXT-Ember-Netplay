@@ -4,11 +4,12 @@
 
 namespace sfxt::battle {
 
-bool ReplayRecorder::Begin(const replay::Header& header, Sink sink)
+bool ReplayRecorder::Begin(const replay::Header& header, int firstFrame, Sink sink)
 {
 	if (Recording() || !sink) return false;
 	held_.clear();
-	next_ = written_ = 0;
+	start_ = next_ = firstFrame;
+	written_ = 0;
 	checkpointsWritten_ = 0;
 	lost_.clear();
 	if (!sink(replay::EncodeStart(header))) return false;
@@ -30,7 +31,7 @@ void ReplayRecorder::Follow(const netplay::InputHistory& history, std::span<cons
 			Stop("frame " + std::to_string(next_) + " was no longer held when the recording read it");
 			break;
 		}
-		if (static_cast<std::size_t>(next_) >= replay::kMostFrames) {
+		if (static_cast<std::size_t>(next_ - start_) >= replay::kMostFrames) {
 			Stop("the match ran past the frames a replay holds");
 			break;
 		}
@@ -42,7 +43,9 @@ void ReplayRecorder::Follow(const netplay::InputHistory& history, std::span<cons
 
 void ReplayRecorder::Result(const replay::Result& result)
 {
-	Write(replay::EncodeResult(result));
+	replay::Result recorded = result;
+	recorded.stateFrame -= start_;
+	Write(replay::EncodeResult(recorded));
 }
 
 void ReplayRecorder::Finish(replay::End end, std::span<const netplay::Checkpoint> checkpoints)
@@ -75,10 +78,17 @@ void ReplayRecorder::WriteFrames()
 // frames, so it needs no frame past the written ones.
 void ReplayRecorder::WriteCheckpoints(std::span<const netplay::Checkpoint> checkpoints)
 {
+	// A recording that starts in the middle of a battle (a game that went on in place) skips the checkpoints of the games
+	// before it, and numbers its own from 0.
+	while (checkpointsWritten_ < checkpoints.size() && checkpoints[checkpointsWritten_].frame < start_) ++checkpointsWritten_;
 	std::size_t end = checkpointsWritten_;
-	while (end < checkpoints.size() && checkpoints[end].frame <= written_) ++end;
+	while (end < checkpoints.size() && checkpoints[end].frame - start_ <= written_) ++end;
 	if (end == checkpointsWritten_) return;
-	Write(replay::EncodeCheckpoints(checkpoints.subspan(checkpointsWritten_, end - checkpointsWritten_)));
+	rebased_.clear();
+	rebased_.reserve(end - checkpointsWritten_);
+	for (std::size_t i = checkpointsWritten_; i < end; ++i)
+		rebased_.push_back({checkpoints[i].frame - start_, checkpoints[i].hash});
+	Write(replay::EncodeCheckpoints(rebased_));
 	checkpointsWritten_ = end;
 }
 

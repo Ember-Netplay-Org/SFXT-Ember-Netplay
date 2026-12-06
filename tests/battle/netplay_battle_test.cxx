@@ -401,7 +401,7 @@ std::string RecordAMatch() {
 	Pair pair(2);
 	std::string bytes;
 	sfxt::battle::ReplayRecorder recorder;
-	CHECK(recorder.Begin(ReplayHeader(), [&bytes](std::string_view record) { bytes.append(record); return true; }));
+	CHECK(recorder.Begin(ReplayHeader(), 0, [&bytes](std::string_view record) { bytes.append(record); return true; }));
 	recorder.Session({0, 2, {"player1", "player2"}});
 	const NetplayBattle& p1 = pair.machines[0].netplay;
 	int outroEnd = -1;

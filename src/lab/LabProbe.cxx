@@ -201,7 +201,7 @@ void LabProbe::CheckStacks(const char* when, int frame) {
 	});
 }
 
-void LabProbe::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) {
+void LabProbe::Advance(const netplay::FrameInputs& inputs, const netplay::FramePrompts& prompts, netplay::FramePass pass) {
 	liveFrame_ = pass == netplay::FramePass::Live;
 	afterLoad_ = false;
 	const VfxTraceLog::Counts before = trace_.Read();
@@ -210,7 +210,7 @@ void LabProbe::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pa
 	if (effectTrace_) effectTrace_->Update(lastSaved_, liveFrame_);
 	if (arenaWatch_) arenaWatch_->Before(View(), lastSaved_, liveFrame_ ? "play" : "replay");
 	if (gaugeFull_) TeamWatch::FillGauges(View());
-	game_.Advance(inputs, pass);
+	game_.Advance(inputs, prompts, pass);
 	if (arenaWatch_) arenaWatch_->After(View());
 	// The orphan audit after the live update that ends a rollback: the state the player sees. (Audited right after the
 	// restore, MSR/0 12-04, one audit in eight found effects no owner held, up to 12, and

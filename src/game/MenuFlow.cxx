@@ -203,6 +203,8 @@ struct Flow {
 	void* sceneMgr = nullptr;
 	std::optional<BattleOutcome> outcome;
 	void (*onMainMenu)() = nullptr;
+	ResultHold* resultHold = nullptr; // the room's WIN, while it holds the result for the rematch prompt
+	bool resultShown = false;         // the UPDATE task's last reading of the battle's end
 	std::vector<FlowRedirect> redirects; // added before the hooks commit, read only after
 	std::string lastFlow;
 	std::uint32_t press = 0; // PressMenuButton's, for the next pad update
@@ -276,6 +278,7 @@ void* __stdcall SceneMgrCtorDetour(void* self, void* a2) {
 	void* result = reinterpret_cast<void*(__stdcall*)(void*, void*)>(f.sceneMgrCtor)(self, a2);
 	std::lock_guard<std::mutex> hold(f.lock);
 	f.sceneMgr = self;
+	f.resultShown = false;
 	f.machine.MainMenuBuilt();
 	return result;
 }
@@ -352,12 +355,24 @@ int __fastcall UpdateTaskDetour(void* battleEvent, void*, int a2) {
 		return original(battleEvent, a2);
 	// The game tests the whole of eax (Hex-Rays: int).
 	const bool finished = reinterpret_cast<int(__thiscall*)(void*)>(Slot(battle, kBattleFinishedSlot))(battle) != 0;
+	// The WIN of a game that may go on in place: the room's battle holds it for the rematch prompt, which decides the
+	// battle's own Restart or the leave (the prompt's frames). Read outside the lock: the answer is the room's.
+	const ResultHold* hold = nullptr;
+	bool held = false;
+	{
+		std::lock_guard<std::mutex> reading(f.lock);
+		hold = f.resultHold;
+	}
+	if (finished && hold) held = hold->Holding();
 	const bool pauseChoice = IntAt(pauseMenu, kPausePending) != kPauseNone || IntAt(pauseMenu, kPauseDecided) != kPauseNone;
 	std::optional<LeaveReason> leave;
 	{
-		std::lock_guard<std::mutex> hold(f.lock);
-		leave = f.machine.BattleTick(finished, pauseChoice);
+		std::lock_guard<std::mutex> writing(f.lock);
+		f.resultShown = finished;
+		leave = f.machine.BattleTick(finished && !held, pauseChoice);
 	}
+	// The prompt holds the WIN: the result menu is not opened and the battle does not leave.
+	if (held && !leave) return 0;
 	if (leave) {
 		const BattleOutcome outcome = finished ? ReadOutcome(battle) : BattleOutcome{};
 		{
@@ -483,7 +498,20 @@ void LaunchedBattleStarting() {
 	Flow& f = F();
 	std::lock_guard<std::mutex> hold(f.lock);
 	f.machine.LaunchedBattleStarting();
+	f.resultShown = false;
 	f.outcome.reset();
+}
+
+void SetResultHold(ResultHold* hold) {
+	Flow& f = F();
+	std::lock_guard<std::mutex> writing(f.lock);
+	f.resultHold = hold;
+}
+
+bool BattleResultShown() {
+	Flow& f = F();
+	std::lock_guard<std::mutex> reading(f.lock);
+	return f.resultShown;
 }
 
 void MenuPadsUpdated(std::uint32_t* entries) {

@@ -1,5 +1,7 @@
 #include "battle/NetplayBattle.hxx"
 
+#include "game/VersusRematch.hxx"
+
 #include <chrono>
 #include <utility>
 
@@ -153,6 +155,10 @@ void NetplayBattle::MatchGone() {
 	Leave(game::LeaveReason::Aborted);
 }
 
+bool NetplayBattle::WinShown() const {
+	return system_ != nullptr && game::BattleFinished(system_);
+}
+
 std::optional<BattleResult> NetplayBattle::TakeResult() {
 	return std::exchange(result_, std::nullopt);
 }
@@ -198,6 +204,9 @@ int NetplayBattle::Step() {
 	netplay::SfxtInput local;
 	local.pad[0] = padSource_ ? padSource_->PadFor(localSide_, frame) : game_.ReadLocalPad(kLocalPadSlot);
 	if (localHold_) local.pad[0] = static_cast<std::uint16_t>(local.pad[0] & ~localHold_());
+	// The rematch prompt rides beside the pad, from the result's WIN until the battle's own Restart; the game never reads
+	// it, and the frame's decision reads it in the simulation (GameBattle::Advance).
+	if (promptSource_) local.prompt = promptSource_(game_.Prompt().Due() && WinShown());
 	const bool fightFrame = !game_.InputsIgnored();
 	const auto started = std::chrono::steady_clock::now();
 	const StepResult step = session_.Step(local);

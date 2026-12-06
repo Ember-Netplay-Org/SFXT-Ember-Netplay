@@ -125,6 +125,19 @@ public:
 
 	// Null: this machine's controller (the director's slot 0 as the game reads it).
 	void SetPadSource(PadSource* source) { padSource_ = source; }
+	// This fighter's Rematch prompt bits for one frame, given whether the WIN is held for the prompt (the library's
+	// LocalRematchPromptBits; null: none). They ride beside the pad in the frame's prompt word, which the game never reads.
+	using PromptSource = unsigned (*)(bool due);
+	void SetPromptSource(PromptSource source) { promptSource_ = source; }
+	// The room's answer for a game's taken result: whether the next one may start in this battle. The prompt opens with
+	// the result held, and the battle's own Restart decides it (game/GameBattle's Advance).
+	void OfferRematch(bool offered) { game_.OfferRematch(offered); }
+	// The frame's prompt decision, as game/GameBattle keeps it.
+	const netplay::RematchPrompt& Prompt() const { return game_.Prompt(); }
+	// The frame whose update restarted the battle in place, or -1 (GameBattle::RestartedAt).
+	int RestartFrame() const { return game_.RestartedAt(); }
+	// The WIN is up: the battle reports its end (the win pose is over).
+	bool WinShown() const;
 	// The bits of this machine's pad word that are held back from the fight this frame (fight chat's quick-line chord
 	// holds the directions, kPadDirections); null: none.
 	using LocalHold = std::uint16_t (*)();
@@ -178,6 +191,7 @@ private:
 	netplay::RollbackSession session_;
 	netplay::FramePacer pacer_;
 	PadSource* padSource_ = nullptr;
+	PromptSource promptSource_ = nullptr;
 	LocalHold localHold_ = nullptr;
 
 	BattlePhase phase_ = BattlePhase::Idle;

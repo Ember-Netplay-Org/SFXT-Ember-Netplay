@@ -36,7 +36,7 @@ bool SyncTester::Step(const FrameInputs& inputs)
 {
 	if (report_.verdict != Verdict::Clean) return false;
 	At(frame_).inputs = inputs;
-	game_.Advance(GameInputs(inputs, game_.InputsIgnored()), FramePass::Live);
+	game_.Advance(GameInputs(inputs, game_.InputsIgnored()), PromptsOf(inputs), FramePass::Live);
 	++frame_;
 	if (!SaveFrame(frame_)) return false; // also reports a failure the Advance latched
 	if (frame_ < nextCheck_) return true;
@@ -134,7 +134,7 @@ bool SyncTester::Check(int from, int now)
 // One replayed frame, as every pass plays it.
 void SyncTester::PlayChecked(const FrameInputs& inputs)
 {
-	game_.Advance(GameInputs(inputs, game_.InputsIgnored()), FramePass::Check);
+	game_.Advance(GameInputs(inputs, game_.InputsIgnored()), PromptsOf(inputs), FramePass::Check);
 }
 
 // Restores `from` and checks that it is what was saved.

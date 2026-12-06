@@ -85,7 +85,7 @@ struct BattleAddresses {
 		Vtable charaActor, projectileActor, soundActor, decorActor, decorFxActor, fieldActor, cameraActor, vfxParticleVisual,
 			decorFxParticle, vfxTraceVisual;
 		Vtable charaCoordinator, projectileCoordinator, projectileManager, vfxActor, vfxContainer, postEffectActor, teamActor,
-			teamStatus, aiActor, itemActor, itemBlrMask, itemBlrClaw, itemCdyKnife, hudCockpit;
+			teamStatus, aiActor, itemActor, itemBlrMask, itemBlrClaw, itemCdyKnife, hudCockpit, systemMessage;
 		const MementoEntry* mementos = nullptr;
 		std::size_t mementoCount = 0;
 	} objects;

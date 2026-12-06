@@ -14,8 +14,17 @@
 //   Poll             the GGPO phase (NotifyGgpoSyncPhase), the link's notices, the result once it is taken on a confirmed
 //                    frame (NotifyRuntimeMatchResult); after the battle is gone and the main menu is back, the match's end
 //                    (NotifyMatchEnded, or NotifyRuntimeBattleClosedWithoutSession when no session ran)
-// Retire, Abort and Fail leave the battle (NetplayBattle::Leave). No rematch in place in this slice: those members answer
-// nothing.
+// Retire, Abort and Fail leave the battle (NetplayBattle::Leave).
+//
+// Rematch in place (docs/design/EMBER_MATCH_FLOW.md "Rematch in place"): a game's result the room offers a next one for
+// is held over its WIN, and the post-match prompt decides. Each fighter's Rematch rides in the frame's prompt word
+// (NetplayBattle::SetPromptSource, the library's LocalRematchPromptBits); the frame's decision is the same on both
+// machines, and when both chose, the battle's own Restart message starts the next game in the same battle (GameBattle).
+// The room hears the held result only then, as a game of the running match (NotifyRuntimeMatchResult continued), or at
+// the match's end; each game is its own replay file. A watcher's battle restarts the same way, and counts the games its
+// stream shows end (NotifyRuntimeWatchedGame). A Rematch whose pick or payload changed (an Ultra changed on the prompt)
+// leaves the battle as a Random pick's does: the library sends no prompt bits for it, the WIN runs out, and the next
+// game is the room's Ready.
 //
 // Watchers (docs/design/EMBER_SPECTATE.md, "Drain after the result"; ember/RoomWatch): a member in a later slot than the fighters' watches the
 // match: its battle enters and loads as a fighter's does, its session plays P1's stream, and it reports no result. P1
@@ -35,6 +44,7 @@
 #include "ember/ReplayPlayback.hxx"
 #include "ember/ReplayRecording.hxx"
 #include "ember/RoomBattleInstall.hxx"
+#include "game/MenuFlow.hxx"
 #include "game/VersusLaunch.hxx"
 
 #include "common/MatchResult.hxx"
@@ -50,7 +60,7 @@
 
 namespace sfxte {
 
-class RoomBattle final : public ember::game::Battle {
+class RoomBattle final : public ember::game::Battle, public sfxt::game::ResultHold {
 public:
 	// The battle stack hooked, NetplayBattle the battle driver and the frame end's client,
 	// the lab's lendings in. False (logged) when the stack could not be installed. `matchStarted`: BattleStack::Install's.
@@ -87,12 +97,14 @@ public:
 	void Retire(const char* label) override;
 	void Abort(const char* reason, sf4e::NoticeSeverity severity, bool left) override;
 	void Fail() override;
-	bool ResultHeld() const override { return false; }
-	bool ResultScreenShown() const override { return false; }
+	bool ResultHeld() const override { return heldResult_.has_value(); }
+	bool ResultScreenShown() const override { return sfxt::game::BattleResultShown(); }
 	sf4e::room::MatchResult GameResult() const override { return gameResult_; }
-	unsigned RematchChoices() const override { return 0; }
-	unsigned RematchDeclines() const override { return 0; }
-	unsigned GamesPlayedInPlace() const override { return 0; }
+	unsigned RematchChoices() const override;
+	unsigned RematchDeclines() const override { return 0; } // SFxT's input carries no decline bit
+	unsigned GamesPlayedInPlace() const override { return gamesInPlace_; }
+	// sfxt::game::ResultHold over the WIN of a game that may go on in place.
+	bool Holding() const override;
 	ember::game::LinkSample Sample() const override;
 	int DisconnectCountdownMs() const override;
 	unsigned RecentRollbackFrames() const override;
@@ -113,6 +125,12 @@ private:
 	void NoteSyncPhase(sf4e::GgpoSyncPhase phase);
 	// Back at the main menu after the match's end: the runtime hears it.
 	void Close(const sfxt::battle::Ending& ending);
+	// A game's result was taken: held over its WIN when the room offers the next game in place, else the match's end.
+	void NoteResult(const sfxt::battle::BattleResult& result);
+	// The battle's own Restart went through and the next game started: the held result is a game of this match.
+	void ContinueInPlace();
+	// A game's result, to the room (a fighter's) or the watcher's count of the games its stream shows.
+	void ReportResult(const sfxt::battle::BattleResult& result, bool continued);
 	const sfxt::netplay::RollbackSession* LiveSession() const;
 	// This copy's seat when it watches the match, else null.
 	const sfxt::netplay::WatcherSeat* Watched() const { return seat_ ? std::get_if<sfxt::netplay::WatcherSeat>(&*seat_) : nullptr; }
@@ -134,6 +152,9 @@ private:
 	bool streamLossTold_ = false;                    // a watcher's stream loss was told
 	bool draining_ = false;                          // the runtime drains P1's watchers (SetDrainingSpectators)
 	sf4e::room::MatchResult gameResult_ = sf4e::room::MatchResult::Abort;
+	std::optional<sfxt::battle::BattleResult> heldResult_; // taken, held over the WIN for the prompt
+	bool winSeen_ = false;                                 // the WIN was up over the held result
+	unsigned gamesInPlace_ = 0;                            // the games of this battle the room heard
 	sf4e::MatchTelemetry telemetry_;
 	ReplayRecording replay_;
 	ReplayPlayback playback_;

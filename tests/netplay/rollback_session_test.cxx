@@ -94,7 +94,7 @@ void PlaysInStep(int delay)
 	MockBattle replayed;
 	std::size_t reached = 0;
 	for (int frame = 0; frame < kFrames; ++frame) {
-		replayed.Advance(pair.inputs[0][static_cast<std::size_t>(frame)], FramePass::Live);
+		replayed.Advance(pair.inputs[0][static_cast<std::size_t>(frame)], sfxt::netplay::PromptsOf(pair.inputs[0][static_cast<std::size_t>(frame)]), FramePass::Live);
 		if (reached < p1.size() && p1[reached].frame == frame + 1) {
 			CHECK_EQ(replayed.LiveHash(HashScope::Peers), p1[reached].hash);
 			++reached;

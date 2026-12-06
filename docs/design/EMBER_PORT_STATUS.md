@@ -34,8 +34,8 @@ stay as the reverse-engineering record). Removed by policy: the crash report upl
 - The pad chord's hold on the fight's directions (the integrator's pad was made after the game started; a pad made before
   it is the game's device 0, which the Training pad runs on `ember/training-2` used), go now's View on the pad.
 - Silencing and warnings (the bridge's moderation), the in-fight notices under an impaired link.
-- Spectating, replays, rematch in place, rank emblems, the match strip: off by design (`EMBER_SHELL.md`, the feature
-  table).
+- Spectating, replays, rank emblems, the match strip: off by design (`EMBER_SHELL.md`, the feature table). Rematch in
+  place is on (`EMBER_MATCH_FLOW.md`).
 - The package: `installer/sfxt-ember.iss` still names FRaccie's `sfxt-bridge.exe` and its firewall rule; shipping
   `sf4-net.exe` and the library's launcher belongs to the packaging work when it resumes (`ember/playtest` is its
   resume point; `EMBER_SHELL.md`, "What M3 and later must connect").

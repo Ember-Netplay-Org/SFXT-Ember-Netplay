@@ -59,8 +59,10 @@ public:
 	virtual bool Load(int slot) = 0;
 
 	// Exactly one deterministic frame on these inputs, already shaped by
-	// GameInputs (no prompt bits; zero pads on an ignored frame).
-	virtual void Advance(const FrameInputs& inputs, FramePass pass) = 0;
+	// GameInputs (no prompt bits; zero pads on an ignored frame), and the
+	// frame's prompt words as GGPO synchronized them (the rematch decision;
+	// the game never sees them).
+	virtual void Advance(const FrameInputs& inputs, const FramePrompts& prompts, FramePass pass) = 0;
 
 	// Whether the next frame ignores the players' inputs, read from the state
 	// it starts from (SFxT: every frame but a running round of Fight). GGPO is

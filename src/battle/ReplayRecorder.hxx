@@ -31,8 +31,10 @@ public:
 	static constexpr int kBatchFrames = 30;
 
 	// A new recording into `sink`, which gets the file's start and its header now. False when the sink refused them
-	// (nothing is recorded). Only when not Recording.
-	bool Begin(const replay::Header& header, Sink sink);
+	// (nothing is recorded). Only when not Recording. `firstFrame` is the session frame the recording starts at (a game
+	// that went on in place starts at its restart): the history is read from there, and the file numbers its frames and
+	// checkpoints from 0, as a battle that starts fresh expects.
+	bool Begin(const replay::Header& header, int firstFrame, Sink sink);
 	// The session started: this copy's side, its delay, the names. Before any frame.
 	void Session(const replay::Session& session);
 	// The frames `history` made final since the last call, and the battle's confirmed checkpoints so far (in frame
@@ -48,7 +50,7 @@ public:
 
 	bool Recording() const { return static_cast<bool>(sink_); }
 	// Frames read from the history: written, or held for the next batch.
-	int Frames() const { return next_; }
+	int Frames() const { return next_ - start_; }
 	int WrittenFrames() const { return written_; }
 	// Why the frames stopped before the match did; empty while they go on.
 	const std::string& Lost() const { return lost_; }
@@ -61,9 +63,11 @@ private:
 
 	Sink sink_;
 	std::vector<netplay::FrameInputs> held_;
+	int start_ = 0;   // the session frame the recording starts at
 	int next_ = 0;    // the next frame to read from the history
 	int written_ = 0; // frames written
 	std::size_t checkpointsWritten_ = 0;
+	std::vector<netplay::Checkpoint> rebased_; // the checkpoints of this recording, their frames from 0
 	std::string lost_;
 };
 

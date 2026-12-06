@@ -42,6 +42,21 @@ struct FrameInputs {
 };
 static_assert(sizeof(FrameInputs) == kMaxMachines * kGgpoInputBytes, "synchronize_input writes one input per machine");
 
+// Every machine's prompt word on one frame, before GameInputs clears them from what the game gets: the frame's rematch
+// decision (netplay/RematchPrompt.hxx). The prompts are part of the synchronised inputs, so every pass over a frame sees
+// the same ones, live or replayed.
+struct FramePrompts {
+	std::array<std::uint32_t, kMaxMachines> machine{};
+	bool operator==(const FramePrompts&) const = default;
+};
+
+constexpr FramePrompts PromptsOf(const FrameInputs& inputs)
+{
+	FramePrompts prompts;
+	for (int machine = 0; machine < kMaxMachines; ++machine) prompts.machine[machine] = inputs.machine[machine].prompt;
+	return prompts;
+}
+
 // What a frame on `synced` gives the battle. The prompt bits never do; on a
 // frame whose inputs the battle ignores (BattleGame::InputsIgnored) the pads
 // do not either, so whatever the machines happened to send there, or GGPO

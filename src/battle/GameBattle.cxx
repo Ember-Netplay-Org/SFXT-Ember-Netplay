@@ -10,6 +10,7 @@
 
 #include <ggponet.h>
 
+#include "game/VersusRematch.hxx"
 #include "game/battle/RollbackWindow.hxx"
 #include "netplay/SyncTester.hxx"
 
@@ -304,11 +305,16 @@ bool GameBattle::Load(int slotIndex) {
 	return true;
 }
 
-void GameBattle::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) {
+void GameBattle::Advance(const netplay::FrameInputs& inputs, const netplay::FramePrompts& prompts, netplay::FramePass pass) {
 	if (failure_) return;
 	AssertGameThread();
 	if (!system_) return static_cast<void>(Fail(GameFailure::NotBound));
 	if (watch_) watch_->Fed(inputs);
+	// The frame's prompt words decide the WIN before its update runs: a Rematch both chose posts the
+	// game's own Restart to the System now, so the MatchRestart Request is this frame's and a replay of
+	// the frame posts it again (never a latch that a rollback would leave behind).
+	const sf4e::rematch::Win decided = prompt_.Frame(prompts.machine[0], prompts.machine[1]);
+	if (prompt_.Due() && decided == sf4e::rematch::Win::End && game::BattleFinished(system_)) RestartInPlace();
 	const bool readsInputs = !InputsIgnored();
 	fought_ = fought_ || readsInputs;
 	if (readsInputs) lastRestorable_ = held_;
@@ -318,6 +324,15 @@ void GameBattle::Advance(const netplay::FrameInputs& inputs, netplay::FramePass 
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
 	++held_;
 	++counts_.frames;
+}
+
+void GameBattle::RestartInPlace() {
+	if (!game::PostBattleRestart(system_, *addresses_)) return;
+	// The game counts the next game's result from the counters this one left; the result watch begins
+	// again, as a new match at the same table does.
+	result_.Begin(ReadTeamResults(extras_.TimeState()));
+	restartedAt_ = held_;
+	netplay::Logf(log_, "game: rematch in place, the battle restarts at frame %d", held_);
 }
 
 // R33/R34: GGPO steps from the battle's first frame; every frame but a running round of Fight ignores the players.

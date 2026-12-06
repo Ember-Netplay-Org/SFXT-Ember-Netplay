@@ -1320,7 +1320,8 @@ and keeps driving the battle (neutral input) until `BattleGone`.
 - **`ember/SfxtBattleLink.cxx` is `ember/RoomBattle.cxx`**: the adapter's Battle and the room's side are one class (a
   separate link would forward every member). `SfxtVerification` publishes `NetplayBattle::Checkpoints()` as
   `BattleHashV2` and compares the other player's on confirmed frames; a mismatch ends the fight (`Battle::Fail`).
-  Spectators stay off (`caps.spectators` false), no rematch in place.
+  Spectators stay off (`caps.spectators` false). Rematch in place is the app's (RoomBattle, GameBattle and the game's own
+  Restart: EMBER_MATCH_FLOW.md "Rematch in place").
 - **GGPO's assertion handler** is set by `RoomBattle::Install`, into the sidecar's crash channel (`crash: GGPO
   assertion`).
 - **`lab/DevPair` is not built**: rooms carry R3 (the private room by copied invitation is scriptable). It is wanted for

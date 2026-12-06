@@ -76,6 +76,11 @@ VTABLE(objects, itemBlrClaw, 0xE3BE74, 0xE36E44, ".?AVItemActor_BLR_Claw@Battle@
 VTABLE(objects, itemCdyKnife, 0xE3BFCC, 0xE36F9C, ".?AVItemActor_CDY_Knife@Battle@SFTK@XG@@")
 // The HUD cockpit, found by the lab's tag reader (lab/TeamWatch.cxx, which holds its offsets; both exes).
 VTABLE(objects, hudCockpit, 0xE3C744, 0xE37714, ".?AVActor@Detail@Cockpit@HUD@Battle@SFTK@XG@@")
+// The battle System's message (XG::SFTK::Battle::SystemMessage, RTTI-verified in both exes by tools/check_addresses.py):
+// {vftable, the name's 16-byte inline buffer, size, capacity}, 0x1C bytes. The game's own Rematch posts a "Restart" one
+// through the System's vf10 (vtable slot 10), whose listeners (Match::Director::vf0_o72, S 0x81CAF0 / C 0x8178F0) turn it
+// into a "MatchRestart" Request: the next game starts in the same battle. game/VersusRematch builds and posts it.
+VTABLE(objects, systemMessage, 0xE120E0, 0xE0D0B0, ".?AVSystemMessage@Battle@SFTK@XG@@")
 
 // GameMementoKey: EMBER_ROLLBACK_CORE.md section 10 ([IDA], signatures of 24 and 16 bytes). Checks and audit only.
 CODE(mementoKey, findById, 0x47E2E0, 0x47E900, "55 8B EC 51 53 57 8B 7E 08 B9 01 00 00 00 3B F9 72 3C 8B 45 08 8B 50 04")

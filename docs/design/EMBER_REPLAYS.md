@@ -36,7 +36,9 @@ launches the same battle on the same build and plays the same inputs into it. Th
 the file too (twelve bytes each, every 30 frames), so the playback can prove at each one that it is still on the
 recorded match, and say where it parted if it does not.
 
-One file is one battle (SFxT Ember has no rematch in place: each game of a set is its own match and its own file).
+One file is one game. A battle that goes on in place (both fighters chose Rematch: docs/design/EMBER_MATCH_FLOW.md
+"Rematch in place") closes the game's file with its result and starts the next game's at the restart frame, the file
+numbering its frames from 0.
 
 ## 2. The file
 

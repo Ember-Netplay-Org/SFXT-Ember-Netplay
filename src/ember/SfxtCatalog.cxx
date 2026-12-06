@@ -131,7 +131,7 @@ ember::GameCatalog MakeCatalog()
 		{roster::FighterIdOf("RYU"), roster::FighterIdOf("KAZ"), roster::FighterIdOf("CNL"), roster::FighterIdOf("NIN")},
 		static_cast<int>(kRandomStage), &FighterLocked, &AvailablePick, &NormalizePick, &ResolveStage, &FighterName, &CostumeCount, RosterOrder().data(),
 		kRoundCounts, static_cast<int>(std::size(kRoundCounts)), kRoundTimes, static_cast<int>(std::size(kRoundTimes)),
-		false, false, false, &ShownTeam, static_cast<int>(picks::kPayloadBytes), &picks::ValidSeat, &kGemRule};
+		false, true, false, &ShownTeam, static_cast<int>(picks::kPayloadBytes), &picks::ValidSeat, &kGemRule};
 }
 
 } // namespace

@@ -134,7 +134,7 @@ void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 	const FrameInputs played = GameInputs(synced, ignored);
 	run_.inputs.Played(Frame(), played);
 	diag::ScopedTimer timer(diag::OP_ENGINE_BATTLE_UPDATE);
-	game_.Advance(played, pass);
+	game_.Advance(played, PromptsOf(synced), pass);
 }
 
 void RollbackSession::Poll()

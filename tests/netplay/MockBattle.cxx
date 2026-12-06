@@ -138,7 +138,7 @@ std::uint64_t MockBattle::LiveHash(HashScope scope) const
 	return Hash(Capture(), scope);
 }
 
-void MockBattle::Advance(const FrameInputs& inputs, FramePass pass)
+void MockBattle::Advance(const FrameInputs& inputs, const FramePrompts&, FramePass pass)
 {
 	if (onAdvance_) onAdvance_(world_.frame, pass);
 	++calls_.advances;

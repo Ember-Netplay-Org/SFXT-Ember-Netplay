@@ -68,7 +68,7 @@ TEST_CASE("the catalog is usable and holds the whole roster")
 	CHECK(catalog.costumeLimit == roster::kMaxCostumes);
 	CHECK(catalog.colorLimit == looks::kColourChoices);
 	CHECK_FALSE(catalog.editions);
-	CHECK_FALSE(catalog.rematchInPlace);
+	CHECK(catalog.rematchInPlace);
 	CHECK_FALSE(catalog.stagesCanBeMissing);
 	CHECK(catalog.randomStage == catalog::kRandomStage);
 	CHECK_FALSE(catalog.validStage(catalog::kRandomStage)); // resolved before it is sent

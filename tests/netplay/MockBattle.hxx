@@ -68,7 +68,7 @@ public:
 	bool PrepareSlots(int slots, std::string* why) override;
 	bool Save(int slot, int frame) override;
 	bool Load(int slot) override;
-	void Advance(const FrameInputs& inputs, FramePass pass) override;
+	void Advance(const FrameInputs& inputs, const FramePrompts& prompts, FramePass pass) override;
 	bool InputsIgnored() const override { return world_.frame < world_.fightFrom || world_.koAt >= 0; }
 	std::uint64_t HashSlot(int slot, HashScope scope) const override;
 	void AfterFrame() override { ++calls_.afterFrames; }

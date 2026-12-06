@@ -5,7 +5,7 @@
 # cmake/sfxt_80_lab_sidecar.cmake); the library glue adds the room's match as a launch (RoomLaunch), which the battle side
 # of the adapter plays (RoomBattle, sfxt_76).
 target_sources(sfxt_game PRIVATE "${SFXT_GAME_DIR}/GameLog.cxx" "${SFXT_GAME_DIR}/MenuFlow.cxx" "${SFXT_GAME_DIR}/RequestFill.cxx"
-    "${SFXT_GAME_DIR}/VersusLaunch.cxx")
+    "${SFXT_GAME_DIR}/VersusLaunch.cxx" "${SFXT_GAME_DIR}/VersusRematch.cxx")
 target_sources(sfxt_ember PRIVATE "${SFXT_EMBER_DIR}/RoomLaunch.cxx")
 # EmberHost hooks the game's ExitProcess (its Quit leaves the room first).
 target_include_directories(sfxt_ember PRIVATE "${DETOURS_INCLUDE_DIR}")
