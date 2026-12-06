@@ -91,6 +91,29 @@ void ReplayPlayback::Poll()
 	}
 }
 
+bool ReplayPlayback::Stoppable() const
+{
+	if (!playing_ || !playing_->started || playing_->ended) return false;
+	switch (battle_->Phase()) {
+	case BattlePhase::Loaded:
+	case BattlePhase::Synchronizing:
+	case BattlePhase::Running:
+	case BattlePhase::Finished: return true;
+	case BattlePhase::Idle:
+	case BattlePhase::Armed:
+	case BattlePhase::Alone: return false;
+	}
+	return false;
+}
+
+void ReplayPlayback::Stop()
+{
+	if (!Stoppable()) return;
+	playing_->stopped = true;
+	sfxt::Log("replay: %s: stopped by the player at frame %d", playing_->name.c_str(), battle_->Session().Frame());
+	battle_->Leave(sfxt::game::LeaveReason::ReplayStopped);
+}
+
 void ReplayPlayback::Compare(Current& current) const
 {
 	const std::span<const sfxt::netplay::Checkpoint> played = battle_->Checkpoints();
@@ -110,8 +133,9 @@ ReplayPlayback::Played ReplayPlayback::Finish(const Current& current, const sfxt
 {
 	sfxt::game::DisarmLaunch();
 	const Played played{battle_->Session().Frame(), current.apartFrom};
-	sfxt::Log("replay: %s played to frame %d (%s, %zu checkpoints compared%s)", current.name.c_str(), played.frames,
-	          sfxt::battle::Name(ending.kind), current.compared, current.apartFrom ? ", apart from its recording" : ", all as recorded");
+	sfxt::Log("replay: %s played to frame %d (%s%s, %zu checkpoints compared%s)", current.name.c_str(), played.frames,
+	          sfxt::battle::Name(ending.kind), current.stopped ? ", stopped by the player" : "", current.compared,
+	          current.apartFrom ? ", apart from its recording" : ", all as recorded");
 	return played;
 }
 

@@ -15,8 +15,8 @@ The work comes in three pieces:
 
 Parity rows 38 (recording, the file) and 39 (the Replays screen) of `notes\sfxt\SFXT_SF4_PARITY_2026-12-05.md`. Seek,
 step back, takeover, the replay meter, input lanes, video export and the public archive (rows 40 to 44) stay off: their
-capabilities (`replaySeek`, `replayStop` past plain Stop, `replayTakeover`, `replayMeter`, `replayInputs`, `replayVideo`,
-`replayGameList`, `archive`) are not touched by these pieces.
+capabilities (`replaySeek`, `replayTakeover`, `replayMeter`, `replayInputs`, `replayVideo`, `replayGameList`, `archive`)
+are not touched by these pieces. `replayStop` is on: Stop watching leaves a replay before its end (section 6).
 
 ## 1. What a replay is
 
@@ -191,7 +191,10 @@ differs by seat. A replay is the third role beside the fighter and the watcher.
    colours' palette ids draw with this PC's Customize palette: presentation only), and `Arm(launch.seed)`. Its `Poll`
    starts the session on the file's frames once the battle has loaded, compares each checkpoint the battle confirms
    with the file's own (the first difference is logged once, with its frame and both hashes), and is over once the
-   main menu is back. While it plays, `RoomBattle` arms no room match and reports no live session.
+   main menu is back. While it plays, `RoomBattle` arms no room match and reports no live session. `Stop()` (Stop
+   watching, section 6) makes the battle leave before the file's end (`LeaveReason::ReplayStopped`), only while
+   `Stoppable()`: the session plays and the battle has not left (not while its Versus is still being entered). The
+   ending is then `Left`, or `Finished` once the result was played, and the playback ends as any other.
 6. Transport: none yet. No seek, no takeover, no meter. Pause, seek and step back (row 40) need snapshots on
    `SavePool`; later.
 
@@ -200,13 +203,15 @@ two-machine harness, recorded on P1 by `ReplayRecorder` from its `InputHistory` 
 then played on a fresh fake battle through `NetplayBattle` on a `ReplaySeat` with the controller held down: every
 checkpoint equal frame for frame, the same result, the battle leaves on `ReplayEnded` at the file's last frame and the
 match ends `Finished`. The same file cut where half its frames are read plays to exactly its cut, alike up to there,
-and stops. `replay_file_test.cxx` covers `Unplayable`.
+and stops. The whole file stopped a third of the way in leaves on `ReplayStopped` at that frame, alike up to there,
+with no session failure and no result, and ends `Left`. `replay_file_test.cxx` covers `Unplayable`.
 
 ## 6. The Replays service and screen (piece 3)
 
 - `SfxtReplays` (`src/ember`), the adapter's `ember::game::Replays`, replacing `NoReplays` in `SfxtGame.cxx`, with
-  `Capabilities::replays` on and nothing else (the game's replay list, video, meter, inputs, seek, takeover, stop and the
-  public archive stay off). `ProductIdentity::replayFiles = "*.sfxtreplay"` in `SfxtProduct.cxx` for Import replay.
+  `Capabilities::replays` and `replayStop` on and nothing else (the game's replay list, video, meter, inputs, seek,
+  takeover and the public archive stay off). `ProductIdentity::replayFiles = "*.sfxtreplay"` in `SfxtProduct.cxx` for
+  Import replay.
 - The folder is `src/ember/ReplayFolder`'s: `<data folder>\replays` (`FolderOf`, which the recording writes to too).
   `ArchivePath` is it, so the library's Open replay folder and each row's Show in folder work unchanged.
 - The listing: a thread of the service's own (at most every two seconds, any thread asks and reads, `StopListing` joins
@@ -223,7 +228,17 @@ and stops. `replay_file_test.cxx` covers `Unplayable`.
   refusal (the copy check's reason among them) becomes the screen's notice. `Status::logOpens` counts a playback
   started and `returns` one ended; `SfxtShell` closes Ember's menu on the first and opens it on Replays on the second,
   as SF4 Ember's overlay does around the battle log. A replay that played apart from its recording says so in the
-  notice. There is no way to stop a playback before its end yet (`replayStop` is off).
+  notice.
+- Stop watching (`replayStop`, which SFxT offers alone of the replay controls: the game has no pause menu over its
+  replays). The library's part is the offer (`replaytransport::Offer::stop` from `ReplayOffer(caps)`), as SFV Ember
+  uses it; the stop itself is the game's, as SFV's is. `SfxtReplays` publishes the playback as a
+  `replaytransport::View`: a new `session` as each replay starts and ends, `playback` from Watch to the return,
+  `armed` while `ReplayPlayback::Stoppable`, the offer. `SfxtShell` reads the keys with Ember's menu hidden: Esc with
+  the game window in front (kept from the game, pressed and released) and the XInput pad's View (a fresh press, while
+  the menu does not hold the pad), and shows "View / Esc: Stop watching" for the fight's first seconds. It asks
+  `AskReplayStop(session)`; the service's status tick (`TickPlayback`) takes the ask only for the session playing now
+  (`StopAsk`) and calls `ReplayPlayback::Stop`. The battle leaves, the main menu comes back, and the playback ends
+  through `returns` as at the file's end: Ember's menu opens on Replays.
 - Keep: `kept.txt` beside the files, the library's notes format (`platform/ReplayNotes.hxx`); the runtime calls
   `MarkKept` and lists again.
 - Import: `ImportReplayFile` copies a file that decodes into the folder (an identical file already there counts as
@@ -233,8 +248,9 @@ and stops. `replay_file_test.cxx` covers `Unplayable`.
 - Old files are never pruned automatically (the player's Keep and delete are the screen's).
 
 Tests: `SfxtShell` (`tests/ember/SfxtReplaysTests.cxx`): entries of whole, cut and torn files; the listing's order,
-marks and re-reads; Import's copies and refusals; the product's replay files. `SfxtCrashNote` for the crash note.
-The library's `ReplayScreenText` for the tag.
+marks and re-reads; Import's copies and refusals; the product's replay files; when Stop watching acts, and an ask
+taken once and only for the session it was asked under. `SfxtNetplayBattle_replay` for the battle stopped mid-replay.
+`SfxtCrashNote` for the crash note. The library's `ReplayScreenText` for the tag.
 
 ## Owners
 
@@ -248,6 +264,6 @@ The library's `ReplayScreenText` for the tag.
 | `src/ember/ReplayRecording` | a room match's file in the data folder, its writer thread, its log lines | game (writes on its thread) |
 | `src/ember/ReplayPlayback` | one replay played again: the file read and checked, its launch, its session, the comparison | game |
 | `src/ember/ReplayFolder` | the replays folder: bounded reads, each file's entry, the listing and its cache, Keep marks, Import | lister thread / game |
-| `src/ember/SfxtReplays` | the library's Replays service: the lister thread, Watch and its status, the rest delegated | game; listing any thread |
+| `src/ember/SfxtReplays` | the library's Replays service: the lister thread, Watch and its status, the published playback and Stop watching's asks, the rest delegated | game; listing and asks any thread |
 | `src/sfxt/CrashNote` | the open replay's path for the crash record's last line | game writes, crash handler reads |
 | `src/ember/RoomBattle` | when each step of the recording happens; the playback beside the room's matches | game |

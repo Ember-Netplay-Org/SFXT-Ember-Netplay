@@ -1,11 +1,13 @@
 // The replays folder as the Replays screen sees it (src/ember/ReplayFolder.hxx, docs/design/EMBER_REPLAYS.md section 6):
 // each file's entry (its date, the points, the room's names, a match of this PC's, Ended early for a file with no clean
 // end), the listing newest first with the Keep marks, files that are not replays left out, and Import's copies. On a
-// folder the test makes under the temporary folder; no game.
+// folder the test makes under the temporary folder; no game. And Stop watching (SfxtReplays.hxx): when it acts, and the
+// shell's asks.
 #include <doctest/doctest.h>
 
 #include "ReplayFixtures.hxx"
 #include "ember/ReplayFolder.hxx"
+#include "ember/SfxtReplays.hxx"
 
 #include "common/ProductIdentity.hxx"
 #include "common/ReplayProvenance.hxx"
@@ -154,4 +156,35 @@ TEST_CASE("Import replay takes SFxT Ember's replay files")
 {
 	CHECK(std::string(ember::Product().replayFiles) == "*.sfxtreplay");
 	CHECK(std::wstring(L"*") + replay::kExtension == L"*.sfxtreplay");
+}
+
+TEST_CASE("Stop watching acts while a replay's session plays, where the game offers it")
+{
+	sf4e::replaytransport::View playback;
+	playback.session = 3;
+	playback.offer.stop = true;
+	CHECK(!sfxte::StopActs(playback)); // no replay
+	playback.playback = true;
+	CHECK(!sfxte::StopActs(playback)); // its Versus still being entered, or its battle gone
+	playback.armed = true;
+	CHECK(sfxte::StopActs(playback));
+	playback.offer.stop = false;
+	CHECK(!sfxte::StopActs(playback)); // a game that does not offer it
+}
+
+TEST_CASE("A Stop watching ask is taken once, and only for the playback it was asked under")
+{
+	sfxte::StopAsk asks;
+	CHECK(!asks.Take(1)); // nothing asked
+	asks.Ask(1);
+	CHECK(asks.Take(1));
+	CHECK(!asks.Take(1)); // taken once
+	asks.Ask(1);
+	CHECK(!asks.Take(2)); // asked under the last playback: stale for this one, and dropped
+	CHECK(!asks.Take(1));
+	asks.Ask(0);
+	CHECK(!asks.Take(0)); // no session plays
+	asks.Ask(4);
+	asks.Ask(5);
+	CHECK(asks.Take(5)); // the latest ask stands
 }

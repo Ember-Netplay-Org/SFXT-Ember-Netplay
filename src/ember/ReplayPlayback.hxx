@@ -4,8 +4,8 @@
 // game data, exe, battle layout and build: replay::Unplayable), its Versus launch is made again from the main menu (the
 // fighters, costumes, gems, stage and rules, with the room's seed), and its battle plays the recorded frames under the
 // rollback core with no peer (NetplayBattle on a netplay::ReplaySeat). The battle leaves once the file's last frame is
-// played; a file that ended early stops where its frames stop. Back at the main menu the playback is over. No seek, no
-// takeover, no meter.
+// played; a file that ended early stops where its frames stop; the player's Stop watching leaves it before then (Stop).
+// Back at the main menu the playback is over. No seek, no takeover, no meter.
 //
 // The checkpoints the battle confirms are compared with the file's own as they come: a replay that plays apart from its
 // recording is logged once, with the first frame that differs. "replay:" lines in sfxt.log name the file.
@@ -33,6 +33,13 @@ public:
 	std::optional<std::string> Play(const std::filesystem::path& path);
 	// Each outer tick: the session once the battle has loaded, the checkpoints compared, the end.
 	void Poll();
+	// Stop watching (SfxtReplays: the pad's View or Esc): the battle leaves as at the file's last frame
+	// (LeaveReason::ReplayStopped), and the playback is over once the main menu is back, as after any replay. Only while
+	// Stoppable; nothing otherwise.
+	void Stop();
+	// Stop acts now: the replay's session plays and its battle has not left. Not while its Versus is still being
+	// entered (the launch would be left half made), nor once the battle leaves on its own.
+	bool Stoppable() const;
 	// A replay is being played, from Play until the main menu is back after its battle.
 	bool Playing() const { return playing_.has_value(); }
 	// Installed: replays can be played.
@@ -54,6 +61,7 @@ private:
 		std::size_t compared = 0;                  // the battle's checkpoints compared so far
 		std::optional<int> apartFrom;              // the first checkpoint that differed (logged once)
 		bool started = false;                      // the session started on the frames
+		bool stopped = false;                      // the player stopped it (Stop), for the log
 		std::optional<sfxt::battle::Ending> ended; // the battle ended; over once the main menu is back
 	};
 	void Compare(Current& current) const;

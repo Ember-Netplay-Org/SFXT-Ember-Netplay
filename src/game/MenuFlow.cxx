@@ -67,6 +67,7 @@ const char* Describe(LeaveReason reason) {
 	case LeaveReason::LaunchFault: return "launch fault";
 	case LeaveReason::Developer: return "developer";
 	case LeaveReason::ReplayEnded: return "the replay ended";
+	case LeaveReason::ReplayStopped: return "the player stopped the replay";
 	}
 	return "?";
 }

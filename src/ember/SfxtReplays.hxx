@@ -12,7 +12,18 @@
 //   Keep          kept.txt in the folder (the runtime calls MarkKept)
 //   Show in folder, Open folder   the library's services, on ArchivePath
 //   Import        a .sfxtreplay the player hands over (Product().replayFiles), copied into the folder
+//   Stop watching while a replay plays, the pad's View or Esc (Capabilities::replayStop, which SFxT's replay player
+//                 offers alone of the replay controls: the game has no pause menu over its replays). The service
+//                 publishes the playback (Playback(): a replaytransport::View with its session and the offer, armed
+//                 while Stop acts); the shell reads the keys and asks (AskReplayStop), and the service's status tick
+//                 stops it (ReplayPlayback::Stop). The replay then ends as at its last frame: Ember's menu comes back
+//                 on Replays
 // Nothing else: no game replay list, video, meter, inputs, seek, takeover, sets or public archive (each capability off).
+
+#include "common/ReplayTransport.hxx"
+
+#include <atomic>
+#include <cstdint>
 
 namespace ember::game {
 class Replays;
@@ -21,5 +32,28 @@ class Replays;
 namespace sfxte {
 
 ember::game::Replays& SfxtReplaysService();
+
+// Stop watching acts on `playback` (the runtime snapshot's replays.playback): a replay's session plays (View::armed)
+// and the game offers it (Offer::stop).
+inline bool StopActs(const sf4e::replaytransport::View& playback)
+{
+	return playback.playback && playback.armed && playback.offer.stop;
+}
+
+// Stop watching asked under a playback's session (View::session), as the asker read it: any thread asks, and the
+// service takes the ask for the session that plays now, so one made under an earlier playback never stops a later one.
+// Taken once; sessions count from 1.
+class StopAsk {
+public:
+	void Ask(std::uint32_t session) { asked_.store(session); }
+	bool Take(std::uint32_t playing) { return asked_.exchange(0) == playing && playing != 0; }
+
+private:
+	std::atomic<std::uint32_t> asked_{0};
+};
+
+// The shell's Stop watching (the pad's View, Esc) for the playback whose session it read; the service's next status
+// tick stops it if it still plays. Any thread.
+void AskReplayStop(std::uint32_t session);
 
 } // namespace sfxte
