@@ -23,6 +23,7 @@
 
 #include "common/GameCatalog.hxx"
 #include "common/Localization.hxx"
+#include "common/XInputLayerThread.hxx"
 #include "common/sf4e__NetplayConfig.hxx"
 #include "platform/HelperProcess.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
