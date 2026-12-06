@@ -142,7 +142,11 @@ a file the match left empty is deleted through its own handle (`FileDispositionI
    `platform/ProblemReport`, `LogLimit` 192 KB, plus `sfxt-crash.log`), so **the report names the replay file**, and we
    can ask the player for exactly that file. No change to the report intake or its multipart format: the name travels
    in the log text the report already sends. A match's own lines (checkpoints every half second, the 15 s `net:` lines)
-   stay far inside that limit for any match length a player plays.
+   come to about 8 KB a minute, so the launch's line stays in the tail for some twenty minutes of fighting, but other
+   lines (a chatty pad, the lab) can push it out. So while a file is open the crash record names it too:
+   `src/sfxt/CrashNote.hxx` holds the open file's path (set and cleared by `ReplayRecording`, a fixed buffer the
+   handler reads with no lock or heap), and `CrashRecord` logs `crash: this match's replay, ended early: <path>` after
+   its own lines, the last lines of the log, always in the tail.
 2. The Replays screen (piece 3) lists the file with its "ended early" mark, and Show in folder opens the folder with it,
    so the player can attach it wherever we talk (Discord, a GitHub issue).
 3. `sfxt.log` moves to `sfxt.prev.log` at the next start. The launcher's automatic crash report reads the log of the run
@@ -200,20 +204,37 @@ and stops. `replay_file_test.cxx` covers `Unplayable`.
 
 ## 6. The Replays service and screen (piece 3)
 
-- `SfxtReplays` (`src/ember`), the adapter's `ember::game::Replays`, replacing `NoReplays` in `SfxtGame.cxx`:
-  `ArchivePath` = the recording's folder (an accessor on `RoomBattle` added then); the listing (`WantListing`, `LatestListing`) on a thread of its own
-  reading each file's header, session, result and end (`Decode`, bounded by the file limits); `Start` arms piece 2's
-  playback from the main menu; `MarkKept` as SF4's; Import takes a `.sfxtreplay` into the folder.
-- `SfxtCapabilities`: `replays = true`; `ProductIdentity::replayFiles = "*.sfxtreplay"` in `SfxtProduct.cxx`. Nothing
-  else: seek, takeover, meter, inputs, video, game list and archive stay off.
-- The "ended early" mark: the library's `platform::replays::ArchivedReplay` has no field for it today. Either a field
-  there (a library change, with SF4 and SFV leaving it false: their files always end) or the entry's `label` carrying it.
-  Open question for piece 3; the field is the cleaner one.
-- The listing shows each side's point fighter as the portrait (`header.teams[side].point`), the names from the Session
-  record, the score from the Result, the length from the frames.
-- A file being written (the match in progress, or a crash's leftover from a game still running elsewhere) lists as
-  ended early until it has an end; the screen reads files shared for reading, so listing never blocks the recording.
+- `SfxtReplays` (`src/ember`), the adapter's `ember::game::Replays`, replacing `NoReplays` in `SfxtGame.cxx`, with
+  `Capabilities::replays` on and nothing else (the game's replay list, video, meter, inputs, seek, takeover, stop and the
+  public archive stay off). `ProductIdentity::replayFiles = "*.sfxtreplay"` in `SfxtProduct.cxx` for Import replay.
+- The folder is `src/ember/ReplayFolder`'s: `<data folder>\replays` (`FolderOf`, which the recording writes to too).
+  `ArchivePath` is it, so the library's Open replay folder and each row's Show in folder work unchanged.
+- The listing: a thread of the service's own (at most every two seconds, any thread asks and reads, `StopListing` joins
+  it) runs `FolderListing::List`: every `.sfxtreplay` in the folder (no subfolders), newest first. A file is read and
+  decoded again only when its size or time changed. `EntryOf` makes each entry: the date of the launch, each side's
+  point fighter as the portrait (`header.teams[side].point`: the roster's id, which is the catalog's), the names from
+  the Session record, Played (only a fighter records), and `endedEarly` (`replay::EndedEarly`). Files that are not
+  replays are left out. No summary yet: the library's is SF4's inputs summary (looks, Ultras), which SFxT's teams do
+  not fit; the score and length on the row are a follow-up.
+- The ended-early mark is a field on the library's `platform::replays::ArchivedReplay` (`sfxt/beta17`, "Replays: a
+  replay that ended early is marked on its row"): the row's tag "Ended early", and its Show in folder says to send the
+  file with a problem report. SF4 and SFV never set it.
+- Watch: `Start(Watch)` plays the file through `RoomBattle::Playback()` (section 5) from the main menu out of a room; a
+  refusal (the copy check's reason among them) becomes the screen's notice. `Status::logOpens` counts a playback
+  started and `returns` one ended; `SfxtShell` closes Ember's menu on the first and opens it on Replays on the second,
+  as SF4 Ember's overlay does around the battle log. A replay that played apart from its recording says so in the
+  notice. There is no way to stop a playback before its end yet (`replayStop` is off).
+- Keep: `kept.txt` beside the files, the library's notes format (`platform/ReplayNotes.hxx`); the runtime calls
+  `MarkKept` and lists again.
+- Import: `ImportReplayFile` copies a file that decodes into the folder (an identical file already there counts as
+  held; a different one of the same name gets `_2` and on), through the library's own import queue.
+- A file being written (the match in progress, or a crash's leftover) lists as ended early until it has an end; the
+  recording opens its file shared for reading, so listing never blocks it.
 - Old files are never pruned automatically (the player's Keep and delete are the screen's).
+
+Tests: `SfxtShell` (`tests/ember/SfxtReplaysTests.cxx`): entries of whole, cut and torn files; the listing's order,
+marks and re-reads; Import's copies and refusals; the product's replay files. `SfxtCrashNote` for the crash note.
+The library's `ReplayScreenText` for the tag.
 
 ## Owners
 
@@ -226,4 +247,7 @@ and stops. `replay_file_test.cxx` covers `Unplayable`.
 | `src/battle/ReplayRecorder` | one recording into a sink: batches, checkpoints with their batch, the end | game |
 | `src/ember/ReplayRecording` | a room match's file in the data folder, its writer thread, its log lines | game (writes on its thread) |
 | `src/ember/ReplayPlayback` | one replay played again: the file read and checked, its launch, its session, the comparison | game |
+| `src/ember/ReplayFolder` | the replays folder: bounded reads, each file's entry, the listing and its cache, Keep marks, Import | lister thread / game |
+| `src/ember/SfxtReplays` | the library's Replays service: the lister thread, Watch and its status, the rest delegated | game; listing any thread |
+| `src/sfxt/CrashNote` | the open replay's path for the crash record's last line | game writes, crash handler reads |
 | `src/ember/RoomBattle` | when each step of the recording happens; the playback beside the room's matches | game |

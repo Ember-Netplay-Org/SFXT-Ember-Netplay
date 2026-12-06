@@ -35,6 +35,16 @@ public:
 	void Poll();
 	// A replay is being played, from Play until the main menu is back after its battle.
 	bool Playing() const { return playing_.has_value(); }
+	// Installed: replays can be played.
+	bool Ready() const { return battle_ != nullptr; }
+
+	// How the last replay played, once it is over: the frame it ended on, and the first checkpoint that differed from
+	// its recording, if one did. Taken once.
+	struct Played {
+		int frames = 0;
+		std::optional<int> apartFrom;
+	};
+	std::optional<Played> TakePlayed();
 
 private:
 	// The replay being played.
@@ -42,16 +52,17 @@ private:
 		std::string name;                          // the file's name, for the log
 		sfxt::replay::Replay replay;               // its frames move into the session when the battle has loaded
 		std::size_t compared = 0;                  // the battle's checkpoints compared so far
-		bool apart = false;                        // a checkpoint differed (logged once)
+		std::optional<int> apartFrom;              // the first checkpoint that differed (logged once)
 		bool started = false;                      // the session started on the frames
 		std::optional<sfxt::battle::Ending> ended; // the battle ended; over once the main menu is back
 	};
 	void Compare(Current& current) const;
-	void Finish(const Current& current, const sfxt::battle::Ending& ending);
+	Played Finish(const Current& current, const sfxt::battle::Ending& ending);
 
 	sfxt::battle::NetplayBattle* battle_ = nullptr;
 	std::string battleId_;
 	std::optional<Current> playing_;
+	std::optional<Played> played_;
 };
 
 } // namespace sfxte

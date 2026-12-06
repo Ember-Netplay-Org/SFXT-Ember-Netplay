@@ -1,9 +1,11 @@
 // A room match's replay file (ReplayRecording.hxx).
 #include "ember/ReplayRecording.hxx"
 
+#include "ember/ReplayFolder.hxx"
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtPick.hxx"
 #include "game/BattleAddresses.hxx"
+#include "sfxt/CrashNote.hxx"
 #include "sfxt/GameData.hxx"
 #include "sfxt/Sfxt.hxx"
 #include "Version.hxx"
@@ -127,7 +129,7 @@ replay::End EndOf(const sfxt::battle::Ending& ending, const sfxt::netplay::Rollb
 
 void ReplayRecording::SetDataDir(const std::filesystem::path& dataDir)
 {
-	folder_ = dataDir.empty() ? std::filesystem::path() : dataDir / "replays";
+	folder_ = replays::FolderOf(dataDir);
 	if (folder_.empty()) sfxt::Log("replay: no data folder: room matches are not recorded");
 }
 
@@ -159,6 +161,7 @@ void ReplayRecording::Begin(const RoomMatch& room, const sfxt::game::BattleLaunc
 		return;
 	}
 	sfxt::Log("replay: recording %s", path_.filename().string().c_str());
+	sfxt::crash::RecordingReplay().Set(path_.wstring()); // a crash from now on names it last in the log
 }
 
 void ReplayRecording::Session(const sfxt::netplay::Seat& seat)
@@ -231,6 +234,7 @@ bool ReplayRecording::Queue(std::string_view bytes)
 void ReplayRecording::Close(bool keep)
 {
 	if (!file_) return;
+	sfxt::crash::RecordingReplay().Clear();
 	writer_.Submit([file = file_, keep]() -> JobThread::Apply {
 		if (!keep) {
 			FILE_DISPOSITION_INFO dispose{TRUE};

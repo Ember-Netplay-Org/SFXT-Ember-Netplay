@@ -76,6 +76,8 @@ public:
 	}
 	// Replays played again on the room's battle, between the room's matches (the Replays screen's).
 	ReplayPlayback& Playback() { return playback_; }
+	// Where the room's matches are recorded (<data folder>\replays), set as Install starts; empty before.
+	const std::filesystem::path& ReplaysFolder() const { return replay_.Folder(); }
 
 	// ember::game::Battle
 	Entry Enter() override;

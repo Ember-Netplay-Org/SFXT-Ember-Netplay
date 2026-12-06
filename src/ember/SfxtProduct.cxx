@@ -123,8 +123,8 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 	L"sfxt-crash.log",
 	L"sfxt-crash-",
 	kLocaleOverlays,
-	// No replays.
-	"",
+	// The room matches' replays (docs/design/EMBER_REPLAYS.md): Import replay takes these.
+	"*.sfxtreplay",
 	// Friends live on SF4 Ember's production bridge, the account service every Ember game shares, so a player has one
 	// friend list in all of them (netplay/AccountRoutes.hxx says which request goes where); rooms, rankings, points and
 	// the player's own card stay on SFxT's bridge. The build sets it (cmake/sfxt_70_ember_shell.cmake, from the

@@ -7,7 +7,9 @@
 // the frames after every tick, the result, the end.
 //
 // Its "replay:" lines in sfxt.log name the file. A crash or problem report carries that log, so it says which replay to
-// ask the player for; the Replays screen lists the file, marked as ended early when it has no clean end.
+// ask the player for; while a file is open a crash's own "crash:" lines name it too, last in the log (sfxt/CrashNote),
+// so the report's tail of the log holds it however long the match logged. The Replays screen lists the file, marked as
+// ended early when it has no clean end, with Show in folder to pick it up.
 //
 // A match that ends without one frame recorded (dropped before its battle, a session that never ran) leaves no file.
 // A watching copy (docs/design/EMBER_SPECTATE.md) records nothing: the fighters' copies hold the match's replay.
@@ -34,6 +36,8 @@ class ReplayRecording {
 public:
 	// Where replays go, once at the install: `dataDir`\replays. An empty `dataDir`: none are recorded (logged).
 	void SetDataDir(const std::filesystem::path& dataDir);
+	// The replays folder (ReplayFolder's FolderOf), empty before SetDataDir or without a data folder.
+	const std::filesystem::path& Folder() const { return folder_; }
 
 	// The room's match was launched (`launch`, built from `room`): a new file with its header. `battleId` is the rollback
 	// state's layout (BattleGame::BuildId). Nothing is recorded when the file cannot be made (logged).

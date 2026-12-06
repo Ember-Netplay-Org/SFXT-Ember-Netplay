@@ -9,6 +9,7 @@
 #include "ember/SfxtOverlay.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtPads.hxx"
+#include "ember/SfxtReplays.hxx"
 #include "ember/SfxtRoomBuild.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtShell.hxx"
@@ -238,6 +239,9 @@ public:
 // input lanes (the lab's words: SfxtTrainingLab), and the guard pose before a hit drawn apart from blockstun
 // (SfxtMeterSample: the guard pose states against the Guard state). Watching a table's games is on: a room's Watch and
 // its queue, whose members watch the game they wait out (ember/RoomWatch, docs/design/EMBER_SPECTATE.md, "The room: watchers and the seat queue", caps.spectators).
+// Replays are on (SfxtReplays, docs/design/EMBER_REPLAYS.md section 6): the Replays screen lists every room match this PC
+// fought, watches one again, keeps it and shows its file; the game's replay list, video, meter, inputs, seek, takeover and
+// the public archive stay off.
 Capabilities SfxtCapabilities()
 {
 	Capabilities caps;
@@ -247,6 +251,7 @@ Capabilities SfxtCapabilities()
 	caps.trainingFeatures.inputHistory = true;
 	caps.trainingFeatures.classicInputs = true;
 	caps.trainingFeatures.proximityGuard = true;
+	caps.replays = true;
 	return caps;
 }
 
@@ -260,11 +265,10 @@ SfxtGameState s_state;
 SfxtInput s_input;
 SfxtPreferences s_preferences;
 SfxtServices s_services;
-NoReplays s_replays;
 NoThemes s_themes;
 NoMusic s_music;
 const Adapter s_game = {SfxtCapabilities(), kSfxtDelayBands, s_state, RoomBattles(), s_input, s_preferences, s_services,
-	SfxtTrainingService(), s_replays, s_themes, s_music};
+	SfxtTrainingService(), SfxtReplaysService(), s_themes, s_music};
 
 } // namespace
 
