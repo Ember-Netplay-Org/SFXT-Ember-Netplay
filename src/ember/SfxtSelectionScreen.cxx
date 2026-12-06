@@ -186,6 +186,7 @@ struct PageView {
 	std::vector<std::pair<std::string, std::string>> tabs;
 	std::vector<sf4e::ui::SelectionImage> tabPictures;
 	int tab = -1;
+	std::vector<sf4e::ui::v2::HeaderChip> headerChips;
 };
 
 // The page on the menu with `status` on the status line; what the player did.
@@ -197,6 +198,7 @@ MenuAction ShowPage(sf4e::ui::GameMenu& menu, const PageView& view, const std::s
 	menu.tabs = view.tabs;
 	menu.tabPictures = view.tabPictures;
 	menu.tab = view.tab;
+	menu.headerChips = view.headerChips;
 	return menu.Draw(view.title.c_str(), view.entries, status.c_str(), view.detail, 1, {}, view.body);
 }
 
@@ -267,6 +269,7 @@ PickPage PickPageOf(std::string_view screen)
 // What the gem pages (the Gems page, the editor and its list) read this frame.
 struct GemFrame {
 	const gemchoice::Session& session;
+	const PlayerPick& pick;
 	const gemchoice::TeamSets& own;
 	const std::vector<gemchoice::Card>& cards;
 	const gemtext::Words& words;
@@ -276,49 +279,63 @@ struct GemFrame {
 	std::vector<sf4e::ui::LegendHint> hints;
 };
 
-// The Gems page: a card per fighter's sets, with the focused card's edit hint first on Y.
+// The parent's hints with the page's own Y first, where it has one.
+std::vector<sf4e::ui::LegendHint> WithOwnOptions(std::vector<sf4e::ui::LegendHint> hints, const char* label)
+{
+	if (label)
+		if (std::optional<sf4e::ui::LegendHint> own = sf4e::ui::ShortcutHint(sf4e::ui::MenuInput::Options, label))
+			hints.insert(hints.begin(), std::move(*own));
+	return hints;
+}
+
+// The Gems page: the shown fighter's cards under a tab per fighter, with the focused card's edit hint first on Y. The
+// pane says what the status line would, so the status line keeps to notices.
 PageView GemCardsPage(const GemFrame& frame, sf4e::ui::MenuNavigation& nav)
 {
 	PageView view;
 	view.title = pickpages::words::kGems;
 	view.entries = gemchoice::Entries(frame.cards, frame.words, frame.editable);
-	view.status = DetailOf(view.entries, nav.Focus());
-	view.hints = frame.hints;
 	const gemchoice::Card* focused = gemchoice::CardWithId(frame.cards, nav.Focus());
-	if (const char* hint = focused && frame.editable ? gemchoice::EditHint(*focused) : nullptr)
-		if (std::optional<sf4e::ui::LegendHint> edit = sf4e::ui::ShortcutHint(sf4e::ui::MenuInput::Options, hint))
-			view.hints.insert(view.hints.begin(), std::move(*edit));
+	view.hints = WithOwnOptions(frame.hints, focused && frame.editable ? gemchoice::EditHint(*focused) : nullptr);
+	view.tabs = gemchoice::FighterTabs(frame.pick);
+	view.tab = gemchoice::TabOf(frame.session);
 	view.body = [&frame](const std::vector<MenuEntry>& shown, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
 	                     const sf4e::ui::MenuVisualFeedback&) { gemdraw::DrawChoiceCards(shown, navigation, action, height, frame.cards); };
 	return view;
 }
 
-// The editor: the set's rows and the set's pane.
-PageView GemSetsPage(const GemFrame& frame, sf4e::ui::MenuNavigation& nav)
+// The editor: the set's rows and the set's pane, the header saying how saving goes.
+PageView GemSetsPage(const GemFrame& frame, sf4e::ui::MenuNavigation&)
 {
 	PageView view;
 	view.title = EditorTitle(frame.session, frame.own, true);
 	view.entries = gempages::SetRows(frame.edited, frame.words, frame.editable);
-	view.status = DetailOf(view.entries, nav.Focus());
 	view.hints = frame.hints;
-	view.paneWidth = pickdraw::kPaneWidth;
-	view.detail = [&frame](const std::string&) { gemdraw::DrawSetPane(frame.session.editing, frame.edited); };
+	view.headerChips = {gemdraw::SaveChip(frame.session.saved)};
+	view.body = [&frame](const std::vector<MenuEntry>& shown, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
+	                     const sf4e::ui::MenuVisualFeedback&) {
+		gemdraw::DrawSetPage(shown, navigation, action, height, frame.session.editing, frame.edited);
+	};
 	return view;
 }
 
-// The editor's list: every gem, under its kind's tabs, and the focused gem's pane.
+// The editor's list: the search, every gem it finds under its kind's tabs, and the focused row's pane.
 PageView GemListPage(const GemFrame& frame, sf4e::ui::MenuNavigation& nav)
 {
 	PageView view;
 	view.title = EditorTitle(frame.session, frame.own, false);
-	view.entries = gempages::ListRows(frame.session.editing, frame.edited, ListedGems(), frame.editable);
-	view.status = DetailOf(view.entries, nav.Focus());
-	view.hints = frame.hints;
-	view.paneWidth = pickdraw::kPaneWidth;
+	view.entries = gempages::ListRows(frame.session.editing, frame.edited, ListedGems(), gempages::Query(frame.session.editing, nav), frame.editable);
+	view.hints = WithOwnOptions(frame.hints, gempages::kSearchHint);
+	view.headerChips = {gemdraw::SaveChip(frame.session.saved)};
 	view.tabs = gempages::ListTabs(frame.words);
 	view.tabPictures = gemdraw::TabPictures();
 	view.tab = gempages::TabOf(frame.session.editing);
-	view.detail = [&frame](const std::string& focus) { gemdraw::DrawListPane(frame.session.editing, frame.edited, focus); };
+	view.body = [&frame](const std::vector<MenuEntry>& shown, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
+	                     const sf4e::ui::MenuVisualFeedback&) {
+		const gempages::Editing& editing = frame.session.editing;
+		gemdraw::DrawListPage(shown, navigation, action, height,
+			{ListedGems(), editing, frame.edited, std::string(gempages::Query(editing, navigation))});
+	};
 	return view;
 }
 
@@ -442,15 +459,25 @@ void PickScreen::DrawGems(const std::string& screen, bool editable, const std::v
 	const PlayerPick pick = CurrentPick(whose_);
 	const gems::Rule rule = savegems::TableRule();
 	const gemchoice::TeamSets own{GemSetsOf(pick.team.point.id), GemSetsOf(pick.team.partner.id)};
-	const std::vector<gemchoice::Card> cards = gemchoice::Cards(pick, own, rule);
-	const GemFrame frame{gems_, own, cards, gemtext::GameWords(), gemchoice::EditedSet(gems_, own), editable, WithoutOptions(hints)};
+	if (screen == gemchoice::kPage) gemchoice::Follow(gems_, nav.Focus());
+	const std::vector<gemchoice::Card> cards = gemchoice::Cards(pick, own, rule, gems_.slot);
+	const GemFrame frame{gems_, pick, own, cards, gemtext::GameWords(), gemchoice::EditedSet(gems_, own), editable, WithoutOptions(hints)};
 	const PageView view = GemPageOf(screen)(frame, nav);
-	const MenuAction action = ShowPage(menu_, view, StatusNow(view.status));
-	// The parent's shortcuts go on to it, all but Y (the page's own) and a tab of the list.
+	const MenuAction action = ShowPage(menu_, view, StatusNow({}));
+	// The parent's shortcuts go on to it, all but Y (the page's own) and a tab of the page.
 	if (action.kind == MenuAction::Shortcut && action.id.empty() && action.delta != sf4e::ui::MenuInput::Options)
 		sf4e::ui::ForwardMenuAction(action);
 	const gemchoice::Outcome outcome = gemchoice::Answer(action, screen, nav, gems_, state_, {pick, own, rule, editable, cards});
-	if (outcome.set && !SetGemSet(gems_.editing.fighter, gems_.editing.set, *outcome.set)) Notice("This set could not be saved.");
+	// Every change is stored as it is made, and the status line says where it went.
+	if (outcome.set) {
+		const bool stored = SetGemSet(gems_.editing.fighter, gems_.editing.set, *outcome.set);
+		gems_.saved = stored ? gempages::SaveState::Saved : gempages::SaveState::Failed;
+		Notice(stored ? gempages::SavedLine(gems_.editing.set, *outcome.set) : "This set could not be saved.");
+	}
+	if (outcome.search) {
+		nav.Focus(gempages::kSearchRow, view.entries);
+		nav.Choose(view.entries);
+	}
 	if (outcome.pick) SetPick(*outcome.pick, whose_);
 	if (outcome.copyFromSave) Notice(gemchoice::CopiedLine(savegems::CopyFromGameSave()));
 	if (!outcome.notice.empty()) Notice(outcome.notice);
