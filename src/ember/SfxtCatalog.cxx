@@ -140,9 +140,12 @@ const std::vector<std::int64_t>& VersusStageChoices()
 {
 	static const std::vector<std::int64_t> choices = [] {
 		std::vector<std::int64_t> all;
-		for (int stage = 0; stage < roster::StageCount(); ++stage) {
+		const auto add = [&all](int stage) {
 			for (const roster::Floors floors : roster::FloorChoices(stage)) all.push_back(roster::StageChoice(stage, floors));
-		}
+		};
+		for (const int stage : RandomStages()) add(stage);
+		for (int stage = 0; stage < roster::StageCount(); ++stage)
+			if (roster::StageAt(stage)->kind == roster::StageKind::Training) add(stage);
 		return all;
 	}();
 	return choices;

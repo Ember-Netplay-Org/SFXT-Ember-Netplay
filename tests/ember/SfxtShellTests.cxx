@@ -148,6 +148,7 @@ TEST_CASE("Versus stages are packed with their floor choices: all floors, then e
 	const std::vector<std::int64_t>& choices = catalog::VersusStageChoices();
 	CHECK(choices.size() == floors);
 	CHECK(roster::VersusStageOf(choices.front())->floors == Floors::All()); // the default
+	CHECK(roster::VersusStageOf(choices.front())->stage != roster::StageIdOf("TRN")); // a fresh pick is not on the Training stage
 	for (const std::int64_t choice : choices) {
 		CAPTURE(choice);
 		CHECK(catalog.validStage(choice));

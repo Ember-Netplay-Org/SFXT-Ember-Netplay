@@ -18,8 +18,9 @@ namespace sfxte::catalog {
 // choice only, never valid on the wire.
 inline constexpr std::int64_t kRandomStage = 255;
 
-// Every stage choice (roster::StageChoice), in const.lua's order, each stage's All floors first and then its
-// fixed floors (a stage with more than one): what the stage row steps through. The first is the default.
+// Every stage choice (roster::StageChoice), in const.lua's order with the Training stage last (as the game's own stage
+// board places it), each stage's All floors first and then its fixed floors (a stage with more than one): what the
+// stage row steps through. The first is the default, so a fresh or unreadable pick never lands on the Training stage.
 const std::vector<std::int64_t>& VersusStageChoices();
 // "Mishima Estate" (all floors), or "Mishima Estate, floor 2" for a fixed floor; empty for a choice Versus lacks
 // (Random's name is the shared catalog's word, ui::StageLabel).
