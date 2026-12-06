@@ -99,7 +99,7 @@ private:
 	}
 
 	void Compare(const sfxt::battle::NetplayBattle& battle, const sf4e::SessionClient& client, std::map<int, BattleHashV2>& remote) {
-		const verification::Mismatch outcome = verification::MismatchOf(battle.Session().Watching(), forced_.has_value());
+		const sfxte::verification::Mismatch outcome = sfxte::verification::MismatchOf(battle.Session().Watching(), forced_.has_value());
 		sf4e::statehash::ReconcileRemoteHashes(
 			remote, battle.Session().LastConfirmedFrame(),
 			[this](int frame) -> const Local* {
