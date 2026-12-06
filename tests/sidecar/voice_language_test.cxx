@@ -2,6 +2,7 @@
 #include "net/VoiceLanguage.hxx"
 #include "test_support.hxx"
 
+using sfxt::net::InterfaceLanguage;
 using sfxt::net::JapaneseVoices;
 using sfxt::net::SeedLanguage;
 
@@ -25,5 +26,18 @@ int main() {
 	CHECK(Same(SeedLanguage(nullptr, nullptr), "ENG"));
 	for (const char* registry : {"1041", "1033", "1036", static_cast<const char*>(nullptr)})
 		CHECK(JapaneseVoices(SeedLanguage(nullptr, registry), nullptr) == JapaneseVoices(nullptr, registry));
+	// The game's language as Ember's interface names it: the same three letters where both games have the language.
+	CHECK(Same(InterfaceLanguage("JPN"), "JPN"));
+	CHECK(Same(InterfaceLanguage("ENG"), "ENG"));
+	CHECK(Same(InterfaceLanguage("GER"), "GER"));
+	CHECK(Same(InterfaceLanguage("POR"), "BRA")); // Ember's one Portuguese is Brazilian
+	CHECK(Same(InterfaceLanguage("CHS"), "CHI")); // Simplified Chinese
+	CHECK(Same(InterfaceLanguage("CHT"), ""));    // Ember has no Traditional Chinese: Automatic to Windows
+	CHECK(Same(InterfaceLanguage("XYZ"), ""));    // a name the game does not know
+	CHECK(Same(InterfaceLanguage(nullptr), ""));
+	for (const char* name : sfxt::net::kGameLanguages) {
+		const char* code = InterfaceLanguage(name);
+		CHECK(!code || strlen(code) == 0 || strlen(code) == 3);
+	}
 	return 0;
 }
