@@ -2,9 +2,9 @@
 #include "pads/GameImports.hxx"
 
 #include "pads/PadRecord.hxx"
-#include "pads/PadSlots.hxx"
 #include "sfxt/Sfxt.hxx"
 
+#include "common/XInputLayer.hxx"
 #include "sf4e/sf4e__DirectInputFilter.hxx"
 #include "sf4e/sf4e__ImportPatch.hxx"
 
@@ -18,6 +18,8 @@
 namespace sfxt::pads {
 
 namespace {
+
+namespace layer = sf4e::gamepads::xinput_layer;
 
 using GetState_t = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 using SetState_t = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
@@ -35,7 +37,7 @@ std::atomic<void*> s_getCapabilities{nullptr};
 DWORD WINAPI GetState(DWORD user, XINPUT_STATE* state)
 {
 	const auto original = reinterpret_cast<GetState_t>(s_getState.load());
-	const DWORD result = FillState(static_cast<int>(user), state) ? ERROR_SUCCESS : original(user, state);
+	const DWORD result = layer::FillState(static_cast<int>(user), state) ? ERROR_SUCCESS : original(user, state);
 	Record(static_cast<int>(user), result == ERROR_SUCCESS && state ? &state->Gamepad : nullptr);
 	return result;
 }
@@ -44,14 +46,14 @@ DWORD WINAPI GetState(DWORD user, XINPUT_STATE* state)
 // thread, which turns its pad's motors.
 DWORD WINAPI SetState(DWORD user, XINPUT_VIBRATION* vibration)
 {
-	if (vibration && SetMotors(static_cast<int>(user), *vibration)) return ERROR_SUCCESS;
+	if (vibration && layer::SetMotors(static_cast<int>(user), *vibration)) return ERROR_SUCCESS;
 	return reinterpret_cast<SetState_t>(s_setState.load())(user, vibration);
 }
 
 // Asked when a slot comes or goes (S 0x581330): a slot the layer holds is a wired gamepad.
 DWORD WINAPI GetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABILITIES* capabilities)
 {
-	if (FillCapabilities(static_cast<int>(user), capabilities)) return ERROR_SUCCESS;
+	if (layer::FillCapabilities(static_cast<int>(user), capabilities)) return ERROR_SUCCESS;
 	return reinterpret_cast<GetCapabilities_t>(s_getCapabilities.load())(user, flags, capabilities);
 }
 
@@ -59,7 +61,7 @@ DWORD WINAPI GetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABILITIES* capab
 std::string ServedPads()
 {
 	std::string names;
-	for (const sf4e::gamepads::Pad& pad : PublishedPads()) {
+	for (const sf4e::gamepads::Pad& pad : layer::PublishedPads()) {
 		if (pad.status != sf4e::gamepads::Status::Slotted) continue;
 		names += (names.empty() ? "'" : ", '") + pad.identity.name + "'";
 	}
@@ -71,9 +73,9 @@ std::string ServedPads()
 HRESULT WINAPI CreateDirectInput(HINSTANCE instance, DWORD version, REFIID iid, void** out, IUnknown* outer)
 {
 	const ULONGLONG asked = GetTickCount64();
-	WaitUntilSettled();
+	layer::WaitUntilSettled();
 	Log("pads: the game makes its DirectInput after %llu ms waiting for the controller layer (%s); copies left out: %s",
-		GetTickCount64() - asked, Describe(CurrentLayerState()), ServedPads().c_str());
+		GetTickCount64() - asked, layer::Describe(layer::CurrentLayerState()), ServedPads().c_str());
 	return sf4e::DirectInputFilter::Create(instance, version, iid, out, outer);
 }
 
@@ -94,7 +96,7 @@ bool PatchGameImports()
 bool PhysicalPadConnected(int slot)
 {
 	const auto original = reinterpret_cast<GetState_t>(s_getState.load());
-	if (!original || slot < 0 || slot >= kSlots) return false;
+	if (!original || slot < 0 || slot >= layer::kSlots) return false;
 	XINPUT_STATE state{};
 	return original(static_cast<DWORD>(slot), &state) == ERROR_SUCCESS;
 }

@@ -1,7 +1,7 @@
 #pragma once
 
 // The pads Ember's shell reads in SFxT: XInput's four slots as the game last read them (pads/PadRecord), in the library's
-// layouts (common/PadKind.hxx). The controller layer (pads/PadSlots) answers a slot no real XInput pad holds with a
+// layouts (common/PadKind.hxx). The controller layer (common/XInputLayer) answers a slot no real XInput pad holds with a
 // PlayStation or Switch pad, or a DirectInput stick, so every pad the game plays with reads here too. The keyboard
 // reaches Ember's menu through the window's messages (the overlay), so it needs no reading here. Any thread.
 

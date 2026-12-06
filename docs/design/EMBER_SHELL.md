@@ -128,11 +128,12 @@ Room on screen: ImGui lays out in the game's backbuffer pixels (`ImGui_ImplWin32
   they see what the game sees. The menu's device is the slot pressed last, else the first connected slot, else the
   keyboard. Its directions (D-pad or left stick) and its A, B, Start and View go through the runtime's menu sample
   (`Input::ReadController`).
-- **The controller layer (src/pads).** SFV Ember's model: SDL3 runs on a thread of its own (`pads/LayerThread`) and
+- **The controller layer (the library's `common/XInputLayer`; SFxT's hook site in src/pads).** SFV Ember's model:
+  SDL3 runs on a thread of its own (`common/XInputLayerThread`, in `ember_sdl_pads`) and
   reads every pad the game does not read through XInput itself (a PlayStation or Switch pad, a stick in its PlayStation
   or DirectInput mode). The library's `Slots` places each in an XInput slot no real XInput pad holds.
   - The sidecar patches SFTK.exe's imports in `DllMain`, before the game's input driver starts: `XINPUT1_3.dll` #2, #3
-    and #4 (GetState, SetState, GetCapabilities) answer a layer slot from `pads/PadSlots`, and every read is recorded
+    and #4 (GetState, SetState, GetCapabilities) answer a layer slot from `common/XInputLayer`, and every read is recorded
     for Ember's menus. A layer slot reads as a wired gamepad (never an arcade stick, whose right stick and triggers the
     game reads differently).
   - `DINPUT8.dll!DirectInput8Create` waits for the layer to place the pads (at most 3 s), then hands the game the

@@ -20,7 +20,6 @@
 #include "FastBoot.hxx"
 #include "Sfxt.hxx"
 #include "pads/PadRecord.hxx"
-#include "pads/PadSlots.hxx"
 #include "game/GameLog.hxx"
 #include "game/GameString.hxx"
 #include "game/FrameLimiter.hxx"
@@ -34,6 +33,8 @@
 #include "game/TrainingPads.hxx"
 #include "game/PortAddresses.hxx"
 #include "game/VersusLaunch.hxx"
+
+#include "common/XInputLayer.hxx"
 
 namespace sfxt {
 namespace {
@@ -153,7 +154,8 @@ bool PressedLast(size_t position, const char* className) {
 int GiveFirstPadADevice(BYTE* manager) {
 	if (!g_padDevices || !g_padAssign) return -1;
 	static fastboot::PadsPlaced placed;
-	if (!placed.Update(pads::LayerSettled(), pads::CurrentLayerState() == pads::LayerState::Placed, pads::Reads())) return -1;
+	namespace layer = sf4e::gamepads::xinput_layer;
+	if (!placed.Update(layer::LayerSettled(), layer::CurrentLayerState() == layer::LayerState::Placed, pads::Reads())) return -1;
 	const GameDeviceList* list = g_padDevices();
 	void* const* begin = list->first;
 	void* const* end = list->last;

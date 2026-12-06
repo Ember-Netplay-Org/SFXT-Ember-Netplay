@@ -67,7 +67,7 @@ struct Device {
 };
 int PickDevice(const std::vector<Device>& devices);
 
-// The pick waits for the pads to be where they will stay: for the controller layer to place them (pads/PadSlots
+// The pick waits for the pads to be where they will stay: for the controller layer to place them (common/XInputLayer
 // Settled), then, when it placed any, for the game to read every XInput slot once more, so a slot the layer answers
 // reads connected (the game reads an empty slot on every fourth pad update, pads/PadRecord Reads). Called on each
 // armed title frame; true from the frame the pick may happen.

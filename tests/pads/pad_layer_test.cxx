@@ -13,14 +13,15 @@
 #include <vector>
 
 #include "common/DirectInputState.hxx"
+#include "common/XInputLayer.hxx"
 #include "pads/PadRecord.hxx"
-#include "pads/PadSlots.hxx"
 #include "sf4e/sf4e__Gamepads.hxx"
 #include "test_support.hxx"
 
 namespace {
 
 using namespace sfxt::pads;
+using namespace sf4e::gamepads::xinput_layer;
 namespace gamepads = sf4e::gamepads;
 
 gamepads::Pad MakePad(gamepads::Id id, const char* name, const char* path, uint16_t vid, uint16_t pid, gamepads::Type type)
@@ -50,21 +51,21 @@ void ReadsItself()
 	CHECK(!XInputPath(kDualSensePath));
 	CHECK(!XInputPath(kStickPath));
 	CHECK(!XInputPath(""));
-	CHECK(GameReadsItself(MakePad(1, "Xbox", kXboxPath, 0x045E, 0x028E, gamepads::Type::Xbox360)));
+	CHECK(ReadsThroughXInput(MakePad(1, "Xbox", kXboxPath, 0x045E, 0x028E, gamepads::Type::Xbox360)));
 	// An Xbox pad SDL reads through HIDAPI, without the IG_ path, is still the game's.
-	CHECK(GameReadsItself(MakePad(2, "Xbox One", "HIDAPI#1", 0x045E, 0x02EA, gamepads::Type::XboxOne)));
-	CHECK(!GameReadsItself(MakePad(3, "DualSense", kDualSensePath, 0x054C, 0x0CE6, gamepads::Type::PS5)));
-	CHECK(!GameReadsItself(MakePad(4, "Stick", kStickPath, 0x0F0D, 0x0092, gamepads::Type::PS4)));
+	CHECK(ReadsThroughXInput(MakePad(2, "Xbox One", "HIDAPI#1", 0x045E, 0x02EA, gamepads::Type::XboxOne)));
+	CHECK(!ReadsThroughXInput(MakePad(3, "DualSense", kDualSensePath, 0x054C, 0x0CE6, gamepads::Type::PS5)));
+	CHECK(!ReadsThroughXInput(MakePad(4, "Stick", kStickPath, 0x0F0D, 0x0092, gamepads::Type::PS4)));
 	gamepads::Pad steam = MakePad(5, "Steam", "HIDAPI#steam", 0x054C, 0x0CE6, gamepads::Type::PS5);
 	steam.identity.guid = "03000000de280000ff11000000000000"; // Steam's virtual pad, whatever pad it stands for
-	CHECK(GameReadsItself(steam));
+	CHECK(ReadsThroughXInput(steam));
 }
 
 // The library's Slots with SFxT's rule: the game's XInput pads take no slot, the layer's pads take the free ones, and
 // a slot a real XInput pad answers is never given.
 void SlotRule()
 {
-	gamepads::Slots slots(GameReadsItself);
+	gamepads::Slots slots(ReadsThroughXInput);
 	std::vector<gamepads::Pad> pads = {MakePad(1, "Xbox", kXboxPath, 0x045E, 0x028E, gamepads::Type::Xbox360),
 		MakePad(2, "DualSense", kDualSensePath, 0x054C, 0x0CE6, gamepads::Type::PS5),
 		MakePad(3, "Stick", kStickPath, 0x0F0D, 0x0092, gamepads::Type::PS4)};

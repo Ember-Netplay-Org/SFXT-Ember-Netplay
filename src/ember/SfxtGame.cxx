@@ -18,7 +18,6 @@
 #include "game/ModulePlace.hxx"
 #include "game/VersusLaunch.hxx"
 #include "pads/PadRecord.hxx"
-#include "pads/PadSlots.hxx"
 #include "sfxt/GameData.hxx"
 #include "sfxt/Sfxt.hxx"
 #include "sfxt/net/GameLanguage.hxx"
@@ -28,6 +27,7 @@
 #include "common/InstalledContent.hxx"
 #include "common/GamepadBrand.hxx"
 #include "common/PadKind.hxx"
+#include "common/XInputLayer.hxx"
 #include "netplay/PlayerPreferencesJson.hxx"
 #include "platform/AwayAlert.hxx"
 #include "sf4e/sf4e__AbsentGameFeatures.hxx"
@@ -107,7 +107,7 @@ input::Device Keyboard()
 	return keyboard;
 }
 
-// XInput's connected slots as the game reads them (SfxtPads), the controller layer's pads among them (pads/PadSlots: a
+// XInput's connected slots as the game reads them (SfxtPads), the controller layer's pads among them (common/XInputLayer: a
 // PlayStation or Switch pad, or a DirectInput stick, in a slot no real XInput pad holds), then the keyboard, which is
 // always there. Ember's menu follows the pad pressed last (the first pad until one is: pads/PadRecord), or the keyboard
 // with none: a second pad, or a pad the system lists first that nobody holds, never leaves the player's without the
@@ -176,12 +176,12 @@ public:
 	sf4e::Gamepads::LayerFrame ReadPadLayer() override { return {}; }
 	std::optional<sf4e::gamepads::Identity> PadInSlot(int slot) override
 	{
-		const std::optional<sf4e::gamepads::Pad> pad = sfxt::pads::PadInSlot(slot);
+		const std::optional<sf4e::gamepads::Pad> pad = sf4e::gamepads::xinput_layer::PadInSlot(slot);
 		return pad ? std::make_optional(pad->identity) : std::nullopt;
 	}
 	sf4e::gamepads::PromptBrand BrandForDevice(int deviceType, int slot) override
 	{
-		const std::optional<sf4e::gamepads::Pad> pad = deviceType == input::PadXInput ? sfxt::pads::PadInSlot(slot) : std::nullopt;
+		const std::optional<sf4e::gamepads::Pad> pad = deviceType == input::PadXInput ? sf4e::gamepads::xinput_layer::PadInSlot(slot) : std::nullopt;
 		return sf4e::gamepads::GameplayBrand(deviceType, pad ? &*pad : nullptr);
 	}
 	void SetLayouts(std::vector<sf4e::gamepads::StoredLayout>) override {}
