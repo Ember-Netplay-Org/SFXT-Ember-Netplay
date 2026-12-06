@@ -4,8 +4,8 @@
 // VersusLaunch's option read). Its getter is one function (BattleAddresses' versus.saveDataManager, S 0x408940, C
 // 0x4089B0); this module owns that resolution, so the readers do not each keep a copy of the address. The manager holds
 // its parts as shared_ptrs at fixed offsets: the custom colours at +0x28, the gem customize data at +0x48, the option
-// data at +0x68, the game options at +0x08. Game thread. Includes: the C++ library alone (never the room host: it does
-// not see the game layer).
+// data at +0x68, the game options at +0x08. Game thread. Includes: the game's address table and the C++ library alone
+// (the room host never sees the game layer).
 
 #include "BattleAddresses.hxx"
 
