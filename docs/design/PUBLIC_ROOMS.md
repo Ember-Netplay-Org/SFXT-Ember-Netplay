@@ -118,5 +118,4 @@ End to end, on one Linux machine with two lab copies (the laptop rig, `~/sf4/scr
 3. In the Discord developer portal, SF4 Ember's application, OAuth2: add the redirect
    `https://sfxt-bridge.embernetplay.link/v1/discord/callback`.
 
-`setup.sh rollback-bridge` and `rollback-rooms` undo each half. The DNS record (`sfxt-bridge.embernetplay.link`, A
-74.208.200.95) is in place since 2026-12-05.
+`setup.sh rollback-bridge` and `rollback-rooms` undo each half. The DNS record (`sfxt-bridge.embernetplay.link`, an A record to the VPS) is in place since 2026-12-05.
