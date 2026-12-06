@@ -54,10 +54,15 @@ TEST_CASE("the gem table is the game's: ids in order, boosts and assists, costs 
 	}
 	const gems::GemRecord* first = gems::Find(1); // Immense Power Lv.1: Damage output +10% for 20 s after 5 normal moves
 	REQUIRE(first);
-	// The Gem Customize offers every gem its text table names; the 37 it does not, ids 306 to 344, are Challenge mode's.
+	// The Gem Customize offers every gem its text table names; the 37 it does not, ids 306 to 344 but 309 and 310 (two
+	// Vitality gems of the game's lists, numbers 161 and 181), are Challenge mode's, and hold every 99-second gem.
 	CHECK(gems::InGemMenu(*first));
 	CHECK(std::count_if(all.begin(), all.end(), [](const gems::GemRecord& gem) { return !gems::InGemMenu(gem); }) == 37);
-	for (const gems::GemRecord& gem : all) CHECK(gems::InGemMenu(gem) == (gem.id < 306 || gem.id > 344));
+	for (const gems::GemRecord& gem : all) {
+		const bool challenge = gem.id >= 306 && gem.id <= 344 && gem.id != 309 && gem.id != 310;
+		CHECK(gems::InGemMenu(gem) != challenge);
+		if (gem.durationFrames == 5940) CHECK(challenge);
+	}
 	CHECK(first->kind == gems::GemKind::Boost);
 	CHECK(first->durationFrames == 1200);
 	CHECK(first->effects[0].magnitude == 100);

@@ -57,8 +57,9 @@ than the menu's backdrop so the game's art behind does not compete with the word
   only the accepted text): every word must appear in the gem's name, effect, condition, cost or category, case ignored.
   The search works inside the category tabs (All, Attack, Defense, Speed, Vitality, Cross Gauge, Assist; LB and RB, each
   led by its icon, `GameMenu::tabPictures`), and opening another place clears it. Then Empty, then the gems the game's
-  Gem Customize offers (`gems::InGemMenu`: the 37 records its text table leaves unnamed, ids 306 to 344, are Challenge
-  mode's, named only by family in the mission windows), by category, name and number, under a heading per category in All. Each row is icon | name | effect | condition, the icon
+  Gem Customize offers (`gems::InGemMenu`: the 37 records its text table leaves unnamed, ids 306 to 344 but 309 and
+  310, are Challenge mode's, named only by family in the mission windows), by category, name and number, under a
+  heading per category in All. Each row is icon | name | effect | condition, the icon
   at 40 px; where two gems share all three, the effect adds their cost, then their number, until they read apart. A gem
   the set cannot take is dimmed and the pane says why ("Needs 3 slots; 1 free.", "This set has it twice already."). The
   pane shows the focused gem in full (icon 64 px) and "This set with it": the set as Select would leave it. A gem chosen
