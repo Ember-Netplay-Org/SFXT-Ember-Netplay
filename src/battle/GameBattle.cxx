@@ -313,9 +313,9 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	fought_ = fought_ || readsInputs;
 	if (readsInputs) lastRestorable_ = held_;
 	const bool rewindable = held_ - lastRestorable_ <= game::kRollbackReach;
-	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(frame.inputs), PassOf(pass), rewindable, frame.introSkip};
+	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(frame.inputs), PassOf(pass), rewindable};
 	game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
-	const game::IntroSkip::FrameScope introSkip(modules_.introSkip, step.skipIntro);
+	const game::IntroSkip::FrameScope introSkip(modules_.introSkip, frame.introSkip);
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
 	++held_;
 	++counts_.frames;
