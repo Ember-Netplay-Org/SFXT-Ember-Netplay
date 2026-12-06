@@ -15,16 +15,21 @@
 #include "ember/SfxtTraining.hxx"
 #include "game/BattleAddresses.hxx"
 #include "game/MenuFlow.hxx"
+#include "game/ModulePlace.hxx"
 #include "game/VersusLaunch.hxx"
 #include "pads/PadRecord.hxx"
 #include "pads/PadSlots.hxx"
 #include "sfxt/GameData.hxx"
 #include "sfxt/Sfxt.hxx"
+#include "sfxt/net/GameLanguage.hxx"
+#include "sfxt/net/VoiceLanguage.hxx"
+#include "Version.hxx"
 
 #include "common/InstalledContent.hxx"
 #include "common/GamepadBrand.hxx"
 #include "common/PadKind.hxx"
 #include "netplay/PlayerPreferencesJson.hxx"
+#include "platform/AwayAlert.hxx"
 #include "sf4e/sf4e__AbsentGameFeatures.hxx"
 #include "sf4e/sf4e__DirectInputFilter.hxx"
 #include "sf4e/sf4e__GameAdapter.hxx"
@@ -56,8 +61,16 @@ public:
 	const std::string& BuildId() const override { return *ReadBuildId(); }
 	bool MainMenuInFront() const override { return sfxt::game::MainMenuInFront(); }
 	std::string ForegroundScreen() const override { return MainMenuInFront() ? "MainMenu" : ""; }
-	// Not read from the game yet: Automatic follows Windows.
-	std::string Language() const override { return {}; }
+	// The game's own language (language.cfg as the game reads it, Ember's served copy), mapped to the interface's codes;
+	// Traditional Chinese has none, so Automatic follows Windows.
+	std::string Language() const override
+	{
+		static const std::string language = [] {
+			const sfxt::net::LanguageSources sources = sfxt::net::ReadLanguageSources(sfxt::game::GameFolder());
+			return sfxt::net::InterfaceLanguage(sfxt::net::SeedLanguage(sources.Cfg(), sources.Registry()));
+		}();
+		return language;
+	}
 	// Every fighter, costume and colour is in every copy's data (SfxtCatalog: nothing is locked).
 	// The team's custom colours from the save, for the pick the runtime sends (a Random roll's fighter included).
 	sf4e::selection::SeatPayload SeatPayloadFor(const sf4e::selection::Pick& pick) const override { return costumes::PayloadFor(pick); }
@@ -201,14 +214,14 @@ public:
 	std::string Error() override { return settings::Error(); }
 };
 
-// No Steam (the community build has none), no away sound, no custom content, no self-test.
+// No Steam (the community build has none), no custom content, no self-test.
 class SfxtServices final : public Services {
 public:
 	sf4e::SteamId LocalSteamId() override { return {}; }
 	bool SteamOverlayAvailable() override { return false; }
 	bool OpenSteamProfile(const sf4e::SteamId&) override { return false; }
 	std::vector<std::uint8_t> SteamSessionTicket() override { return {}; }
-	void AnnounceAway(bool, int, const char*) override {}
+	void AnnounceAway(bool sound, int volumePercent, const char* what) override { sf4e::platform::AnnounceAway(overlay::GameWindow(), sound, volumePercent, what); }
 	sf4e::selection::InstalledContentPtr InstalledContent() override
 	{
 		return std::make_shared<const sf4e::selection::InstalledContent>();

@@ -42,6 +42,21 @@ inline const char* SeedLanguage(const char* cfg, const char* registry) {
 	return "ENG";
 }
 
+// The game's language (one of kGameLanguages, as SeedLanguage gives it) as Ember's interface names a game's language: the
+// library's codes (common/GameLanguage.hxx, SF4's: JPN ENG FRA ITA GER SPA KOR RUS POL DUT CHI CZE BRA). The same three
+// letters where both games have the language; POR is BRA (Ember's one Portuguese is Brazilian) and CHS is CHI (Simplified
+// Chinese); CHT and anything else is empty, which leaves Automatic to Windows (Ember has no Traditional Chinese).
+inline const char* InterfaceLanguage(const char* game) {
+	if (!game) return "";
+	struct Name { const char *game, *interface; };
+	constexpr Name kNames[] = {{"JPN", "JPN"}, {"ENG", "ENG"}, {"FRA", "FRA"}, {"ITA", "ITA"}, {"GER", "GER"},
+	                           {"SPA", "SPA"}, {"KOR", "KOR"}, {"RUS", "RUS"}, {"POL", "POL"}, {"CZE", "CZE"},
+	                           {"POR", "BRA"}, {"CHS", "CHI"}};
+	for (const Name& name : kNames)
+		if (!strncmp(game, name.game, 3)) return name.interface;
+	return "";
+}
+
 // The file's name, at the game folder's root and in the overlay.
 constexpr const wchar_t* kLanguageFile = L"language.cfg";
 } // namespace sfxt::net
