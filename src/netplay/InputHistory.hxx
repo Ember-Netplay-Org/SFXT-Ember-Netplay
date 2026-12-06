@@ -3,8 +3,10 @@
 // The inputs each frame of a session was played on, kept once they are final, for whatever records the match (a
 // replay: battle/ReplayRecorder; docs/design/EMBER_REPLAYS.md section 3).
 //
-// The session notes every frame it plays, live or replayed after a rollback, with the inputs the game got (GameInputs:
-// no prompt bits, zero pads on a frame whose inputs the game ignores); a rollback's new play of a frame replaces the old
+// The session notes every frame it plays, live or replayed after a rollback, with the inputs the frame was
+// synchronized with: the pads as the machines sent them (a frame whose inputs the game ignores included, though the
+// game is handed zeros for it) and the prompt bits, which the game never sees. A replay needs both to reach the same
+// intro-skip decision the frame was played on (IntroSkipPrompt.hxx). A rollback's new play of a frame replaces the old
 // one. A frame is final once it has been played and every machine's input for it is in. The session says so between
 // GGPO calls (Confirm), as it publishes checkpoints (CheckpointLog): inside a call a rollback may still be about to play
 // a confirmed frame again. A final frame never changes.
@@ -35,7 +37,7 @@ public:
 
 	// Frames 0 .. Final() - 1 are final.
 	int Final() const { return final_; }
-	// A final frame's inputs while the ring holds it; null for any other frame.
+	// A final frame's synced inputs (pads and prompt bits) while the ring holds it; null for any other frame.
 	const FrameInputs* At(int frame) const;
 	// Plays refused (see Played).
 	std::uint64_t Refused() const { return refused_; }

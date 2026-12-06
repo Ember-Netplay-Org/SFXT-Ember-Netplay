@@ -1,6 +1,7 @@
 // RollbackSession: the replay's role (RollbackSession.hxx, "Seats and roles"; docs/design/EMBER_REPLAYS.md, "Playback").
-// A replay file holds the inputs the game got on every frame of a match, as both fighters made them final; played on
-// the same launch and seed, they take the battle through the same states. There is no GGPO and no peer: the session
+// A replay file holds every frame's synchronised inputs of a match, as both fighters made them final (the pads and the
+// prompt word, which decides the intro's skip); played on the same launch and seed, they take the battle through the
+// same states. There is no GGPO and no peer: the session
 // runs from its start, plays one recorded frame per step, never predicts and never loads. It saves every frame as the
 // watcher does (frame 0 before the first input, then each frame after the one before it), so the game's presentation
 // keeps a fighter's regime and the checkpoints are hashed from those saves, comparable with the file's own. After the

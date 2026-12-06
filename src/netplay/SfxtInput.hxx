@@ -9,9 +9,11 @@
 // battle's pad word is 32-bit but its values fit in 16 (the native wire cut it
 // to 16 too, R29), so the game masks its local read before it is sent.
 //
-// `prompt` carries the library's rematch prompt bits beside the pads. They
-// travel with the frame so both machines see them on the same frame, and they
-// never reach the game: GameInputs clears them.
+// `prompt` carries the machine's prompt bits beside the pads: the library's
+// rematch bits, and this app's intro-skip request (netplay/IntroSkipPrompt.hxx).
+// They travel with the frame so both machines see them on the same frame, and
+// they never reach the game: BattleInputs clears them. The intro-skip request
+// does reach the simulation, as the frame's decision (BattleFrame below).
 
 #include <array>
 #include <cstddef>
@@ -42,18 +44,23 @@ struct FrameInputs {
 };
 static_assert(sizeof(FrameInputs) == kMaxMachines * kGgpoInputBytes, "synchronize_input writes one input per machine");
 
-// What a frame on `synced` gives the battle. The prompt bits never do; on a
-// frame whose inputs the battle ignores (BattleGame::InputsIgnored) the pads
-// do not either, so whatever the machines happened to send there, or GGPO
-// guessed, cannot change the simulation. Every pass (live, rollback, synctest)
-// goes through this, so a frame plays alike on each.
-constexpr FrameInputs GameInputs(FrameInputs synced, bool inputsIgnored)
+// What a frame gives the battle: the pads the game sees, and whether the frame skips the intro (the session's
+// decision, IntroSkipPrompt.hxx). The prompt bits never reach the pads; on a frame whose inputs the battle ignores
+// (BattleGame::InputsIgnored) neither do the pads, so whatever the machines happened to send there, or GGPO guessed,
+// cannot change the simulation. Every pass (live, rollback, synctest) builds its frame here, so a frame plays alike on
+// each.
+struct BattleFrame {
+	FrameInputs inputs;
+	bool introSkip = false;
+};
+
+constexpr BattleFrame BattleInputs(FrameInputs synced, bool inputsIgnored, bool introSkip)
 {
 	for (SfxtInput& input : synced.machine) {
 		input.prompt = 0;
 		if (inputsIgnored) input.pad[0] = input.pad[1] = 0;
 	}
-	return synced;
+	return BattleFrame{synced, introSkip};
 }
 
 } // namespace sfxt::netplay

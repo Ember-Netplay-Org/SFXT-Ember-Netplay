@@ -93,7 +93,7 @@ struct BattleAddresses {
 	using MementoRings = RowList<MementoRing, 24>;
 	MementoRings rings;                                            // the RING rows
 	RowList<EmbeddedRandom, 4> seeds;                              // the SEED rows: E9's classes
-	struct { Code sceneExit, sceneEnter; Vtable fightScene; } flow;
+	struct { Code sceneExit, sceneEnter; Vtable fightScene; Code introSkip; } flow;
 	struct { Code actionComponent, voiceComponent; } components;
 	struct { Global emRandomSingleton, emEffectSeed; Vtable emRandom; } rng;
 	struct { Global scheduler; } jobs;
