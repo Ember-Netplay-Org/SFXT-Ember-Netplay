@@ -96,8 +96,9 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 	L".sfxte-video-tmp",
 	"ember-sfxt",
 	"sfxt",
-	// No short-link page for SFxT: a room's short code is shown as it is.
-	"",
+	// The site's /x page opens SFxT Ember, as /j opens SF4 Ember and /v SFV Ember (the library's server/ember-short). It must be
+	// deployed before a build with this prefix ships.
+	"https://embernetplay.link/x#",
 	// No releases: no update check is made.
 	"",
 	"",

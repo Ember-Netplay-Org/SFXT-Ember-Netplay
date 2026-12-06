@@ -191,7 +191,7 @@ TEST_CASE("the identity is SFxT Ember's own, with nobody else's hosts or reposit
 	CHECK(std::string(product.roomGame) == "sfxt");
 	CHECK(std::string(product.stableRepo).empty());
 	CHECK(std::string(product.nightlyRepo).empty());
-	CHECK(std::string(product.roomLinkPrefix).empty());
+	CHECK(std::string(product.roomLinkPrefix) == "https://embernetplay.link/x#");
 	CHECK(product.accountService == nullptr);
 	CHECK(product.links == nullptr);
 	CHECK(product.branding.markSize == 128);
