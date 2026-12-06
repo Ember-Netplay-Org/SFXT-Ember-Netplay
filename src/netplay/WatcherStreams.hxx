@@ -1,6 +1,6 @@
 #pragma once
 
-// P1's streams to the room's watchers (docs/design/EMBER_SPECTATE.md), as SF4 Ember and SFV Ember serve them: every
+// P1's streams to the room's watchers (docs/design/EMBER_SPECTATE.md, "Who streams"), as SF4 Ember and SFV Ember serve them: every
 // watcher is one of GGPO's spectator players in P1's session, added after both fighters, and GGPO sends it each frame
 // both fighters have confirmed. A watcher never holds the fighters: one not synchronized in time, or too far behind, is
 // dropped (the library's sf4e::SpectatorPolicy), and its link's events never reach the fight's gate or end the fight.

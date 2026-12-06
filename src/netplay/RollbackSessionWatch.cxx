@@ -1,4 +1,4 @@
-// RollbackSession: the watching session's half (docs/design/EMBER_SPECTATE.md). GGPO's spectator backend holds one link,
+// RollbackSession: the watching session's half (docs/design/EMBER_SPECTATE.md, "The watching session", "Catch-up"). GGPO's spectator backend holds one link,
 // to P1, which streams every frame both fighters have confirmed; this copy plays those frames, one per step and more
 // while it is behind (the library's SpectatorCatchUp), on the same inputs the fighters played, so it reaches the same
 // states. It never predicts and never loads. It saves every frame where a fighter's GGPO does (frame 0 before the first

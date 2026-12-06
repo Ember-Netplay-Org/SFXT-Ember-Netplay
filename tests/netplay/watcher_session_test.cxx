@@ -1,4 +1,4 @@
-// RollbackSession's watchers (src/netplay/WatcherStreams, RollbackSessionWatch.cxx; docs/design/EMBER_SPECTATE.md): two
+// RollbackSession's watchers (src/netplay/WatcherStreams, RollbackSessionWatch.cxx; docs/design/EMBER_SPECTATE.md, "Tests and lab"): two
 // fighters in one process over an impaired link (SessionPair) and a third session watching P1's stream over a plain
 // loopback link. Each case is one CTest test (tests/netplay/netplay.cmake), named by its argument (none: watch):
 //

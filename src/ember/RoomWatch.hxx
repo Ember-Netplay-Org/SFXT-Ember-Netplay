@@ -1,6 +1,6 @@
 #pragma once
 
-// The watchers of a room's match, on the room's side (docs/design/EMBER_SPECTATE.md): which copy watches, P1's list of
+// The watchers of a room's match, on the room's side (docs/design/EMBER_SPECTATE.md, "The room: watchers and the seat queue"): which copy watches, P1's list of
 // watchers, a watcher's session plan, and what a watcher and P1 tell the runtime of the streams. RoomBattle asks it; the
 // streams themselves are netplay/WatcherStreams (P1) and the watching session (netplay/RollbackSessionWatch.cxx).
 //

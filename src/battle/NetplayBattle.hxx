@@ -58,7 +58,7 @@ struct SessionPlan {
 	int inputDelay = 2;
 	std::uint16_t localPort = 0;
 	netplay::RollbackSession::Endpoint remote; // the other fighter, through the room's link
-	// This machine watches (docs/design/EMBER_SPECTATE.md): `remote` is P1's stream; the side and the delay do not apply.
+	// This machine watches (docs/design/EMBER_SPECTATE.md, "The watching session"): `remote` is P1's stream; the side and the delay do not apply.
 	bool watching = false;
 	// P1's: the room's watchers it streams to, and how long it waits for one to synchronize.
 	std::vector<netplay::WatcherStreams::Watcher> watchers;

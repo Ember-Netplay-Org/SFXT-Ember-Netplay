@@ -316,7 +316,7 @@ private:
 		return GetTickCount64() - otherTrainingMs_ >= static_cast<ULONGLONG>(plan_.sitAfterSeconds) * 1000;
 	}
 
-	// The watcher (docs/design/EMBER_SPECTATE.md): once table 1 plays a game, Join queue (seat -1) or, with SFXT_DEV_WATCH=
+	// The watcher (docs/design/EMBER_SPECTATE.md, "The room: watchers and the seat queue"): once table 1 plays a game, Join queue (seat -1) or, with SFXT_DEV_WATCH=
 	// watch, Watch, sent every 3 s until the room shows it in that place.
 	void Busy(const Snapshot& now) {
 		const auto& room = now.Room();

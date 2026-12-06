@@ -26,7 +26,7 @@ foreach(row IN ITEMS "Delay0;delay0;60" "Delay2;delay2;60" "Desync;desync;40" "C
     sfxt_test_labels(SfxtNetplayRollbackSession${name} ggpo)
 endforeach()
 
-# A third session watching P1's stream beside the pair (docs/design/EMBER_SPECTATE.md); watcher_session_test.cxx says
+# A third session watching P1's stream beside the pair (docs/design/EMBER_SPECTATE.md, "Tests and lab"); watcher_session_test.cxx says
 # what each case checks. Run without one, it plays the watch case.
 sfxt_add_unit_test(NAME SfxtNetplayWatcherSession LABELS ggpo SOURCES watcher_session_test.cxx
     LIBS sfxt_netplay_mock ws2_32 winmm STD 20 TIMEOUT 60 LOCKS loopback_udp_ports)

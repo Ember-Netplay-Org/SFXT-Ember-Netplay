@@ -17,7 +17,7 @@
 // Retire, Abort and Fail leave the battle (NetplayBattle::Leave). No rematch in place in this slice: those members answer
 // nothing.
 //
-// Watchers (docs/design/EMBER_SPECTATE.md, ember/RoomWatch): a member in a later slot than the fighters' watches the
+// Watchers (docs/design/EMBER_SPECTATE.md, "Drain after the result"; ember/RoomWatch): a member in a later slot than the fighters' watches the
 // match: its battle enters and loads as a fighter's does, its session plays P1's stream, and it reports no result. P1
 // streams to every watcher whose link is up, ends the links of those it drops, and keeps its session after the result
 // while the runtime drains them (SpectatorStreams, SetDrainingSpectators).

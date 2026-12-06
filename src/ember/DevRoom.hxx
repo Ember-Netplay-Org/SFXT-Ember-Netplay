@@ -21,7 +21,7 @@
 //
 // SFXT_DEV_ROOM=watcher[,<matches>]: a third copy joins with the invitation and, once table 1 plays, takes the busy table's
 // queue (or, with SFXT_DEV_WATCH=watch, Watch, then the queue once that game is over); it watches the game it waits out and
-// plays its matches once the room seats it (docs/design/EMBER_SPECTATE.md). SFXT_DEV_SET=<games> on the host gives the
+// plays its matches once the room seats it (docs/design/EMBER_SPECTATE.md, "The room: watchers and the seat queue"). SFXT_DEV_SET=<games> on the host gives the
 // table sets of first to that many games, whose rotation seats the queue; a fighter rotated off its seat is done.
 //
 // Every step logs one "dev room:" line; a step that does not happen in time logs why and the copy stays where it is.

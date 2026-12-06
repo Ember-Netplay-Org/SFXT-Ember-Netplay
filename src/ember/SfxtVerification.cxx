@@ -3,7 +3,7 @@
 // 30th GGPO state frame, hashed in the peers' scope and published only once GGPO confirmed it) go to the other player as
 // BattleHashV2; each of the other player's hashes is compared once the checkpoint of its frame is confirmed here. The
 // first mismatch is logged with both hashes, the player sees the desync notice and the fight ends (Battle::Fail). A
-// watcher (docs/design/EMBER_SPECTATE.md) sends nothing and compares the fighters' hashes too, as a diagnostic only: its
+// watcher (docs/design/EMBER_SPECTATE.md, "Verification by a watcher") sends nothing and compares the fighters' hashes too, as a diagnostic only: its
 // first mismatch is logged and the view goes on.
 #include "ember/RoomBattle.hxx"
 #include "sfxt/Sfxt.hxx"
