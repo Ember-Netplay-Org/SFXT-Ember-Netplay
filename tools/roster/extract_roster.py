@@ -49,9 +49,9 @@ GUESTS = {"MGM", "PCM", "WHC", "BLC", "CMG"}
 NAMES = {
     "RYU": "Ryu", "KEN": "Ken", "CNL": "Chun-Li", "CMY": "Cammy", "GUL": "Guile",
     "ABL": "Abel", "DSM": "Dhalsim", "SGT": "Sagat", "RLN": "Rolento", "IBK": "Ibuki",
-    "PSN": "Poison", "HUG": "Hugo", "RFS": "Rufus", "ZGF": "Zangief", "VEG": "Vega",
-    "JRI": "Juri", "GKI": "Akuma", "SKR": "Sakura", "BLK": "Blanka", "BLR": "Balrog",
-    "BSN": "M. Bison", "GUY": "Guy", "CDY": "Cody", "ELN": "Elena", "DDL": "Dudley",
+    "PSN": "Poison", "HUG": "Hugo", "RFS": "Rufus", "ZGF": "Zangief", "VEG": "M. Bison",
+    "JRI": "Juri", "GKI": "Akuma", "SKR": "Sakura", "BLK": "Blanka", "BLR": "Vega",
+    "BSN": "Balrog", "GUY": "Guy", "CDY": "Cody", "ELN": "Elena", "DDL": "Dudley",
     "KAZ": "Kazuya", "NIN": "Nina", "ASK": "Asuka", "LIL": "Lili", "HEI": "Heihachi",
     "KUM": "Kuma", "PAU": "Paul", "LAW": "Law", "KIN": "King", "MAR": "Marduk",
     "HWO": "Hwoarang", "STE": "Steve", "BOB": "Bob", "JUL": "Julia", "JIN": "Jin",

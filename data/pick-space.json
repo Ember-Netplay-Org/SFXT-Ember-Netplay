@@ -109,7 +109,7 @@
    "costumes": 3,
    "guest": false,
    "id": 14,
-   "name": "Vega"
+   "name": "M. Bison"
   },
   {
    "code": "JRI",
@@ -144,14 +144,14 @@
    "costumes": 3,
    "guest": false,
    "id": 19,
-   "name": "Balrog"
+   "name": "Vega"
   },
   {
    "code": "BSN",
    "costumes": 3,
    "guest": false,
    "id": 20,
-   "name": "M. Bison"
+   "name": "Balrog"
   },
   {
    "code": "GUY",
