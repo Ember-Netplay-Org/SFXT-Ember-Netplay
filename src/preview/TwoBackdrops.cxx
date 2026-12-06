@@ -329,4 +329,13 @@ void Cancel()
 	s_grab = Grab{};
 }
 
+void DeviceResetting()
+{
+	if (s_grab.phase == Phase::Off) return;
+	s_grab.black = Target{};
+	s_grab.white = Target{};
+	s_grab.scene = nullptr;
+	if (s_grab.phase != Phase::Failed) Fail("the device was reset during the grab");
+}
+
 } // namespace sfxt::preview::twobackdrops

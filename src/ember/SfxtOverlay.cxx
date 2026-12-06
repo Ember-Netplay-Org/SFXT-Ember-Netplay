@@ -4,6 +4,7 @@
 #include "ember/SfxtPictures.hxx"
 #include "game/D3D9Hooks.hxx"
 #include "game/ModulePlace.hxx"
+#include "preview/TwoBackdrops.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include "ui/GameMenu.hxx"
@@ -58,6 +59,13 @@ void Released()
 
 LRESULT CALLBACK OverlayWndProc(HWND window, UINT message, WPARAM w, LPARAM l)
 {
+	if (message == WM_ACTIVATEAPP && s_focused != (w != 0))
+		sfxt::Log("overlay: the game window %s the focus", w ? "has" : "lost");
+	if (static bool minimized; message == WM_SIZE && minimized != (w == SIZE_MINIMIZED)) {
+		minimized = w == SIZE_MINIMIZED;
+		sfxt::Log("overlay: the game window is %s (%ux%u)", minimized ? "minimized" : "back from minimized",
+			static_cast<unsigned>(LOWORD(l)), static_cast<unsigned>(HIWORD(l)));
+	}
 	if (message == WM_ACTIVATEAPP) {
 		s_focused = w != 0;
 		if (!w) {
@@ -187,6 +195,7 @@ void Frame(IDirect3DDevice9* device)
 void BeforeReset(IDirect3DDevice9* device)
 {
 	if (device == s_device) ImGui_ImplDX9_InvalidateDeviceObjects();
+	sfxt::preview::twobackdrops::DeviceResetting(); // a costume picture's grab holds render targets of its own
 	Released();
 }
 
