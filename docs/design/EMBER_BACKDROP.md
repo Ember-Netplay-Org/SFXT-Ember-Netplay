@@ -2,8 +2,17 @@
 
 Kate (2026-12-05): "the game's own art in the background like SF4 and SFV". Behind every full-window page of Ember's menu
 over the game's main menu, SFxT Ember shows the game's own pictures, one held for 25 s and then cross-faded into the next,
-under the page's scrim. Settings > Interface > Look > Background artwork turns it off (on by default); off, or before the
-first picture has loaded, the menu shows SFxT Ember's own background (assets/brand/sfxt-ember-menu-background.png).
+under the page's scrim. Kate (2026-12-06): the key art (assets/brand/sfxt-ember-menu-background.png) replaces Ember's
+background and is what a player sees on loading the mod; the gallery starts once they open the next page. Settings >
+Interface > Look > Background artwork chooses (PlayerPreferences::backdropMode, the library's `common/BackdropMode.hxx`):
+
+- **Static**: the key art alone.
+- **Static, then gallery** (the default): the key art on the page the menu opens on; from the next page on, the game's
+  pictures, fading in over the key art, for the rest of the session.
+- **Gallery**: the game's pictures from the start.
+
+Before the first picture has loaded, and wherever the backdrop is not drawn, the key art shows. A profile saved with the
+old on/off switch off reads as Static.
 
 ## What runs where
 
@@ -52,4 +61,4 @@ says what the backdrop gave up.
 ## Memory
 
 At most two pictures alive (1280 wide at most), the one faded out let go at once, both let go 5 s after the backdrop was
-last drawn, and all of them when the setting is turned off or the device changes.
+last drawn, and all of them when the setting is set to Static or the device changes.
