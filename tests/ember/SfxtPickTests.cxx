@@ -382,6 +382,31 @@ TEST_CASE("a team's palettes travel as twenty payload bytes beside the pick, poi
 	CHECK(FromSeat(pick, payload) == seat);
 }
 
+TEST_CASE("a team's voices travel in the payload's gem block, point first, and 3 is refused")
+{
+	SeatTeam seat{Team(4, 9), {}};
+	seat.team.point.colour = looks::CustomColour(0);
+	seat.palettes[0] = {0, 1, 2, 3, 4, 5, 6, 7, 62, 63};
+	seat.voices = {sfxt::game::Voice::Japanese, sfxt::game::Voice::English};
+	const sf4e::selection::SeatPayload payload = ToPayload(seat);
+	REQUIRE(payload.size() == kPayloadBytes); // the voices ride the gem block's spare bits: the size stays the library's most
+	const Pick pick = ToPick(seat.team);
+	CHECK(ValidSeat(pick, payload, kStandard));
+	CHECK(FromSeat(pick, payload) == seat);
+	CHECK(FromSeat(pick, payload).voices[0] == sfxt::game::Voice::Japanese);
+	CHECK(FromSeat(pick, payload).voices[1] == sfxt::game::Voice::English);
+	// A value the game does not use is refused, and a reader that is not ValidSeat keeps the palettes and gems.
+	SeatTeam bad = seat;
+	bad.voices[0] = static_cast<sfxt::game::Voice>(3);
+	const sf4e::selection::SeatPayload strange = ToPayload(bad);
+	CHECK_FALSE(ValidSeat(pick, strange, kStandard));
+	const SeatTeam read = FromSeat(pick, strange);
+	CHECK(read.voices[0] == sfxt::game::Voice::Default);
+	CHECK(read.voices[1] == sfxt::game::Voice::English);
+	CHECK(read.palettes == seat.palettes);
+	CHECK(read.units == seat.units);
+}
+
 TEST_CASE("a seat is refused when its payload is not the team's palettes")
 {
 	SeatTeam seat{Team(4, 9), {}};

@@ -41,6 +41,9 @@ inline Header SampleHeader()
 	header.gameRule = 1;
 	header.launch.teams[0] = {Fighter("RYU", 0, 1, 2, 10), Fighter("KEN", 1, 0, 20, 500)};
 	header.launch.teams[1] = {Fighter("KAZ", 2, 3, 40, 0xFFFF - 5), Fighter("NIN", 0, 0, 0, 100)};
+	header.launch.teams[0].point.voice = game::Voice::Japanese;
+	header.launch.teams[0].partner.voice = game::Voice::English;
+	header.launch.teams[1].partner.voice = game::Voice::English;
 	header.launch.stage = {'U', 'W', 'Z', '\0'};
 	header.launch.floors = game::Floors::Fixed(2);
 	header.launch.rounds = 3;
@@ -56,6 +59,7 @@ inline void CheckSameFighter(const game::LaunchFighter& a, const game::LaunchFig
 	CHECK(a.colour == b.colour);
 	CHECK(a.palette == b.palette);
 	CHECK(a.gems == b.gems);
+	CHECK(a.voice == b.voice);
 }
 
 inline void CheckSameHeader(const Header& a, const Header& b)

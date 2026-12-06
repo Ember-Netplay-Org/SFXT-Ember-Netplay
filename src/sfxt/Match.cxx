@@ -357,6 +357,7 @@ void InstallGameMenuHooks() {
 	game::InstallCustomizeData(hooks, addresses);   // the custom colours in the save (docs/design/EMBER_COSTUMES.md)
 	game::InstallCustomizeEditor(hooks, addresses); // the Customize editor Ember drives
 	game::InstallGemUnits(addresses);               // the gem units in the save (docs/design/EMBER_GEMS.md)
+	game::InstallVoiceOptions(addresses);           // the per-character voice in the save's options (docs/design/EMBER_VERSUS_RE.md Q7)
 	if (g_fastBoot) game::AddFlowRedirect({&FastBootRow});
 	const game::HookResult committed = hooks.Commit();
 	if (!committed) {

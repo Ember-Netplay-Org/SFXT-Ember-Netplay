@@ -4,11 +4,12 @@
 //    "startedAt": 1764961200, "teams": [{"point": 3, "partner": 7}, {...}], "stageChoice": 12, "gameRule": 0,
 //    "launch": {"teams": [{"point": F, "partner": F}, {...}], "stage": "UWZ", "floors": "all" or n,
 //               "rounds": 3, "roundSeconds": 99, "seed": 305419896, "bgm": "stage"}}
-// with each fighter F {"code": "RYU", "costume": 0, "colour": 0, "palette": [10 ids], "gems": [5 ids]}.
+// with each fighter F {"code": "RYU", "costume": 0, "colour": 0, "palette": [10 ids], "gems": [5 ids], "voice": 0}.
 #include "battle/ReplayFile.hxx"
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
 #include <cstring>
 #include <utility>
 
@@ -94,14 +95,20 @@ bool ReadCode(const json& object, const char* key, std::array<char, 4>* out)
 json FighterJson(const game::LaunchFighter& fighter)
 {
 	return {{"code", CodeText(fighter.code)}, {"costume", fighter.costume}, {"colour", fighter.colour}, {"palette", fighter.palette},
-		{"gems", fighter.gems}};
+		{"gems", fighter.gems}, {"voice", static_cast<std::uint8_t>(fighter.voice)}};
 }
 
 bool ReadFighter(const json& object, const char* key, game::LaunchFighter* out)
 {
 	const json* value = Member(object, key);
-	return value && ReadCode(*value, "code", &out->code) && ReadNumber(*value, "costume", &out->costume) &&
-		ReadNumber(*value, "colour", &out->colour) && ReadNumbers(*value, "palette", &out->palette) && ReadNumbers(*value, "gems", &out->gems);
+	int voice = 0;
+	if (!value || !ReadCode(*value, "code", &out->code) || !ReadNumber(*value, "costume", &out->costume) ||
+		!ReadNumber(*value, "colour", &out->colour) || !ReadNumbers(*value, "palette", &out->palette) ||
+		!ReadNumbers(*value, "gems", &out->gems) || !ReadNumber(*value, "voice", &voice) || voice < 0 ||
+		voice > static_cast<int>(game::Voice::English))
+		return false;
+	out->voice = static_cast<game::Voice>(voice);
+	return true;
 }
 
 const char* BgmText(game::BgmRule rule)

@@ -164,7 +164,7 @@ The Setting is `RequestData` (Request +4). Offsets are into it. "Today" means `F
 | +0x84 players: count per side | Request ctor | device list + options +0x40 | yes | not normalised | force 1 per side (see "Sidecar change") |
 | +0x84 players: type, device | create-request | device list | yes | `StartedHook` (all human, device = index) | keep |
 | +0x94 chara info (0xB0 each) | `FillRequest` | the room's picks | no | deterministic; +0x5A/+0x68 zeroed by `StartedHook` | keep (gems: Q2) |
-| +0x94 chara +0x18 voice | game's select only (per-character `SoundSettings` vector) | local options | yes on the game's own path | `FillRequest` leaves 0 | keep 0 |
+| +0x94 chara +0x18 voice | game's select only (per-character `SoundSettings` vector) | local options | yes on the game's own path | `WriteFighters` writes the launch's voice (`game/VoiceOptions` reads the local option; the seat carries it) | the launch's voice on both machines: each player's own choice, never this machine's for both |
 | +0xA4 stage (16 B) | `FillRequest` | room stage + floor | no | deterministic | keep; see below: +0xB0 is the floor-change gate |
 | +0xB4 BGM | `FillRequest` | stage BGM table lookup (S 0x450320: plain search, no random) | no | deterministic | keep |
 | +0xB8, +0xBC | create-request group 7 | `ScreenSettings` +0x18, +0x1C (bytes) | yes | as the save | force constants |

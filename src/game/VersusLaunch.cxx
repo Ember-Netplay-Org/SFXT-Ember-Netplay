@@ -28,7 +28,7 @@
 //   +0x84 players +0x00..+0x0F,    the name string's unused inline bytes and its   0                            stack bytes differ per machine
 //          +0x18, +0x5C            last word, the record's last word               (two copies' dumps, 2026-12-03:
 //                                  (create-request's stack record)                  +0x5C 0x0F on one, 0 on the other)
-//   +0x94 charas +0x18 voice       the game's select: local sound option           0                            local option
+//   +0x94 charas +0x18 voice       the game's select: local sound option           the launch's (Fill WriteFighters)   the same on both machines (the seat's voice)
 //   +0x94 charas +0x50..+0x59 gems the game's select: local gem set                the launch's (the seat's     the same ids on both
 //                                                                                  unit, gems::Unit)            machines
 //   +0x94 charas +0x5A, +0x68      chara info ctor leaves them (stack bytes)       0                            stack bytes differ per machine
@@ -109,7 +109,6 @@ void ForceSetting(std::uint8_t* data, const BattleLaunch& launch, std::span<cons
 	Each(data, kCharas, kCharaRecord, [&launch](std::uint8_t* chara, int index) {
 		const LaunchTeam& team = launch.teams[static_cast<std::size_t>(index / 2) % launch.teams.size()];
 		const Gems& gems = (index & 1 ? team.partner : team.point).gems; // the slots' order, as Fill sets them
-		At<std::uint32_t>(chara, 0x18) = 0;
 		std::memcpy(chara + 0x50, gems.data(), sizeof gems);
 		At<std::uint16_t>(chara, 0x5A) = 0;
 		At<std::uint32_t>(chara, 0x68) = 0;
