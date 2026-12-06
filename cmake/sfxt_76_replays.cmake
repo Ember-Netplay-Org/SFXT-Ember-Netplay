@@ -1,0 +1,9 @@
+# Replays (docs/design/EMBER_REPLAYS.md, piece 1): every room match recorded as it is played. The rollback core keeps the
+# inputs each frame was played on until they are final (InputHistory); the battle layer owns the file format
+# (ReplayFile, its JSON header ReplayHeader) and the recorder that writes it progressively (ReplayRecorder); the
+# library glue writes a room match's file into the data folder (ReplayRecording, owned by RoomBattle).
+target_sources(sfxt_netplay PRIVATE "${SFXT_NETPLAY_DIR}/InputHistory.cxx")
+target_sources(sfxt_battle PRIVATE "${SFXT_BATTLE_DIR}/ReplayFile.cxx" "${SFXT_BATTLE_DIR}/ReplayHeader.cxx"
+    "${SFXT_BATTLE_DIR}/ReplayRecorder.cxx")
+target_link_libraries(sfxt_battle PRIVATE nlohmann_json::nlohmann_json)
+target_sources(sfxt_ember PRIVATE "${SFXT_EMBER_DIR}/ReplayRecording.cxx")

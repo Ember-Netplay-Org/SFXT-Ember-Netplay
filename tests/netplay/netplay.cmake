@@ -8,6 +8,9 @@ target_link_libraries(sfxt_netplay_mock PUBLIC sfxt_netplay)
 sfxt_add_unit_test(NAME SfxtNetplaySavePool LABELS unit SOURCES save_pool_test.cxx LIBS sfxt_netplay STD 20 TIMEOUT 15)
 sfxt_add_unit_test(NAME SfxtNetplayCheckpointLog LABELS unit SOURCES checkpoint_log_test.cxx LIBS sfxt_netplay STD 20
     TIMEOUT 15)
+# The inputs a replay records (docs/design/EMBER_REPLAYS.md section 3): final once played and confirmed, never changed after.
+sfxt_add_unit_test(NAME SfxtNetplayInputHistory LABELS unit SOURCES input_history_test.cxx LIBS sfxt_netplay doctest::doctest STD 20
+    TIMEOUT 15)
 # Two-way rift pacing on simulated time (R1 e): no clock, no sockets.
 sfxt_add_unit_test(NAME SfxtNetplayFramePacer LABELS unit SOURCES frame_pacer_test.cxx LIBS sfxt_netplay STD 20 TIMEOUT 15)
 

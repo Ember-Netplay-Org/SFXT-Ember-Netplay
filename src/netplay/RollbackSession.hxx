@@ -23,7 +23,9 @@
 //   inputs come from a FrameSource (the peers through GGPO, or P1's watcher
 //   stream); AdvanceLive is the one path every source runs.
 // * Checkpoints (CheckpointLog) are hashed as they are saved and published once
-//   GGPO has confirmed them, between GGPO calls.
+//   GGPO has confirmed them, between GGPO calls. The inputs each frame was
+//   played on (InputHistory, noted in PlayFrame, so for every source and
+//   every rollback) are final the same way: what a replay records.
 // * ggpo_idle(0) before each local input and from Poll; never a non-zero
 //   timeout (the fork sleeps on one). The timesync event is only logged:
 //   FramePacer paces from the rift.
@@ -50,6 +52,7 @@
 
 #include "BattleGame.hxx"
 #include "CheckpointLog.hxx"
+#include "InputHistory.hxx"
 #include "NetplayLog.hxx"
 #include "SavePool.hxx"
 #include "SfxtInput.hxx"
@@ -188,6 +191,9 @@ public:
 	sf4e::RollbackHud::Totals RollbackTotals() const { return run_.hud.Session(); }
 	// The oldest confirmed checkpoint not taken yet, in frame order.
 	std::optional<Checkpoint> TakeConfirmedCheckpoint() { return run_.checkpoints.Take(); }
+	// The inputs the game got on each frame, final once confirmed (a replay's frames); kept after Close until the next
+	// Start.
+	const InputHistory& Inputs() const { return run_.inputs; }
 	const Stats& GetStats() const { return run_.stats; }
 
 	// Watchers (docs/design/EMBER_SPECTATE.md, "Who streams").
@@ -303,6 +309,7 @@ private:
 		sf4e::gate::AbortLatch latch;
 		sf4e::statehash::GgpoTimeline timeline;
 		CheckpointLog checkpoints;
+		InputHistory inputs;
 		mutable sf4e::RollbackHud hud; // Recent() drops the bursts that expired
 		Stats stats;
 		Window window;

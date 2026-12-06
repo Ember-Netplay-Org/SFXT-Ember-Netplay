@@ -265,8 +265,10 @@ void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 	const bool ignored = game_.InputsIgnored();
 	Source().TellInputsIgnored(*this, ignored);
 	run_.lastInputs = synced;
+	const FrameInputs played = GameInputs(synced, ignored);
+	run_.inputs.Played(Frame(), played);
 	diag::ScopedTimer timer(diag::OP_ENGINE_BATTLE_UPDATE);
-	game_.Advance(GameInputs(synced, ignored), pass);
+	game_.Advance(played, pass);
 }
 
 void RollbackSession::Poll()
@@ -317,7 +319,9 @@ std::optional<RollbackSession::StepResult> RollbackSession::Refusal(GGPOErrorCod
 void RollbackSession::AfterGgpoCalls(double stepMs)
 {
 	if (session_ && config_.mode != Config::Mode::GgpoSyncTest) {
-		run_.checkpoints.Confirm(LastConfirmedFrame());
+		const int confirmed = LastConfirmedFrame();
+		run_.checkpoints.Confirm(confirmed);
+		run_.inputs.Confirm(confirmed + 1);
 		run_.stats.checkpoints = run_.checkpoints.Published();
 	}
 	run_.window.slowestStepMs = (std::max)(run_.window.slowestStepMs, stepMs);

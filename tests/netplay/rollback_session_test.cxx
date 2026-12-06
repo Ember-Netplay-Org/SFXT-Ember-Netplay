@@ -6,7 +6,10 @@
 //                    1 datagram in 17, both machines at that input delay: every
 //                    confirmed checkpoint equal on both, at least 200 rollbacks,
 //                    none deeper than 8 frames, no failure, and the game never
-//                    handed an input it ignores.
+//                    handed an input it ignores. Both made the same inputs final
+//                    for every frame (InputHistory), and those inputs alone play
+//                    a fresh battle through every confirmed checkpoint: what a
+//                    replay records is enough to play the match again.
 //   desync           the control: the same link, one machine's game drifts from
 //                    frame 1,000, and the checkpoints disagree from the first one
 //                    after it (1,020), and on the next (1,050) too.
@@ -84,6 +87,23 @@ void PlaysInStep(int delay)
 			pair.games[side].RoundsWon(0), pair.games[side].RoundsWon(1));
 	}
 	CHECK(rollbacks >= 200);
+
+	// A replay's frames (docs/design/EMBER_REPLAYS.md section 3).
+	CHECK_EQ(pair.inputs[0].size(), static_cast<std::size_t>(kFrames));
+	CHECK(pair.inputs[0] == pair.inputs[1]);
+	MockBattle replayed;
+	std::size_t reached = 0;
+	for (int frame = 0; frame < kFrames; ++frame) {
+		replayed.Advance(pair.inputs[0][static_cast<std::size_t>(frame)], FramePass::Live);
+		if (reached < p1.size() && p1[reached].frame == frame + 1) {
+			CHECK_EQ(replayed.LiveHash(HashScope::Peers), p1[reached].hash);
+			++reached;
+		}
+	}
+	CHECK_EQ(reached, p1.size());
+	CHECK_EQ(replayed.InputViolations(), 0);
+	CHECK_EQ(pair.sessions[0].Inputs().Refused() + pair.sessions[1].Inputs().Refused(), 0u);
+
 	std::printf("delay %d: %zu equal checkpoints, %llu rollbacks, link passed %llu dropped %llu, %.1f s\n", delay, p1.size(),
 		static_cast<unsigned long long>(rollbacks), static_cast<unsigned long long>(pair.link.Passed()),
 		static_cast<unsigned long long>(pair.link.Dropped()), SecondsSince(started));

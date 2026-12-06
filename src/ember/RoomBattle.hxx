@@ -22,11 +22,15 @@
 // streams to every watcher whose link is up, ends the links of those it drops, and keeps its session after the result
 // while the runtime drains them (SpectatorStreams, SetDrainingSpectators).
 //
+// Every match a fighter plays is recorded as it is played (ReplayRecording: the header at Enter, the session, the frames
+// each Poll, the result, the end at Close), into the data folder's replays folder (docs/design/EMBER_REPLAYS.md).
+//
 // Installed once (InstallRoomBattles) after the sidecar's own hooks; until then, and when the install failed, every
 // room match is refused with UnsupportedMatch. Game thread.
 
 #include "battle/BattleStack.hxx"
 #include "battle/NetplayBattle.hxx"
+#include "ember/ReplayRecording.hxx"
 #include "ember/RoomBattleInstall.hxx"
 #include "ember/RoomWatch.hxx"
 #include "game/VersusLaunch.hxx"
@@ -37,6 +41,7 @@
 #include "sf4e/sf4e__RuntimeEvents.hxx"
 
 #include <atomic>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -47,7 +52,9 @@ class RoomBattle final : public ember::game::Battle {
 public:
 	// The battle stack hooked, NetplayBattle the battle driver and the frame end's client,
 	// the lab's lendings in. False (logged) when the stack could not be installed. `matchStarted`: BattleStack::Install's.
-	bool Install(sfxt::game::BattlePatches::MatchStarted matchStarted, const NetplayDevelopment& development);
+	// Replays go to `dataDir`\replays (none with an empty one).
+	bool Install(sfxt::game::BattlePatches::MatchStarted matchStarted, const NetplayDevelopment& development,
+	             const std::filesystem::path& dataDir);
 	// Every outer tick (EmberHost's GameTick::PollBattle).
 	void Poll();
 	// The netplay battle, for the desync check; null before Install.
@@ -120,6 +127,7 @@ private:
 	bool draining_ = false;                          // the runtime drains P1's watchers (SetDrainingSpectators)
 	sf4e::room::MatchResult gameResult_ = sf4e::room::MatchResult::Abort;
 	sf4e::MatchTelemetry telemetry_;
+	ReplayRecording replay_;
 };
 
 // The process's one RoomBattle (the game adapter's Battle).

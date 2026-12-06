@@ -4,6 +4,8 @@
 // RoomBattle.hxx so the sidecar sees none of the core's headers (it has its own copies of some of them, under the same
 // names), as lab/LabInstall.hxx is for the lab.
 
+#include <string>
+
 namespace sfxt::battle {
 class GameBattle;
 class NetplayBattle;
@@ -26,8 +28,9 @@ struct NetplayDevelopment {
 };
 
 // RoomBattle::Install on the process's RoomBattle: room matches play under the rollback core from now on.
-// `matchStarted` is told every match's start (the port base's guests' caches).
-bool InstallRoomBattles(void (*matchStarted)(), const NetplayDevelopment& development);
+// `matchStarted` is told every match's start (the port base's guests' caches). Replays are recorded into
+// `dataDir`\replays (none with an empty `dataDir`).
+bool InstallRoomBattles(void (*matchStarted)(), const NetplayDevelopment& development, const std::wstring& dataDir);
 
 // The room match's battle phase ("running", "finished"...), or null with none: the hang watchdog's line (any thread; a
 // name only).

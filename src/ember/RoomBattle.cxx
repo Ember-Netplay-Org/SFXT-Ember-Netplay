@@ -73,7 +73,9 @@ const sfxt::battle::MatchFlow kGameFlow = {&sfxt::game::TakeLaunchedBattle, &sfx
 
 } // namespace
 
-bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, const NetplayDevelopment& development) {
+bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, const NetplayDevelopment& development,
+                         const std::filesystem::path& dataDir) {
+	replay_.SetDataDir(dataDir);
 	std::string why;
 	stack_ = sfxt::battle::BattleStack::Install(&NetplayLine, matchStarted, &why);
 	if (!stack_) {
@@ -123,6 +125,7 @@ ember::game::Battle::Entry RoomBattle::Enter() {
 	}
 	netplay_->Arm(room->seed);
 	launched_ = std::get<sfxt::game::BattleLaunch>(launch);
+	replay_.Begin(*room, *launched_, stack_->Game().BuildId());
 	// A new game starts clean, as SFV's RoomBattle::Bind does.
 	facade::ClearBattleState();
 	facade::CancelDeferredGgpoClose();
@@ -166,6 +169,7 @@ void RoomBattle::OnSessionSynced() {
 		return;
 	}
 	facade::NoteRuntimeMatchStart(endpoints_);
+	replay_.Session(plan);
 	if (plan.watching) {
 		sfxt::Log("netplay: room match watched from slot %zu, local port %u, P1's port %u (the fighters' delay %d%s)",
 		          endpoints_.localSlot, plan.localPort, plan.remote.port, watched.frames, watched.own ? ", their own" : "");
@@ -223,7 +227,9 @@ void RoomBattle::Poll() {
 	if (battle.Phase() == BattlePhase::Synchronizing || battle.Phase() == BattlePhase::Running)
 		NoteSyncPhase(battle.Session().Running() ? sf4e::GgpoSyncPhase::Running : sf4e::GgpoSyncPhase::Synchronizing);
 	NoteLink();
+	replay_.Follow(battle);
 	if (const std::optional<sfxt::battle::BattleResult> result = battle.TakeResult()) {
+		replay_.Result(*result);
 		gameResult_ = RoomResultOf(*result);
 		facade::NotifyRuntimeMatchResult(gameResult_, static_cast<std::uint64_t>(result->stateFrame),
 		                                 static_cast<std::uint64_t>(result->confirmedInput), 0, false);
@@ -258,6 +264,7 @@ void RoomBattle::NoteLink() {
 }
 
 void RoomBattle::Close(const Ending& ending) {
+	replay_.Finish(ending, *netplay_);
 	sfxt::game::DisarmLaunch();
 	// The room hears the match's end while P1's session may still serve its watchers: the runtime then decides whether it
 	// drains them (SetDrainingSpectators), and the session closes now when it does not.
@@ -368,8 +375,8 @@ const char* RoomBattlePhaseName() {
 	return phase != BattlePhase::Idle ? sfxt::battle::Name(phase) : nullptr;
 }
 
-bool InstallRoomBattles(void (*matchStarted)(), const NetplayDevelopment& development) {
-	return RoomBattles().Install(matchStarted, development);
+bool InstallRoomBattles(void (*matchStarted)(), const NetplayDevelopment& development, const std::wstring& dataDir) {
+	return RoomBattles().Install(matchStarted, development, dataDir);
 }
 
 } // namespace sfxte

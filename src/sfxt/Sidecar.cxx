@@ -347,7 +347,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	startsignal::Write(instance::DataDir(), startsignal::Signal::Ready, GetCurrentProcessId()); // the launcher's heartbeat (StartSignal.hxx)
 	// The core's hooks go in a transaction of their own, after the port base's.
 	switch (owner) {
-	case BattleOwner::RollbackCore: sfxte::InstallRoomBattles(&guests::ResetCaches, NetplayDevelopment()); break;
+	case BattleOwner::RollbackCore: sfxte::InstallRoomBattles(&guests::ResetCaches, NetplayDevelopment(), instance::DataDir()); break;
 	case BattleOwner::RollbackLab: StartRollbackLab(); break;
 	}
 	return TRUE;
