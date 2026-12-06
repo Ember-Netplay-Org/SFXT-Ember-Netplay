@@ -153,11 +153,13 @@ bool Allows(Rule rule, Choice choice);
 // The choice a table's rule turns `choice` into: itself where allowed, else None.
 Choice Allowed(Rule rule, Choice choice);
 
-// The two units as a seat's payload carries them: ten slots of kSlotBits bits each (0 for an empty slot, else the gem's
+// The two units as a seat's payload carries them: ten slots of nine bits each (0 for an empty slot, else the gem's
 // place in All() + 1, so bytes of zeros carry no gems), least significant bit first, the point's five slots then the
-// partner's. The ten slots use 90 of the 96 bits; the last six are zero (Unpack refuses bytes with one set).
-constexpr unsigned kSlotBits = 9;
+// partner's. The slots use the block's first 90 bits; the last six are spare: Pack writes them zero and Unpack refuses
+// bytes with one set. A caller that puts its own use there (SfxtPick's voices) clears them before Unpack.
 constexpr std::size_t kPackedBytes = 12;
+constexpr std::size_t kSpareBit = 2 * kUnitSlots * 9;            // 90: after the point's and the partner's five slots
+constexpr std::size_t kSpareBits = 8 * kPackedBytes - kSpareBit; // 6
 using PackedUnits = std::array<std::uint8_t, kPackedBytes>;
 PackedUnits Pack(const TeamUnits& units);
 // The units packed bytes hold; none for bytes Pack could not have written (a place past the table, bits past the

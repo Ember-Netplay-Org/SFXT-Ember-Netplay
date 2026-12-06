@@ -31,6 +31,9 @@ constexpr bool IdsAscend()
 static_assert(IdsAscend(), "SfxtGemData.inc lists the gems in id order");
 
 constexpr std::size_t kGemCount = std::size(kGemRecords);
+// Nine bits per slot: 0 for an empty slot (so payload bytes of zeros carry no gems), else the gem's place in the table + 1.
+constexpr unsigned kSlotBits = 9;
+static_assert(2 * kUnitSlots * kSlotBits == kSpareBit, "the spare region starts after the slots");
 static_assert(kGemCount < (1u << kSlotBits), "every gem's place + 1 fits a slot");
 static_assert(2 * kUnitSlots * kSlotBits <= 8 * kPackedBytes, "ten slots fit the packed bytes");
 

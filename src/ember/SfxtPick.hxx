@@ -21,7 +21,8 @@
 //   size                         always 0
 //   seat payload (32 bytes)      the point's ten palette ids, then the partner's (20 bytes);
 //                                then both gem units, packed (gems::Pack, 12 bytes), whose ten
-//                                nine-bit slots leave six bits: the two voices there, two each
+//                                nine-bit slots leave six bits: the point's voice and the
+//                                partner's in the first four (two each), the last two unused
 //
 // Fighters, costumes and colours count from 0 (SfxtRoster.hxx, SfxtLook.hxx). A
 // team is valid when both fighters, costumes and colours exist and the two
