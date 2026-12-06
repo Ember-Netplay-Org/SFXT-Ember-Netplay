@@ -10,8 +10,8 @@ builds their own, how the ids reach the other machine and the game, and the one 
 - **Gems page** (`SfxtGemChoice`, screen `gem-choice`), opened by the Gems row and straight from the room bar's Gems button
   (`SelectionStart::Options`). One fighter at a time under two tabs, "Point · Ryu" and "Partner · Ken" (LB and RB; the
   page opens on the fighter whose row opened it). Two rows of nine to fourteen cards could not be large at 1280x720; one
-  fighter's cards fill the left three fifths of the screen in a grid as large as fits (`FitGallery`), gem icons up to
-  80 px. The order: **"+ New set"** first while an own set is free (always in the same place, no paging to reach it), the
+  fighter's cards fill the left three fifths of the screen in a grid as large as fits (`FitGallery`), the columns
+  widened to the whole side where the height bounds the fit, gem icons up to 96 px (about 80 at 1080 lines). The order: **"+ New set"** first while an own set is free (always in the same place, no paging to reach it), the
   player's own sets that are not empty ("My set 2 · Rushdown"), then No gems, the five tournament sets and Capcom set 1
   and 2 where the fighter has them. Each card shows its gems' category icons (No gems: three empty slots) and its name.
   The pane, the right two fifths, shows the focused set's gems in the game's words at a larger size.
@@ -56,8 +56,9 @@ than the menu's backdrop so the game's art behind does not compete with the word
   Select on it too, and a pad types through the shared text entry). The rows filter as the player types (the draft, not
   only the accepted text): every word must appear in the gem's name, effect, condition, cost or category, case ignored.
   The search works inside the category tabs (All, Attack, Defense, Speed, Vitality, Cross Gauge, Assist; LB and RB, each
-  led by its icon, `GameMenu::tabPictures`), and opening another place clears it. Then Empty, then the gems, by
-  category, name and number, under a heading per category in All. Each row is icon | name | effect | condition, the icon
+  led by its icon, `GameMenu::tabPictures`), and opening another place clears it. Then Empty, then the gems the game's
+  Gem Customize offers (`gems::InGemMenu`: the 37 records its text table leaves unnamed, ids 306 to 344, are Challenge
+  mode's, named only by family in the mission windows), by category, name and number, under a heading per category in All. Each row is icon | name | effect | condition, the icon
   at 40 px; where two gems share all three, the effect adds their cost, then their number, until they read apart. A gem
   the set cannot take is dimmed and the pane says why ("Needs 3 slots; 1 free.", "This set has it twice already."). The
   pane shows the focused gem in full (icon 64 px) and "This set with it": the set as Select would leave it. A gem chosen
@@ -73,7 +74,7 @@ than the menu's backdrop so the game's art behind does not compete with the word
   game's rules allow, with its name, copied into the same-numbered set where that set is empty. Never replaces a set the
   player built.
 - Pictures are the game's own: `CMN/ui/common/gem_icon/gem_icon.emz` (category icons, slot, clock, up and down arrows,
-  32x32: on the Gems page's cards up to 80, in the list's rows 40, beside a gem's name 64 in the list's pane and 44 in the
+  32x32: on the Gems page's cards up to 96, in the list's rows 40, beside a gem's name 64 in the list's pane and 44 in the
   other gem panes, 32 in the team page's pane) and the HUD's pips in `CMN/ui/battle/hud/cockpit_bottom.emz`
   (`gem_cmn.dds`, 17x13 each, drawn up to twice as large). A seat's gem icons on the room's table card are up to 22 px, smaller only where the fighter's picture is too small for them.
 - Words are the game's own, read from the player's game folder (`SfxtGameText`, `SfxtGemText`: `gem.m4s`,
