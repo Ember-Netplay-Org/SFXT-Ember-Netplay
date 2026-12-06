@@ -13,8 +13,8 @@
 //   Header       exactly one, first: UTF-8 JSON (ReplayHeader.cxx), written as the launch is armed
 //   Session      at most one, before any frame: this copy's side, its delay, the room's names for both sides
 //   Frames       u32 first frame, u32 runs, each run u16 frames alike and, per machine (P1's, P2's), its two pad
-//                words and its prompt word, which carries the intro-skip request; the first record starts at frame 0 and
-//                each goes on where the one before ended
+//                words and its prompt word (the library's rematch bits and the intro's ask with its frame); the first
+//                record starts at frame 0 and each goes on where the one before ended
 //   Checkpoints  u32 n, then n of i32 frame, u64 hash: in frame order, each at most the frames recorded before it
 //   Result       at most one: the result's frame and confirmed input, the winner and the rounds
 //   End          at most one, last: how the match ended (EndKind) and why

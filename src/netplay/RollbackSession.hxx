@@ -195,8 +195,8 @@ public:
 	sf4e::RollbackHud::Totals RollbackTotals() const { return run_.hud.Session(); }
 	// The oldest confirmed checkpoint not taken yet, in frame order.
 	std::optional<Checkpoint> TakeConfirmedCheckpoint() { return run_.checkpoints.Take(); }
-	// The inputs the game got on each frame, final once confirmed (a replay's frames); kept after Close until the next
-	// Start.
+	// Each frame's synchronised inputs (pads and prompt word), final once confirmed (a replay's frames); kept after Close
+	// until the next Start.
 	const InputHistory& Inputs() const { return run_.inputs; }
 
 	// This machine's player asked for the fight's intro's skip on `frame` (a Start press the menu pads' update saw before

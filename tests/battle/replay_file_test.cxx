@@ -213,9 +213,15 @@ TEST_CASE("what is not a replay this build reads is refused")
 	std::string error;
 	CHECK(!Decode("not a replay at all", &replay, &error));
 	std::string file = EncodeStart(SampleHeader());
-	file[8] = 2; // format 2
+	file[8] = 3; // a later build's format
 	CHECK(!Decode(file, &replay, &error));
-	CHECK(error.find("format 2") != std::string::npos);
+	CHECK(error.find("format 3") != std::string::npos);
+	SUBCASE("this build's format is read")
+	{
+		Replay current;
+		CHECK(Decode(EncodeStart(SampleHeader()), &current, &error));
+		CHECK(current.stopped.empty());
+	}
 	SUBCASE("a header missing a field")
 	{
 		std::string json = HeaderJson(SampleHeader());
