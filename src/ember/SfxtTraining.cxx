@@ -62,8 +62,7 @@ void Launch(const char* why, const char* notice)
 {
 	const PlayerPick& player = CurrentPick(Whose::Player);
 	const PlayerPick& dummy = CurrentPick(Whose::Dummy);
-	const int device = sfxt::game::MenuDevice();
-	TrainingLaunchOrWhy built = TrainingLaunchFrom(SeatOf(player.team), SeatOf(dummy.team), PlayedStage(player.stage), device < 0 ? 0 : device);
+	TrainingLaunchOrWhy built = TrainingLaunchFrom(SeatOf(player.team), SeatOf(dummy.team), PlayedStage(player.stage));
 	std::string failure;
 	if (auto* launch = std::get_if<sfxt::game::TrainingLaunch>(&built)) {
 		launch->dummyAction = s_dummyAction;

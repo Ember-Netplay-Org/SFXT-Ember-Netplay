@@ -206,7 +206,6 @@ struct Flow {
 	std::vector<FlowRedirect> redirects; // added before the hooks commit, read only after
 	std::string lastFlow;
 	std::uint32_t press = 0; // PressMenuButton's, for the next pad update
-	int menuDevice = -1;     // menu pad entry 0's device at the last pad update
 	// The image's functions (each target becomes its trampoline when HookSet commits).
 	void* sceneMgrCtor = nullptr;
 	void* sceneMgrDtor = nullptr;
@@ -448,12 +447,6 @@ std::optional<EnterRefusal> EnterTraining() {
 	return Enter(MenuEntry::Training);
 }
 
-int MenuDevice() {
-	Flow& f = F();
-	std::lock_guard<std::mutex> hold(f.lock);
-	return f.menuDevice;
-}
-
 void PressMenuButton(std::uint32_t buttons) {
 	Flow& f = F();
 	std::lock_guard<std::mutex> hold(f.lock);
@@ -502,7 +495,6 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	const bool listener = f.sceneMgr && Word(f.sceneMgr, kSceneMgrListener);
 	const bool ember = f.machine.EmberBattle();
 	const std::uint32_t press = std::exchange(f.press, 0u);
-	f.menuDevice = static_cast<std::int32_t>(entries[0]);
 	if (entering && f.machine.Now() == Screen::MainMenu) GameLog("menu: the entry did not start: the main menu is still up");
 	// On every pad with a device: the menus read the one the boot's Start made the controller.
 	if (press)

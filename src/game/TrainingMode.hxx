@@ -4,7 +4,7 @@
 // owner of every hook on SFxT's TrainingMode:
 //   - the launch: one TrainingLaunch armed at a time; the main menu is asked for Training (MenuFlow::EnterTraining);
 //     the mode is noted as it is made; its first step ("TrainingMode Init") runs Training's own
-//     create-request with the device list forced to one player on side 1 (the menu's device), writes the four fighters,
+//     create-request with the device list forced to one player on side 1 (pad entry 0), writes the four fighters,
 //     the stage, its BGM and the VS screen's list (RequestFill), and takes the stage select's Next row instead (MenuFlow's
 //     flow redirect): straight to the VS screen, no select screen shown. Training's rules, the dummy's two CPU records
 //     and the saved Training options are the game's own;
@@ -40,7 +40,6 @@ struct TrainingLaunch {
 	LaunchTeams teams;               // [0] the player's team (side 1), [1] the dummy's (side 2)
 	std::array<char, 4> stage{};     // const.lua `fields`: "UWZ"
 	Floors floors = Floors::All();   // all floors (the game's default, floors change after a KO), or one fixed
-	int device = 0;                  // the player's device: the menu's (MenuFlow::MenuDevice), 0 when it has none
 	// The dummy's action the battle starts with; none leaves the game's own (stand: the option is not saved).
 	std::optional<DummyAction> dummyAction;
 };
@@ -54,11 +53,9 @@ enum class TrainingRefusal {
 const char* Describe(TrainingRefusal refusal);
 std::optional<TrainingRefusal> CheckTrainingLaunch(const TrainingLaunch& launch);
 
-// What Training's create-request reads for the slots: side 1's two slots the player's one device (one player record,
-// who tags between point and partner), side 2's none (the game makes the dummy's two CPU records itself).
-constexpr fill::DeviceSlots TrainingDeviceSlots(int device) {
-	return {device, device, -1, -1};
-}
+// What Training's create-request reads for the slots: side 1's two slots pad entry 0 of the pad manager (the entry the
+// menus read), and side 2's none (the game makes the dummy's two CPU records itself). Entry indices, not device positions.
+constexpr fill::DeviceSlots kTrainingDeviceSlots = {0, 0, -1, -1};
 
 // The Training battle, as Ember follows it. Pure: every call is one event, the clocks are the caller's.
 class TrainingFollow {

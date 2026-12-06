@@ -1,5 +1,5 @@
 // Training's Ember side (src/ember/SfxtTraining, SfxtPickStore's dummy): the launch the picks make (both teams with their
-// custom colours, the stage and floor, the device; what the game cannot play is refused with a reason), and the dummy's
+// custom colours, the stage and floor; what the game cannot play is refused with a reason), and the dummy's
 // team in the pick file (its own team and looks, the player's until chosen, never Random).
 #include <doctest/doctest.h>
 
@@ -31,11 +31,11 @@ picks::SeatTeam Seat(const char* point, const char* partner, int costume, looks:
 
 } // namespace
 
-TEST_CASE("the picks make the Training launch: both teams, the stage and floor, the device")
+TEST_CASE("the picks make the Training launch: both teams and the stage and floor")
 {
 	const picks::SeatTeam player = Seat("RYU", "MGM", 1, looks::Colour::Custom1, kRedHead);
 	const picks::SeatTeam dummy = Seat("KAZ", "JIN", 2, looks::Colour::Second);
-	const TrainingLaunchOrWhy built = TrainingLaunchFrom(player, dummy, roster::StageChoice(roster::StageIdOf("MSR"), sfxt::game::Floors::Fixed(2)), 3);
+	const TrainingLaunchOrWhy built = TrainingLaunchFrom(player, dummy, roster::StageChoice(roster::StageIdOf("MSR"), sfxt::game::Floors::Fixed(2)));
 	const auto* launch = std::get_if<sfxt::game::TrainingLaunch>(&built);
 	REQUIRE(launch);
 	CHECK(std::strcmp(launch->teams[0].point.code.data(), "RYU") == 0);
@@ -49,20 +49,19 @@ TEST_CASE("the picks make the Training launch: both teams, the stage and floor, 
 	CHECK(launch->teams[1].point.costume == 2);
 	CHECK(std::strcmp(launch->stage.data(), "MSR") == 0);
 	CHECK(launch->floors == sfxt::game::Floors::Fixed(2));
-	CHECK(launch->device == 3);
 	CHECK(!sfxt::game::CheckTrainingLaunch(*launch));
 }
 
 TEST_CASE("a stage or team the game cannot play is refused with a reason")
 {
 	const picks::SeatTeam player = Seat("RYU", "KEN", 0, looks::Colour::Own);
-	CHECK(std::holds_alternative<std::string>(TrainingLaunchFrom(player, player, catalog::kRandomStage, 0)));
-	CHECK(std::holds_alternative<std::string>(TrainingLaunchFrom(player, player, -1, 0)));
+	CHECK(std::holds_alternative<std::string>(TrainingLaunchFrom(player, player, catalog::kRandomStage)));
+	CHECK(std::holds_alternative<std::string>(TrainingLaunchFrom(player, player, -1)));
 	picks::SeatTeam twice = player;
 	twice.team.partner = twice.team.point; // a team never has one fighter twice
-	CHECK(std::holds_alternative<std::string>(TrainingLaunchFrom(twice, player, catalog::VersusStageChoices().front(), 0)));
-	CHECK(std::holds_alternative<std::string>(TrainingLaunchFrom(player, twice, catalog::VersusStageChoices().front(), 0)));
-	CHECK(std::holds_alternative<sfxt::game::TrainingLaunch>(TrainingLaunchFrom(player, player, catalog::VersusStageChoices().front(), 0)));
+	CHECK(std::holds_alternative<std::string>(TrainingLaunchFrom(twice, player, catalog::VersusStageChoices().front())));
+	CHECK(std::holds_alternative<std::string>(TrainingLaunchFrom(player, twice, catalog::VersusStageChoices().front())));
+	CHECK(std::holds_alternative<sfxt::game::TrainingLaunch>(TrainingLaunchFrom(player, player, catalog::VersusStageChoices().front())));
 }
 
 TEST_CASE("the dummy's team and looks round trip in the stored picks, apart from the player's")
