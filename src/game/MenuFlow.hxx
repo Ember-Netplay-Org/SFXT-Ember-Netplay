@@ -201,7 +201,12 @@ std::optional<LeaveReason> LastLeave();
 void LaunchedBattleStarting();
 
 // The pad manager has updated its four menu pad entries (game/MenuPadHold.hxx layout), before any menu reads them:
-// the entry's calls go out here, a module's press is made, and Start leaves an Ember battle's entries.
+// the entry's calls go out here, a module's press is made, and Start leaves an Ember battle's entries (a Start press on
+// a pad with a device is noted first: an Ember battle's intro skip asks with it).
 void MenuPadsUpdated(std::uint32_t* entries);
+
+// The last Start press the menu pads' update saw, once: an Ember battle's intro skip asks with it
+// (netplay/IntroSkipPrompt.hxx). Any thread.
+bool TakeStartPress();
 
 } // namespace sfxt::game

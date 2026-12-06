@@ -99,7 +99,7 @@ bool NetplayBattle::Arm(std::uint32_t seed) {
 	session_.Forget();
 	// The last match's intro ask and any Start press made before this one are not this match's.
 	session_.ResetIntroSkip();
-	game::IntroSkip::TakeStartPress();
+	game::TakeStartPress();
 	netplay::Logf(log_, "netplay: armed for the next launched battle, seed %08x", seed);
 	return true;
 }
@@ -199,9 +199,9 @@ void NetplayBattle::Begin(void* system) {
 
 int NetplayBattle::Step() {
 	const int frame = session_.Frame();
-	// The intro's skip: a Start press the menu pads' update saw while this battle has not reached its fight (the press
-	// is read before Start leaves the pad entries, MenuFlow) asks for it from this frame on.
-	if (localFighter_ && !fought_ && game::IntroSkip::TakeStartPress()) session_.WantIntroSkip(frame);
+	// The intro's skip: a Start press the menu pads' update saw while this battle has not reached its fight (MenuFlow
+	// notes it before Start leaves the pad entries) asks for it, stamped with this frame.
+	if (localFighter_ && !fought_ && game::TakeStartPress()) session_.WantIntroSkip(frame);
 	netplay::SfxtInput local;
 	local.pad[0] = padSource_ ? padSource_->PadFor(localSide_, frame) : game_.ReadLocalPad(kLocalPadSlot);
 	if (localHold_) local.pad[0] = static_cast<std::uint16_t>(local.pad[0] & ~localHold_());

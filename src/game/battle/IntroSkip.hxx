@@ -6,10 +6,9 @@
 // netplay), and the game's own check reads the local machine's pad manager, so its skip can never fire there; a skip
 // that reached one machine only would split the match.
 //
-// The request is the netplay intro-skip prompt bit (netplay/SfxtInput.hxx), latched by the menu pads' update when
-// Start is seen before it is masked, and decided by the session from inputs every machine has confirmed. The decision
-// arrives here in the frame's SimStep, and the check answers it; the game's own skip (offline battles, where Start is
-// not masked) still runs when nothing decided.
+// The request is netplay's (netplay/IntroSkipPrompt.hxx: both machines' stamped asks, decided by the frame's synced
+// inputs); it reaches the check as the frame's decision, and the game's own skip (offline battles, where Start is not
+// masked) still runs when nothing decided. This class owns the detour and the frame's answer, nothing of the ask.
 //
 // The check is a step's thiscall with no arguments (`(**this)(this, &timeState)` through the step's getter, then the
 // time state's +0x1F4 bit 0x10 gate). The detour calls it as the game does when nothing decided, so its side effects
@@ -31,11 +30,6 @@ public:
 	// The check's detour, for the exe image at `image`. One owner per process: the detour reaches it through one static.
 	void InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 
-	// The menu pads' update saw Start on a pad with a device, before Start left the entries (MenuFlow). The next battle
-	// whose fight has not begun takes it (a battle that has already fought leaves it for the next one to discard).
-	static void NoteStartPress();
-	static bool TakeStartPress();
-
 	// One simulated frame: while it runs, the check answers `skipIntro`. The previous decision is put back when the
 	// frame ends, so a battle nothing drives (an offline one) never runs with a stale one.
 	class FrameScope {
@@ -54,7 +48,6 @@ private:
 	using CheckFn = int(__thiscall*)(void* self);
 
 	static IntroSkip* s_owner;
-	static bool s_startPressed;
 	static int __fastcall CheckDetour(void* self, void* edx);
 
 	void* original_ = nullptr; // the trampoline once HookSet commits

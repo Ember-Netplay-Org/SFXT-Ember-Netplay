@@ -1,12 +1,10 @@
 #include "game/battle/IntroSkip.hxx"
 
 #include <cassert>
-#include <utility>
 
 namespace sfxt::game {
 
 IntroSkip* IntroSkip::s_owner = nullptr;
-bool IntroSkip::s_startPressed = false;
 
 IntroSkip::~IntroSkip()
 {
@@ -20,16 +18,6 @@ void IntroSkip::InstallInto(HookSet& hooks, const BattleAddresses& a, const void
 	s_owner = this;
 	original_ = Resolve(a.flow.introSkip.va, image);
 	hooks.Attach(&original_, reinterpret_cast<void*>(&CheckDetour), "flow.introSkip", a.flow.introSkip.prologue);
-}
-
-void IntroSkip::NoteStartPress()
-{
-	s_startPressed = true;
-}
-
-bool IntroSkip::TakeStartPress()
-{
-	return std::exchange(s_startPressed, false);
 }
 
 IntroSkip::FrameScope::FrameScope(IntroSkip& intro, bool skipIntro) : intro_(intro), outside_(intro.skip_)
