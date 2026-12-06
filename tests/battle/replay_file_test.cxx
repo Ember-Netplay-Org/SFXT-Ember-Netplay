@@ -223,6 +223,26 @@ TEST_CASE("what is not a replay this build reads is refused")
 		Header header;
 		CHECK(!HeaderFromJson(json, &header));
 	}
+	SUBCASE("a fighter without a voice reads as the character's own")
+	{
+		std::string json = HeaderJson(SampleHeader());
+		const std::size_t voice = json.find("\"voice\":");
+		REQUIRE(voice != std::string::npos);
+		REQUIRE(json[voice - 1] == ',');
+		json.erase(voice - 1, 10); // the comma, "voice": and its one-digit value
+		Header header;
+		CHECK(HeaderFromJson(json, &header));
+		CHECK(header.launch.teams[0].point.voice == sfxt::game::Voice::Default);
+	}
+	SUBCASE("a fighter's voice the game does not have is refused")
+	{
+		std::string json = HeaderJson(SampleHeader());
+		const std::size_t voice = json.find("\"voice\":");
+		REQUIRE(voice != std::string::npos);
+		json[voice + 8] = '3';
+		Header header;
+		CHECK(!HeaderFromJson(json, &header));
+	}
 }
 
 TEST_CASE("only a copy with the same game data, exe, battle layout and build plays a replay")
