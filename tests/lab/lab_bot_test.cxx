@@ -201,25 +201,30 @@ void BadSwitchesAreRefused() {
 void TheDevSwitchesReadAsDocumented() {
 	std::string why;
 	const sfxt::lab::DevSwitches none = sfxt::lab::ReadDevSwitches(Env({}), &why);
-	CHECK(why.empty() && !none.netplayBot && none.frameRecord == 0 && none.presentProbe == 0 && !none.soundLines && !none.fault);
+	CHECK(why.empty() && !none.netplayBot && none.frameRecord == 0 && none.presentProbe == 0 && !none.soundLines && !none.fault &&
+	      none.desyncFrom == -1);
 	const sfxt::lab::DevSwitches d = sfxt::lab::ReadDevSwitches(Env({{"SFXT_NETPLAY_BOT", "mirror,0x10"},
 	                                                                  {"SFXT_LAB_FRAMES", "1"},
 	                                                                  {"SFXT_LAB_FRAME_DUMPS", "40-41"},
 	                                                                  {"SFXT_PRESENT_PROBE", "2"},
 	                                                                  {"SFXT_LAB_SOUND", "1"},
-	                                                                  {"SFXT_DEV_FAULT", "purecall,5"}}),
+	                                                                  {"SFXT_DEV_FAULT", "purecall,5"},
+	                                                                  {"SFXT_DEV_DESYNC", "600"}}),
 	                                                             &why);
 	CHECK(why.empty());
 	CHECK(d.netplayBot && d.netplayBot->profile == BotProfile::Mirror && d.netplayBot->seed == 16u);
 	CHECK(d.frameRecord == 1 && d.frameDumps == (std::vector<std::pair<int, int>>{{40, 41}}));
 	CHECK(d.presentProbe == 2 && d.soundLines);
 	CHECK(d.fault && d.fault->fault == sfxt::lab::DevFault::PureCall && d.fault->seconds == 5);
+	CHECK(d.desyncFrom == 600);
 	CHECK(sfxt::lab::ReadDevSwitches(Env({{"SFXT_DEV_FAULT", "hang"}}), &why).fault->seconds == 20);
 	const sfxt::lab::DevSwitches bad = sfxt::lab::ReadDevSwitches(
-		Env({{"SFXT_NETPLAY_BOT", "mash"}, {"SFXT_PRESENT_PROBE", "3"}, {"SFXT_DEV_FAULT", "boom"}, {"SFXT_LAB_SOUND", "1"}}), &why);
-	CHECK(!bad.netplayBot && bad.presentProbe == 0 && !bad.fault && bad.soundLines);
+		Env({{"SFXT_NETPLAY_BOT", "mash"}, {"SFXT_PRESENT_PROBE", "3"}, {"SFXT_DEV_FAULT", "boom"}, {"SFXT_LAB_SOUND", "1"},
+		     {"SFXT_DEV_DESYNC", "-4"}}),
+		&why);
+	CHECK(!bad.netplayBot && bad.presentProbe == 0 && !bad.fault && bad.soundLines && bad.desyncFrom == -1);
 	CHECK(why.find("SFXT_NETPLAY_BOT") != std::string::npos && why.find("SFXT_PRESENT_PROBE") != std::string::npos &&
-	      why.find("SFXT_DEV_FAULT") != std::string::npos);
+	      why.find("SFXT_DEV_FAULT") != std::string::npos && why.find("SFXT_DEV_DESYNC") != std::string::npos);
 }
 
 } // namespace

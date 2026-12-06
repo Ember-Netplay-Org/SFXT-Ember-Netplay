@@ -23,6 +23,7 @@
 #include "battle/BattleStack.hxx"
 #include "battle/NetplayBattle.hxx"
 #include "ember/RoomBattleInstall.hxx"
+#include "game/VersusLaunch.hxx"
 
 #include "common/MatchResult.hxx"
 #include "common/MatchTelemetry.hxx"
@@ -44,6 +45,12 @@ public:
 	void Poll();
 	// The netplay battle, for the desync check; null before Install.
 	const sfxt::battle::NetplayBattle* Netplay() const { return netplay_ ? &*netplay_ : nullptr; }
+	// The match this copy entered last, as the game launched it (both teams, the stage), for a desync's report; none
+	// before the first.
+	const std::optional<sfxt::game::BattleLaunch>& Launched() const { return launched_; }
+	// A lab build's forced desync (NetplayDevelopment::desyncFrom): the GGPO frame from which the desync check changes
+	// this copy's checkpoint hashes; -1 none.
+	int ForcedDesyncFrom() const { return forcedDesyncFrom_; }
 	// The battle's phase as the last Poll saw it, for another thread (the hang watchdog's line).
 	sfxt::battle::BattlePhase PublishedPhase() const { return publishedPhase_; }
 	// No room match is entered, armed or playing (anything that holds the game between matches may run).
@@ -88,6 +95,8 @@ private:
 	std::unique_ptr<sfxt::battle::BattleStack> stack_;
 	std::optional<sfxt::battle::NetplayBattle> netplay_;
 	void (*routeSession_)(sfxt::battle::SessionPlan& plan) = nullptr; // a lab build's (NetplayDevelopment::routeSession)
+	int forcedDesyncFrom_ = -1;                    // a lab build's (NetplayDevelopment::desyncFrom)
+	std::optional<sfxt::game::BattleLaunch> launched_;
 
 	bool entered_ = false;                         // a match was entered and has not been closed
 	std::atomic<sfxt::battle::BattlePhase> publishedPhase_{sfxt::battle::BattlePhase::Idle}; // Poll's, for other threads

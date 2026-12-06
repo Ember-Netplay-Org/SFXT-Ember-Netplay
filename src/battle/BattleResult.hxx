@@ -39,6 +39,13 @@ public:
 		decided_ = result;
 	}
 
+	// The round of the match the counters `now` are in: 1 for the first, one more for each round won since the battle
+	// began; nothing before the battle's start or without counters.
+	std::optional<int> Round(std::optional<game::TeamResults> now) const {
+		if (!start_ || !now) return std::nullopt;
+		return 1 + now->roundsWon[0] - start_->roundsWon[0] + now->roundsWon[1] - start_->roundsWon[1];
+	}
+
 	// A load back to `frame`: a decision after it belonged to the timeline the load undid.
 	void Loaded(int frame) {
 		if (decided_ && decided_->stateFrame > frame) decided_.reset();

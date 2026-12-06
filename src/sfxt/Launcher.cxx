@@ -40,6 +40,7 @@
 #include <share.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -71,8 +72,13 @@
 #include "DropInCore.hxx"
 #include "ember/SfxtBackdrop.hxx"
 #include "ember/SfxtLauncherWindow.hxx"
+#include "launcher/update/github_release_client.hxx"
 #include "netplay/SettingsStore.hxx"
+#include "platform/DesyncCourier.hxx"
 #include "platform/MovieFrameService.hxx"
+#include "platform/ReportsDefault.hxx"
+
+#include "Version.hxx"
 
 namespace {
 
@@ -83,14 +89,17 @@ constexpr const wchar_t* kGameExe = sfxt::gamechoice::kGameExe;
 FILE* g_log;
 std::wstring g_dataDir;
 
+// The desync courier's thread logs too, so a line is written whole.
 void Log(const wchar_t* format, ...) {
 	if (!g_log) return;
+	_lock_file(g_log);
 	va_list args;
 	va_start(args, format);
 	vfwprintf(g_log, format, args);
 	va_end(args);
 	fputwc(L'\n', g_log);
 	fflush(g_log);
+	_unlock_file(g_log);
 }
 
 void Fail(const std::wstring& text) {
@@ -447,6 +456,8 @@ struct Outcome {
 
 // How long the launcher waits for the sidecar's word (StartSignal.hxx) before it takes the start as made.
 constexpr DWORD kWordWaitMs = 120000;
+// As the game ends, how long the launcher waits for the desync courier's last look (a report written just before).
+constexpr std::chrono::milliseconds kLastReportsWait{15000};
 
 // One start of the game from `dir` (its check passed): Ember's left-overs moved, the data lined up and the language
 // served, then the game started with the sidecar and Ember's xlive, and watched until the sidecar's word or its end.
@@ -644,6 +655,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		else Log(L"fast boot: could not write %s", env.c_str());
 	}
 	launch.xlive = ChooseXlive(launch.self);
+	// The desync reports the game writes down go out from here (the library's DesyncCourier, docs/design/DESYNC_REPORTS.md
+	// in the library), during each game and once more as it ends; problem reports are on unless the player turned them off.
+	namespace desync = sf4e::reports::desync;
+	std::optional<desync::DesyncCourier> courier;
+	if (const std::wstring settingsDir = sf4e::netplay::SettingsStore::DefaultDirectory(); !settingsDir.empty()) {
+		if (!sf4e::reports::TurnReportsOnOnce(settingsDir, "sfxtProblemReportsOnByDefault"))
+			Log(L"problem reports: SFxT Ember's default (on) could not be applied; the saved setting stays as it is");
+		const char* channel = sf4e::reports::ReportChannel(sf4e::launcher::ResolveUpdateChannel(std::nullopt, SFXT_EMBER_VERSION));
+		courier.emplace(desync::IntakeSetup(settingsDir, channel, [](const std::string& line) { Log(L"%hs", line.c_str()); }));
+	}
 
 	// The game folder (GameChoice.hxx): the one chosen before, or named for this start; the folder page when there is none
 	// or the player asked to change it, the problem page whenever a preflight or a start fails (GameCheck.hxx).
@@ -691,8 +712,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 			return 0;
 		}
 		pages.Close(); // the window goes before the game comes
+		if (courier) courier->Start();
 		const Outcome outcome = PlayFrom(folder, launch);
-		if (outcome.finding.check == gc::GameCheck::Ok) return static_cast<int>(outcome.exitCode);
+		if (outcome.finding.check == gc::GameCheck::Ok) {
+			// A desync just before the game closed is sent now; past the wait it goes with the next launcher.
+			if (courier && !courier->Settle(kLastReportsWait)) Log(L"desync report: the last look did not end in time; what waits goes next time");
+			return static_cast<int>(outcome.exitCode);
+		}
 		ask = window::Question{outcome.finding, folder};
 	}
 }

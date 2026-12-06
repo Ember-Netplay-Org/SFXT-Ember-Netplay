@@ -140,6 +140,9 @@ public:
 	std::optional<Ending> TakeEnding();
 	// This battle's confirmed checkpoints so far, in frame order (the desync check's and the log's).
 	std::span<const netplay::Checkpoint> Checkpoints() const { return checkpoints_; }
+	// This machine's side (SessionPlan::localSide) and the round of the match now, for a desync's report.
+	int LocalSide() const { return localSide_; }
+	std::optional<int> Round() const { return game_.Round(); }
 
 	// game::BattleDriver
 	int Update(game::BattleUpdate& update) override;

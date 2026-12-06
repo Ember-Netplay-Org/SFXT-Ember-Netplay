@@ -187,6 +187,10 @@ SlotPads GameBattle::PadsFor(const netplay::FrameInputs& inputs) {
 	return pads;
 }
 
+std::optional<int> GameBattle::Round() const {
+	return result_.Round(ReadTeamResults(extras_.TimeState()));
+}
+
 std::optional<BattleResult> GameBattle::TakeConfirmedResult(int lastConfirmedInput) {
 	std::optional<BattleResult> result = result_.TakeConfirmed(lastConfirmedInput);
 	if (result) {

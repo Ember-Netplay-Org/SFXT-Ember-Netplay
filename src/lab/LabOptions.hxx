@@ -64,6 +64,10 @@ namespace sfxt::lab {
 //                                            writes its pictures to the data folder
 //   SFXT_LAB_SOUND=1                         the sound module's lines (above), in the lab or a room's match
 //   SFXT_DEV_FAULT=<kind>[,<seconds>]        a fault on purpose (lab/DevFault.hxx)
+//   SFXT_DEV_DESYNC=<frame>                  a forced desync: this copy's checkpoint hashes from that GGPO frame on are
+//                                            changed (ember/SfxtVerification), so both copies' checks find a mismatch;
+//                                            this copy's report is titled as a test, the other copy cannot know it is one
+//                                            (turn its problem reports off; docs/design/DESYNC_REPORTS.md in the library)
 struct DevSwitches {
 	std::optional<BotChoice> netplayBot;
 	int frameRecord = 0;                         // 0 off, 1 sums, 2 sums and entries
@@ -71,6 +75,7 @@ struct DevSwitches {
 	int presentProbe = 0;                        // 0 off
 	bool soundLines = false;
 	std::optional<DevFaultPlan> fault;
+	int desyncFrom = -1;                         // SFXT_DEV_DESYNC; -1 off
 };
 
 struct LabOptions {

@@ -72,9 +72,13 @@ void FlushLog(bool wait) {
 	if (g_log) g_log->Drain(wait);
 }
 
+std::wstring LogPath() {
+	return instance::DataDir().empty() ? std::wstring() : instance::DataPath(L"sfxt.log");
+}
+
 void OpenLog() {
-	if (instance::DataDir().empty()) return;
-	const std::wstring path = instance::DataPath(L"sfxt.log");
+	const std::wstring path = LogPath();
+	if (path.empty()) return;
 	// The last run's log survives a relaunch after a crash.
 	MoveFileExW(path.c_str(), instance::DataPath(L"sfxt.prev.log").c_str(), MOVEFILE_REPLACE_EXISTING);
 	// Shared for reading and writing, as the FILE was: the reports and the e2e harness read it while it is written.

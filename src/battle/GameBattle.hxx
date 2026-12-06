@@ -112,6 +112,8 @@ public:
 	// The match's result once the frame that decided it is confirmed (GGPO's last confirmed input), once. Taking it lets
 	// the game's held save start (R39).
 	std::optional<BattleResult> TakeConfirmedResult(int lastConfirmedInput);
+	// The round of the match the live state is in (ResultWatch::Round), for a desync's report.
+	std::optional<int> Round() const;
 
 	void SetStepClock(StepClock* clock) { clock_ = clock; }
 	// A developer's watch on the saves and fed inputs (lab builds; null: none). Set before a session starts.

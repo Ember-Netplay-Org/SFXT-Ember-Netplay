@@ -1,0 +1,106 @@
+// SFxT's desync report text (src/ember/SfxtDesyncReport): the match id that pairs both players' reports, the title
+// that is the comment's first line, and the body, from a full fixture and from one that knows nothing.
+
+#include "ember/SfxtDesyncReport.hxx"
+
+#include <doctest/doctest.h>
+
+#include <string>
+#include <string_view>
+
+using namespace sfxte::desync;
+namespace shared = sf4e::reports::desync;
+
+namespace {
+
+const std::string kBuild = "0123456789ab" + std::string(52, 'f');
+constexpr std::uint16_t kEmpty = 0xFFFF;
+
+FighterFacts Fighter(const char* code, int costume, int colour, std::array<std::uint16_t, 5> gems)
+{
+	return {code, costume, colour, gems};
+}
+
+Facts Sample()
+{
+	Facts facts;
+	facts.roomEpoch = 0x1a;
+	facts.table = 3;
+	facts.generation = 7;
+	facts.game = 2;
+	facts.round = 1;
+	facts.side = 1;
+	facts.teamsKnown = true;
+	facts.teams[0] = {Fighter("RYU", 1, 2, {3, 17, kEmpty, kEmpty, kEmpty}), Fighter("KEN", 0, 0, {kEmpty, kEmpty, kEmpty, kEmpty, kEmpty})};
+	facts.teams[1] = {Fighter("KAZ", 0, 5, {1, 2, 3, 4, 5}), Fighter("NIN", 2, 1, {kEmpty, kEmpty, kEmpty, kEmpty, kEmpty})};
+	facts.stage = "PIT";
+	facts.frame = 1200;
+	facts.local = 0xaa;
+	facts.remote = 0xbb;
+	facts.confirmed = 1210;
+	facts.delay = 2;
+	facts.rollbacks = 40;
+	facts.deepestRollback = 7;
+	facts.matchBuild = "sfxt/0.1.0-beta.3/0123456789abcdef";
+	return facts;
+}
+
+bool Has(const std::string& text, std::string_view part)
+{
+	return text.find(part) != std::string::npos;
+}
+
+std::string FirstLine(const std::string& text)
+{
+	return text.substr(0, text.find('\n'));
+}
+
+} // namespace
+
+TEST_CASE("the match id pairs both players' reports")
+{
+	CHECK(MatchId(Sample()) == "000000000000001a-3-7.2.1");
+	CHECK(MatchId(Facts{}) == "unknown");
+}
+
+TEST_CASE("the title is the comment's first line")
+{
+	Facts facts = Sample();
+	CHECK(FirstLine(Comment(facts, kBuild)) == "SFxT desync: build 0123456789ab match 000000000000001a-3-7.2.1");
+	facts.seen = shared::Seen::Test;
+	const std::string test = Comment(facts, kBuild);
+	CHECK(FirstLine(test) == "SFxT desync (test): build 0123456789ab match 000000000000001a-3-7.2.1");
+	CHECK(Has(test, "This copy: P2; a developer's forced desync (SFXT_DEV_DESYNC), not a field report"));
+	facts.seen = shared::Seen::Watcher;
+	CHECK(FirstLine(Comment(facts, kBuild)).starts_with("SFxT desync seen by a watcher: build 0123456789ab match "));
+}
+
+TEST_CASE("the body names both teams, their gems and the checkpoint")
+{
+	const std::string comment = Comment(Sample(), kBuild);
+	CHECK(Has(comment, "Room 000000000000001a, table 3, match 7, game 2 of the set, round 1\n"));
+	CHECK(Has(comment, "This copy: P2\n"));
+	CHECK(Has(comment, "P1: RYU costume 1 colour 2, gems 3 17; partner KEN costume 0 colour 0, gems none\n"));
+	CHECK(Has(comment, "P2: KAZ costume 0 colour 5, gems 1 2 3 4 5; partner NIN costume 2 colour 1, gems none\n"));
+	CHECK(Has(comment, "Stage: PIT\n"));
+	CHECK(Has(comment, "Checkpoint 1200: 00000000000000aa here, 00000000000000bb at the other player; confirmed to 1210\n"));
+	CHECK(Has(comment, "Input delay 2; 40 rollbacks, the deepest 7 frames\n"));
+	CHECK(Has(comment, "Match build sfxt/0.1.0-beta.3/0123456789abcdef\n"));
+}
+
+TEST_CASE("what is not known says so")
+{
+	const std::string comment = Comment(Facts{}, kBuild);
+	CHECK(FirstLine(comment) == "SFxT desync: build 0123456789ab match unknown");
+	CHECK(Has(comment, "Room not known\n"));
+	CHECK(Has(comment, "This copy: side not known\n"));
+	CHECK(Has(comment, "Teams not known\n"));
+	CHECK(Has(comment, "Stage: not known\n"));
+}
+
+TEST_CASE("a long stage name is cut to the intake's characters")
+{
+	Facts facts = Sample();
+	facts.stage = std::string(5000, 'x');
+	CHECK(Comment(facts, kBuild).size() == shared::kCommentCharacters);
+}

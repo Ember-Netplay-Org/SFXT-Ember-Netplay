@@ -87,6 +87,8 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 	netplay_->SetSaveWatch(watch);
 	if (development.tuneBattle) development.tuneBattle(*netplay_);
 	routeSession_ = development.routeSession;
+	forcedDesyncFrom_ = development.desyncFrom;
+	if (forcedDesyncFrom_ >= 0) sfxt::Log("netplay: a forced desync from GGPO frame %d (SFXT_DEV_DESYNC)", forcedDesyncFrom_);
 	sfxt::game::SetBattleDriver(&*netplay_);
 	sfxt::game::SetFrameEndClient(&*netplay_);
 	sfxt::Log("netplay: the rollback core plays room matches%s%s%s", development.pads ? " (this machine's side: a bot)" : "",
@@ -119,6 +121,7 @@ ember::game::Battle::Entry RoomBattle::Enter() {
 		return Entry::Rejected(EntryRefusal::UnsupportedMatch);
 	}
 	netplay_->Arm(room->seed);
+	launched_ = std::get<sfxt::game::BattleLaunch>(launch);
 	// A new game starts clean, as SFV's RoomBattle::Bind does.
 	facade::ClearBattleState();
 	facade::CancelDeferredGgpoClose();

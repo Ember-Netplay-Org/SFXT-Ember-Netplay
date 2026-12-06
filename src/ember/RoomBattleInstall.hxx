@@ -15,13 +15,14 @@ struct SessionPlan;
 namespace sfxte {
 
 // What a lab build lends a room's match (lab/NetplayBot, lab/NetplayRecord, SFXT_LAB_SOUND, the dev room's SFXT_PACE and
-// SFXT_DEV_GGPO_PROXY); a player build lends nothing.
+// SFXT_DEV_GGPO_PROXY, SFXT_DEV_DESYNC); a player build lends nothing.
 struct NetplayDevelopment {
 	sfxt::battle::PadSource* pads = nullptr;                                       // null: this machine's controller
 	sfxt::battle::SaveWatch* (*watchSaves)(sfxt::battle::GameBattle& game) = nullptr; // null, or null back: no watch
 	bool soundDetail = false; // the sound module's detail lines (one per play, real start and stop), not only its tallies
 	void (*tuneBattle)(sfxt::battle::NetplayBattle& battle) = nullptr;   // once, at the install: the pacer's knobs
 	void (*routeSession)(sfxt::battle::SessionPlan& plan) = nullptr;     // each match's plan before its session starts
+	int desyncFrom = -1; // a forced desync: this copy's checkpoint hashes from this GGPO frame on are changed; -1 none
 };
 
 // RoomBattle::Install on the process's RoomBattle: room matches play under the rollback core from now on.

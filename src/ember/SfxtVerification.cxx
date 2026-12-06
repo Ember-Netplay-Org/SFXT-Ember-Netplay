@@ -2,8 +2,11 @@
 // SFV Ember's SfvVerification in SFxT's shape). This player's confirmed checkpoints (NetplayBattle::Checkpoints: every
 // 30th GGPO state frame, hashed in the peers' scope and published only once GGPO confirmed it) go to the other player as
 // BattleHashV2; each of the other player's hashes is compared once the checkpoint of its frame is confirmed here. The
-// first mismatch is logged with both hashes, the player sees the desync notice and the fight ends (Battle::Fail).
+// first mismatch is logged with both hashes, written down for the launcher to report (SfxtDesyncReporter), the player sees
+// the desync notice and the fight ends (Battle::Fail). A lab build's forced desync (SFXT_DEV_DESYNC) changes this copy's
+// hashes from its frame on, so both players' checks find the mismatch as they would a real one.
 #include "ember/RoomBattle.hxx"
+#include "ember/SfxtDesyncReporter.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include "common/ConfirmedCheckpoint.hxx"
@@ -33,7 +36,7 @@ public:
 		if (!battle || !battle->Session().Live()) return;
 		Take(battle->Checkpoints());
 		if (client.IsLocalPlayer()) Publish(client);
-		Compare(battle->Session().LastConfirmedFrame(), remote);
+		Compare(*battle, client, remote);
 	}
 
 	void Reset() override {
@@ -51,13 +54,17 @@ private:
 	};
 	// Ten minutes of checkpoints is far more than the remote hashes can lag behind.
 	static constexpr std::size_t kKept = 1200;
+	// What a forced desync does to this copy's hashes.
+	static constexpr std::uint64_t kForcedFlip = 0x5346784465737963ull;
 
 	// The checkpoints confirmed since the last step. A battle's list starts again with each battle.
 	void Take(std::span<const sfxt::netplay::Checkpoint> checkpoints) {
 		if (checkpoints.size() < taken_ || (taken_ && !local_.count(checkpoints[taken_ - 1].frame))) Reset();
+		const int forcedFrom = sfxte::RoomBattles().ForcedDesyncFrom();
 		for (; taken_ < checkpoints.size(); ++taken_) {
 			const sfxt::netplay::Checkpoint& c = checkpoints[taken_];
-			local_[c.frame] = Local{c.frame, c.hash};
+			const bool forced = forcedFrom >= 0 && c.frame >= forcedFrom;
+			local_[c.frame] = Local{c.frame, forced ? c.hash ^ kForcedFlip : c.hash};
 		}
 		while (local_.size() > kKept) local_.erase(local_.begin());
 	}
@@ -75,19 +82,20 @@ private:
 		}
 	}
 
-	void Compare(int lastConfirmed, std::map<int, BattleHashV2>& remote) {
+	void Compare(const sfxt::battle::NetplayBattle& battle, const sf4e::SessionClient& client, std::map<int, BattleHashV2>& remote) {
 		sf4e::statehash::ReconcileRemoteHashes(
-			remote, lastConfirmed,
+			remote, battle.Session().LastConfirmedFrame(),
 			[this](int frame) -> const Local* {
 				const auto it = local_.find(frame);
 				return it == local_.end() ? nullptr : &it->second;
 			},
-			[this](const Local& local, const BattleHashV2& theirs) {
+			[&](const Local& local, const BattleHashV2& theirs) {
 				// A watcher's hash is a diagnostic only (there are none in this slice).
 				if (!theirs.fromPlayer || local.overall == theirs.overall || reported_) return;
 				reported_ = true;
 				sfxt::Log("desync: checkpoint %d is %016llx here and %016llx at the other player; the fight ends", local.ggpoStateFrame,
 				          static_cast<unsigned long long>(local.overall), static_cast<unsigned long long>(theirs.overall));
+				sfxte::ReportDesync(battle, client, local.ggpoStateFrame, local.overall, theirs.overall);
 				sf4e::NetplayFacade::PushDesyncNotice(false);
 				sfxte::RoomBattles().Fail();
 			});

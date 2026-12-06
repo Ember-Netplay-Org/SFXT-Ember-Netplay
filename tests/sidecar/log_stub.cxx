@@ -2,6 +2,7 @@
 // so a failing test shows what the code under test logged.
 #include <cstdarg>
 #include <cstdio>
+#include <string>
 
 namespace sfxt {
 
@@ -12,5 +13,10 @@ void Log(const char* fmt, ...) {
 	va_end(args);
 	std::putchar('\n');
 }
+
+void FlushLog(bool) { std::fflush(stdout); }
+
+// No log file: a desync report's writer reads no tail.
+std::wstring LogPath() { return {}; }
 
 } // namespace sfxt
