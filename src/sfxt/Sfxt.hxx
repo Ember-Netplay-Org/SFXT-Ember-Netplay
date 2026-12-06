@@ -43,5 +43,11 @@ void InstallGameMenuHooks();
 // The title waits for Start this frame (its titleWait or vf38 state runs): fast boot arms its press. True while that
 // press is still to come and the attract countdown is frozen.
 bool FastBootAtTitle();
+// A room match's local input: points menu pad entry 0 (the entry the online fight's local read is, game/VersusLaunch's
+// player record 0 through PadIo::ReadLocal) at the player's device — the keyboard the pad update saw pressed when
+// Ember's menu was last moved with one, else `padDevice` (an XInput slot). Fast boot's boot-time pick gave the entry a
+// pad, and the game's own "the pressing device is the player's" path never runs for the keyboard because the launch
+// skips the title and the select screens. No-op until the pad manager and the assign have run. Game thread.
+void TakeLocalFightDevice(bool keyboardWasLast, int padDevice);
 
 } // namespace sfxt

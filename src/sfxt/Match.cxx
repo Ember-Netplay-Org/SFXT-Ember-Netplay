@@ -111,6 +111,11 @@ struct GameDeviceList {
 using PadDevicesFn = const GameDeviceList*(__cdecl*)();
 PadDevicesFn g_padDevices;
 uintptr_t g_padAssign;
+// The pad manager the game's pad update was last handed, and the keyboard device whose buttons that update last saw
+// pressed (null none): TakeLocalFightDevice gives the fight's local entry the keyboard when the player used one in
+// Ember's menu.
+BYTE* g_padManager;
+void* g_pressedKeyboard;
 
 void AssignPad(BYTE* manager, int pad, int device) {
 	uintptr_t fn = g_padAssign;
@@ -137,6 +142,42 @@ const char* ClassName(const void* object) {
 bool DeviceConnected(void* device) {
 	using StatusFn = int(__thiscall*)(void*);
 	return reinterpret_cast<StatusFn>((*reinterpret_cast<void***>(device))[7])(device) == 0;
+}
+
+// A device's own pressed buttons, its vtable slot 9 (thiscall, no arguments): the call PadPressed makes on an unassigned
+// device to find the one that pressed (C 0x7A5B10), and the call the pad update's own assignment scan makes.
+uint32_t DevicePressed(void* device) {
+	using PressedFn = int(__thiscall*)(void*);
+	return static_cast<uint32_t>(reinterpret_cast<PressedFn>((*reinterpret_cast<void***>(device))[9])(device));
+}
+
+// Remembers the keyboard whose buttons are down: the first in the device list that reads pressed, as PadPressed's scan
+// takes it (C 0x7A5B10). All the game's keyboards report connected, so this call is what tells the one a player types
+// on (FAST_BOOT_CHECK.md's device lists: the presses show on the virtual keyboard devices, not the default one).
+void NoticeKeyboardPress() {
+	const GameDeviceList* list = g_padDevices ? g_padDevices() : nullptr;
+	void* const* begin = list ? list->first : nullptr;
+	void* const* end = list ? list->last : nullptr;
+	const size_t count = begin && end > begin ? static_cast<size_t>(end - begin) : 0;
+	for (size_t i = 0; i < count; ++i) {
+		if (!begin[i] || !fastboot::KeyboardClass(ClassName(begin[i]))) continue;
+		if (DevicePressed(begin[i])) {
+			g_pressedKeyboard = begin[i];
+			return;
+		}
+	}
+}
+
+// The device list index of the keyboard last seen pressed, -1 when none was or it has left the list (DirectInput
+// enumeration shifts the later devices' positions when a device is plugged in).
+int PressedKeyboardIndex() {
+	const GameDeviceList* list = g_pressedKeyboard && g_padDevices ? g_padDevices() : nullptr;
+	void* const* begin = list ? list->first : nullptr;
+	void* const* end = list ? list->last : nullptr;
+	const size_t count = begin && end > begin ? static_cast<size_t>(end - begin) : 0;
+	for (size_t i = 0; i < count; ++i)
+		if (begin[i] == g_pressedKeyboard) return static_cast<int>(i);
+	return -1;
 }
 
 // The input driver makes its four XInput devices before any other (S 0x5806A0), and the device list adds the driver's
@@ -227,6 +268,8 @@ void (*g_padDevelopment)(DWORD* entries);
 
 void __stdcall PadUpdateHook(BYTE* manager) {
 	g_padUpdate(manager);
+	g_padManager = manager;
+	NoticeKeyboardPress();
 	auto* entry = reinterpret_cast<DWORD*>(manager);
 	if (g_padLog) {
 		static DWORD last[4][kPadWords];
@@ -297,12 +340,14 @@ void MainMenuTakesInput() {
 void AttachFastBoot(game::HookSet& hooks, const game::PortAddresses::FastBoot& sites) {
 	g_fastBoot = fastboot::Enabled(getenv("SFXT_FAST_BOOT"));
 	Log("fastboot: %s", g_fastBoot ? "on" : "off");
+	// The pad manager's device list and assign serve fast boot's pick and a room match's device (TakeLocalFightDevice),
+	// so they go in with or without fast boot.
+	g_padDevices = reinterpret_cast<PadDevicesFn>(Rebase(sites.padDevices.va));
+	g_padAssign = Rebase(sites.padAssign.va);
 	if (!g_fastBoot) {
 		g_fastBootPress.Done();
 		return;
 	}
-	g_padDevices = reinterpret_cast<PadDevicesFn>(Rebase(sites.padDevices.va));
-	g_padAssign = Rebase(sites.padAssign.va);
 	g_titlePressWait = reinterpret_cast<TitleStateFn>(Rebase(sites.titlePressWait.va));
 	hooks.Attach(reinterpret_cast<void**>(&g_titlePressWait), reinterpret_cast<void*>(&TitlePressWaitHook), "fastBoot.titlePressWait",
 		sites.titlePressWait.prologue);
@@ -323,6 +368,23 @@ bool FastBootAtTitle() {
 	if (!g_fastBoot) return false;
 	g_fastBootPress.AtTitle();
 	return g_fastBootPress.Pending() && g_countdownFrozen;
+}
+
+// The player's device for the fight's local menu pad entry 0: the keyboard this update saw pressed when Ember's menu
+// was last moved with one, else `padDevice` (an XInput slot, and the game lists XInput slots 0-3 first). Assigned only
+// when it differs from the entry's device; `padDevice` -1 and no keyboard press leave the entry alone.
+void TakeLocalFightDevice(bool keyboardWasLast, int padDevice) {
+	if (!g_padManager || !g_padAssign) return;
+	auto* entry = reinterpret_cast<DWORD*>(g_padManager);
+	const int held = static_cast<int>(entry[0]);
+	const int used = keyboardWasLast ? PressedKeyboardIndex() : padDevice;
+	const int device = fastboot::LocalFightDevice(used, held);
+	if (device < 0) {
+		if (keyboardWasLast) Log("pad: no keyboard press seen; the fight's pad entry 0 stays device %d", held);
+		return;
+	}
+	AssignPad(g_padManager, 0, device);
+	Log("pad: the fight's pad entry 0 takes device %d (was %d, %s)", device, held, keyboardWasLast ? "the menu's keyboard" : "the menu's pad");
 }
 
 void AttachMenuHooks(game::HookSet& hooks, const game::PortAddresses& port) {
