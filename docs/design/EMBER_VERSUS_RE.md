@@ -539,8 +539,10 @@ During a room battle, press Start (pad and Enter) on copy A for 3 s. Pass:
   - The sim reads the cached language (C 0x132EAD4 via 0x795AB0) in the voice event 0x8AAFE0, and the stub cue
     lengths differ by language.
   - The relevant bit is Japanese vs not. Unchanged here.
-- **Per-character voice** (chara info +0x18, local `SoundSettings`). Written only by the game's own select.
-  `FillRequest` writes 0 on every machine. Not a BuildId input as long as `FillRequest` builds the Request.
+- **Per-character voice** (chara info +0x18, the local `SoundSettings` vector). `game/VoiceOptions` reads it for
+  each seat's fighters, the seat's payload carries both choices (SfxtPick), and `fill::WriteFighters` writes them into
+  the Request on both machines (the same writer for Versus and Training). Part of the forced set through
+  `kVersusSettingFormat` (`versus-setting/4`), and so a room-compatibility (BuildId) input.
 - **Voices in the sim** (`voiceHumanTest` patched or not, `;sim=stock`). Already in the fingerprint.
 - **Rules, CPU level, team mode, seed, screen group, +0x104** (Q1). Machine-local but forced by the sidecar from
   room data, so they belong in the Request, not in BuildId. If any of the Q1 writes is ever skipped (a build
@@ -552,7 +554,7 @@ During a room battle, press Start (pad and Enter) on copy A for 3 s. Pass:
 ### Sidecar change (Q7)
 
 `SfxtProduct`/`GameState::BuildId` = exe build + data fingerprint + guests + voices-in-sim + Japanese voices
-(VoiceLanguage) + a "versus-setting v1" token naming the Q1 writes. About 15 lines, mostly moved from `Room.cxx`.
+(VoiceLanguage) + `kVersusSettingFormat`'s token naming the Q1 writes. About 15 lines, mostly moved from `Room.cxx`.
 
 ### Cheapest check (Q7)
 
