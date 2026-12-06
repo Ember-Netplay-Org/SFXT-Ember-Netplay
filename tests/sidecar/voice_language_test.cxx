@@ -35,6 +35,8 @@ int main() {
 	CHECK(Same(InterfaceLanguage("CHT"), ""));    // Ember has no Traditional Chinese: Automatic to Windows
 	CHECK(Same(InterfaceLanguage("XYZ"), ""));    // a name the game does not know
 	CHECK(Same(InterfaceLanguage(nullptr), ""));
+	// The interface language of the seed: a Japanese registry, no language.cfg.
+	CHECK(Same(InterfaceLanguage(SeedLanguage(nullptr, "1041")), "JPN"));
 	for (const char* name : sfxt::net::kGameLanguages) {
 		const char* code = InterfaceLanguage(name);
 		CHECK(!code || strlen(code) == 0 || strlen(code) == 3);
