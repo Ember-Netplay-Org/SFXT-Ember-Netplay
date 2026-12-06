@@ -54,9 +54,8 @@ sfxt::game::LaunchTeam LaunchTeamOf(const picks::SeatTeam& seat);
 std::array<char, 4> StageCodeOf(const roster::StageFloor& stage);
 
 // The game's Training launch (docs/design/EMBER_TRAINING.md) from this player's own picks: each team with its custom
-// colours' palettes, a stage choice that is not Random, the menu's device. A reason instead when the game cannot play
-// it. Pure.
+// colours' palettes, a stage choice that is not Random. A reason instead when the game cannot play it. Pure.
 using TrainingLaunchOrWhy = std::variant<sfxt::game::TrainingLaunch, std::string>;
-TrainingLaunchOrWhy TrainingLaunchFrom(const picks::SeatTeam& player, const picks::SeatTeam& dummy, std::int64_t stage, int device);
+TrainingLaunchOrWhy TrainingLaunchFrom(const picks::SeatTeam& player, const picks::SeatTeam& dummy, std::int64_t stage);
 
 } // namespace sfxte

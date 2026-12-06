@@ -127,9 +127,6 @@ void WhatTheGameCannotPlayIsRefused() {
 	match.picks[1].ultra = match.picks[1].fighter; // one fighter twice on a team
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
 	match = Match();
-	match.stage = roster::StageChoice(roster::StageIdOf("TRN"), roster::Floors::All()); // Versus does not offer the Training stage
-	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedStage);
-	match = Match();
 	match.stage = -1; // P1 sent no stage
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedStage);
 	match = Match();

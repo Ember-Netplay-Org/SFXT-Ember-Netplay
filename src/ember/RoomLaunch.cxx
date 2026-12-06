@@ -61,17 +61,16 @@ RoomLaunch BattleLaunchFromRoom(const RoomMatch& match) {
 	return launch;
 }
 
-TrainingLaunchOrWhy TrainingLaunchFrom(const picks::SeatTeam& player, const picks::SeatTeam& dummy, std::int64_t stage, int device)
+TrainingLaunchOrWhy TrainingLaunchFrom(const picks::SeatTeam& player, const picks::SeatTeam& dummy, std::int64_t stage)
 {
 	if (!picks::ValidTeam(player.team)) return std::string("the player's team is not one the game has");
 	if (!picks::ValidTeam(dummy.team)) return std::string("the dummy's team is not one the game has");
 	const std::optional<roster::StageFloor> place = roster::VersusStageOf(stage);
-	if (!place) return "stage choice " + std::to_string(stage) + " is not a Versus stage";
+	if (!place) return "stage choice " + std::to_string(stage) + " is not one the game has";
 	sfxt::game::TrainingLaunch launch;
 	launch.teams = {LaunchTeamOf(player), LaunchTeamOf(dummy)};
 	launch.stage = StageCodeOf(*place);
 	launch.floors = place->floors;
-	launch.device = device;
 	if (const std::optional<sfxt::game::TrainingRefusal> refusal = sfxt::game::CheckTrainingLaunch(launch))
 		return std::string(sfxt::game::Describe(*refusal));
 	return launch;

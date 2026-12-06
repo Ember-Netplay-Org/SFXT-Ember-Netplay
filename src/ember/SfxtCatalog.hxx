@@ -2,11 +2,11 @@
 
 // SFxT's catalog for Ember's shared code (common/GameCatalog.hxx's Catalog(), defined in SfxtCatalog.cxx): the 55
 // fighters of the roster (SfxtRoster.hxx), the team carried in the one shared pick (SfxtPick.hxx: the partner is the
-// pick's `ultra`, so the Ultra choices are the fighters), the Versus stages each with its floors, and the table rules the
+// pick's `ultra`, so the Ultra choices are the fighters), every stage with its floors, and the table rules the
 // game's Versus can play (docs/design/EMBER_VERSUS_RE.md: 1, 3, 5 or 7 rounds of 30, 60 or 99 seconds). No editions,
 // no rematch in place, and every copy of the same game data has every stage. Random is a stage choice of its own, which
-// P1's Ready resolves to a Versus stage and floor by the runtime's roll. Constant: nothing is read from the game at run
-// time. Below, the stage choices' words and order for SFxT's own screens.
+// P1's Ready resolves to a stage and floor by the runtime's roll; the Training stage is left out of that draw. Constant:
+// nothing is read from the game at run time. Below, the stage choices' words and order for SFxT's own screens.
 
 #include <cstdint>
 #include <string>
@@ -18,10 +18,9 @@ namespace sfxte::catalog {
 // choice only, never valid on the wire.
 inline constexpr std::int64_t kRandomStage = 255;
 
-// The stages Versus offers, by id, in const.lua's order.
-const std::vector<int>& VersusStages();
-// Every Versus stage choice (roster::StageChoice), in const.lua's order, each stage's All floors first and then its
-// fixed floors (a stage with more than one): what the stage row steps through. The first is the default.
+// Every stage choice (roster::StageChoice), in const.lua's order with the Training stage last (as the game's own stage
+// board places it), each stage's All floors first and then its fixed floors (a stage with more than one): what the
+// stage row steps through. The first is the default, so a fresh or unreadable pick never lands on the Training stage.
 const std::vector<std::int64_t>& VersusStageChoices();
 // "Mishima Estate" (all floors), or "Mishima Estate, floor 2" for a fixed floor; empty for a choice Versus lacks
 // (Random's name is the shared catalog's word, ui::StageLabel).

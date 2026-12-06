@@ -94,8 +94,8 @@ mirror each other (not restricted here).
 2. **Gems.** The game's gem model (`GemControlComponent`, the Request's gem
    fields) is not mapped; the codec accepts only 0. Raising it means defining the
    gem set's size and a codec rule, then `ValidTeam`.
-3. **Stages in Versus.** `versus` is true for every stage except TRN. Whether
-   the two boss stages (ANT, PDB) are offered in Versus is not verified.
+3. **Stages in Versus.** Every stage is offered, the Training Stage included; its
+   board lists ANT, PDB and TRN. Random leaves the Training Stage out.
 4. **Stage floors** are taken as 0-based from `ELV/0` only; the number of
    selectable floors per stage is `floor_count`, which is not verified against
    the stage-select screen. The select's rule for the gate is read from its code (S 0x9A8A70): no floor chosen gives

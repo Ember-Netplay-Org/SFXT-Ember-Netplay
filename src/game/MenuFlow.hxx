@@ -10,7 +10,7 @@
 //     and the redirects other modules ask for (fast boot's intro skip, VersusLaunch's select-screen skip);
 //   - SceneMgr::OnMenu, which the Versus and Customize windows' confirms call: Ember calls it the same way to enter them;
 //   - the menu pads' update: one in-process press of a menu button a module asks for (PressMenuButton), after Ember's
-//     hold, on the pad the game's menus read; and the device the menus read (MenuDevice);
+//     hold, on the pad the game's menus read;
 //   - the Versus battle's per-frame UPDATE task, which reads the pause menu's decided choice (+0x44) first: Ember writes
 //     2 there (Main Menu, the "Terminal" transit) to leave the battle. After the result (the win pose has played, the
 //     result menu is never made) or at any time on request.
@@ -186,8 +186,6 @@ std::optional<EnterRefusal> EnterVersus();
 std::optional<EnterRefusal> EnterCustomize();
 // Enter Training from the main menu, likewise (TrainingMode arms the battle it becomes). Any thread.
 std::optional<EnterRefusal> EnterTraining();
-// The device the game's menus read (menu pad entry 0's), as the last pad update saw it; -1 before one. Any thread.
-int MenuDevice();
 // One press of `buttons` (menu pad bits: 0x40 confirm, 0x80 back) on the next pad update, on the pad the menus read
 // (held, pressed and repeat, for that one update). Any thread.
 void PressMenuButton(std::uint32_t buttons);

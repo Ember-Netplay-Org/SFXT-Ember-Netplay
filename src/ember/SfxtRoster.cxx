@@ -103,7 +103,7 @@ std::optional<StageFloor> VersusStageOf(std::int64_t choice)
 	const int slot = static_cast<int>(choice % kFloorSlots);
 	const Stage* entry = choice / kFloorSlots < StageCount() ? StageAt(stage) : nullptr;
 	const Floors floors = slot == kAllFloorsSlot ? Floors::All() : Floors::Fixed(slot);
-	if (!entry || !entry->versus || !Offers(stage, floors)) return std::nullopt;
+	if (!entry || !Offers(stage, floors)) return std::nullopt;
 	return StageFloor{stage, floors};
 }
 

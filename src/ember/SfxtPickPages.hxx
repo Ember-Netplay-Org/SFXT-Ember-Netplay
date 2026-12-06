@@ -189,7 +189,7 @@ using GemRows = std::array<GemRow, 2>;
 const savegems::Option& ShownSet(const GemRow& row, gems::Choice choice);
 
 std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights, const GemRows& gemRows);
-// The Versus stages in the order of the game's stage-select board, then any it does not place.
+// Every stage in the order of the game's stage-select board, then any it does not place.
 std::vector<int> StageOrder(const art::Board& stageBoard);
 // Random's card, then a card per stage of `order` (key: the stage's id).
 std::vector<MenuEntry> StageCards(const std::vector<int>& order, const Rights& rights);

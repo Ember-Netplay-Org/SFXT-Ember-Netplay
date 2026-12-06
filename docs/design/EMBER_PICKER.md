@@ -233,8 +233,7 @@ Back: STAGE -> TEAM -> BOARD -> room
 ```
 
 - The game's own stage-select order, three across (`selector_layout.emz` of stage_select): Random first, then JUR DET /
-  UWZ HFP MSR / MAD BFU ELV / ANT PDB; the Training Stage is in the game's grid but not offered in Versus
-  (`Stage::versus`), so it is left out.
+  UWZ HFP MSR / MAD BFU ELV / ANT PDB TRN, every stage the game has.
 - Cards are as large as fit with all of them showing (SF4's rule): here 196x134, the stage picture's 16:9 core
   (`kStageCard`) over an ink strip with the name (15·s at most). The stored stage: accent foot and the "Saved" badge
   (SF4). Random's card: the game's own flaming question mark (`stage_icon_RND_fg.dds`) centred on the card ground (SF4

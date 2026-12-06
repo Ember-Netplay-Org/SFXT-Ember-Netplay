@@ -414,11 +414,10 @@ std::vector<int> StageOrder(const art::Board& stageBoard)
 	std::vector<art::BoardCell> cells = stageBoard.cells;
 	std::stable_sort(cells.begin(), cells.end(),
 		[](const art::BoardCell& a, const art::BoardCell& b) { return std::tie(a.row, a.column) < std::tie(b.row, b.column); });
-	const std::vector<int>& versus = catalog::VersusStages();
 	std::vector<int> order;
 	for (const art::BoardCell& cell : cells)
-		if (std::find(versus.begin(), versus.end(), cell.id) != versus.end()) order.push_back(cell.id);
-	for (const int stage : versus)
+		if (roster::StageAt(cell.id) && std::find(order.begin(), order.end(), cell.id) == order.end()) order.push_back(cell.id);
+	for (int stage = 0; stage < roster::StageCount(); ++stage)
 		if (std::find(order.begin(), order.end(), stage) == order.end()) order.push_back(stage);
 	return order;
 }

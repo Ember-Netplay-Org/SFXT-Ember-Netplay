@@ -83,14 +83,13 @@ TEST_CASE("fighters are found by id and by code, and every id has a distinct cod
 	CHECK(roster::FighterAt(55) == nullptr);
 }
 
-TEST_CASE("stages are found by id and code; Versus offers all but the Training stage")
+TEST_CASE("stages are found by id and code, and every one is offered")
 {
 	for (int id = 0; id < roster::StageCount(); ++id) {
 		const roster::Stage* stage = roster::StageAt(id);
 		REQUIRE(stage);
 		CHECK(roster::StageIdOf(stage->code) == id);
 		CHECK(stage->floors >= 1);
-		CHECK(stage->versus == (stage->kind != roster::StageKind::Training));
 	}
 	CHECK(roster::StageIdOf("MSR") >= 0);
 	CHECK(roster::StageAt(roster::StageIdOf("MSR"))->floors == 3);
@@ -122,14 +121,14 @@ TEST_CASE("a stage choice names a stage and its floors, all of them or a fixed o
 	CHECK(all->floors.StartingFloor() == 0);
 	CHECK(all->floors.Change());
 	CHECK_FALSE(roster::VersusStageOf(elevator * roster::kFloorSlots)); // a fixed floor 0 of a one-floor stage
-	CHECK_FALSE(roster::VersusStageOf(roster::StageChoice(training, Floors::All())));
+	CHECK(roster::VersusStageOf(roster::StageChoice(training, Floors::All())).has_value());
 	CHECK_FALSE(roster::VersusStageOf(-1));
 	CHECK_FALSE(roster::VersusStageOf(std::int64_t(roster::StageCount()) * roster::kFloorSlots));
 	CHECK_FALSE(roster::VersusStageOf(std::int64_t(1) << 40));
 	int offered = 0;
 	for (std::int64_t choice = 0; choice < std::int64_t(roster::StageCount()) * roster::kFloorSlots; ++choice)
 		offered += roster::VersusStageOf(choice).has_value();
-	CHECK(offered == 17); // ten Versus stages on all floors, and the fixed floors of JUR (2), HFP (2) and MSR (3)
+	CHECK(offered == 18); // eleven stages on all floors, and the fixed floors of JUR (2), HFP (2) and MSR (3)
 }
 
 TEST_CASE("the default team is valid and maps to the default pick")
