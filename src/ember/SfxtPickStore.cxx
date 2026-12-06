@@ -9,6 +9,9 @@
 
 #include "netplay/SettingsStore.hxx"
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -27,7 +30,7 @@ constexpr const char* kRandomStageWord = "random";
 
 json LookJson(const picks::SfxtFighter& fighter)
 {
-	return {{"costume", fighter.costume}, {"colour", fighter.colour}};
+	return {{"costume", fighter.costume}, {"colour", fighter.colour}, {"gems", static_cast<int>(fighter.gems)}};
 }
 
 json FighterJson(const picks::SfxtFighter& fighter)
@@ -40,7 +43,8 @@ json FighterJson(const picks::SfxtFighter& fighter)
 // A fighter the roster lacks reads as -1, which the codec fits.
 picks::SfxtFighter FighterFrom(const json& value, int id)
 {
-	return {id, value.value("costume", 0), value.value("colour", 0)};
+	const int gems = value.value("gems", 0);
+	return {id, value.value("costume", 0), value.value("colour", 0), gems::ValidChoice(gems) ? static_cast<gems::Choice>(gems) : gems::Choice::None};
 }
 
 // The stage's floors in the file: "all", or a fixed floor's number. A number the stage offers no fixed floor for (a file
@@ -76,7 +80,94 @@ std::optional<picks::SfxtFighter> FittedLook(const picks::SfxtFighter& look)
 	const roster::Fighter* fighter = roster::FighterAt(look.id);
 	if (!fighter) return std::nullopt;
 	const bool fits = look.costume >= 0 && look.costume < fighter->costumes && look.colour >= 0 && look.colour < looks::kColourChoices;
-	return fits ? look : picks::SfxtFighter{look.id, 0, 0};
+	return fits ? look : picks::SfxtFighter{look.id, 0, 0, look.gems};
+}
+
+// The name cut to kGemSetNameBytes, never inside a UTF-8 sequence: the cut backs up to the byte that starts one.
+std::string NameCut(const std::string& name)
+{
+	std::size_t cut = std::min(name.size(), kGemSetNameBytes);
+	while (cut > 0 && cut < name.size() && (static_cast<unsigned char>(name[cut]) & 0xC0) == 0x80) --cut;
+	return name.substr(0, cut);
+}
+
+bool EmptySet(const GemSet& set)
+{
+	return set.name.empty() && set.unit == gems::kEmptyUnit;
+}
+
+bool EmptySets(const FighterGemSets& sets)
+{
+	return std::all_of(sets.begin(), sets.end(), EmptySet);
+}
+
+// One set as the file holds it: {} when empty, else its name (left out when empty) and its gem ids (left out when none).
+json GemSetJson(const GemSet& set)
+{
+	json value = json::object();
+	if (!set.name.empty()) value["name"] = set.name;
+	if (set.unit != gems::kEmptyUnit) {
+		json ids = json::array();
+		for (const std::uint16_t id : set.unit)
+			if (id != gems::kNoGem) ids.push_back(id);
+		value["gems"] = ids;
+	}
+	return value;
+}
+
+// Every fighter that has a set, by the fighter's code: five entries each.
+json GemSetsJson(const GemSets& sets)
+{
+	json value = json::object();
+	for (const auto& [id, fighterSets] : sets) {
+		if (EmptySets(fighterSets)) continue;
+		json entries = json::array();
+		for (const GemSet& set : fighterSets) entries.push_back(GemSetJson(set));
+		value[roster::FighterAt(id)->code] = entries;
+	}
+	return value;
+}
+
+// A set's gem ids as a unit: packed, and empty when they are not ids in a unit the game's rules allow.
+gems::Unit UnitFrom(const json& ids)
+{
+	if (!ids.is_array() || ids.size() > gems::kUnitSlots) return gems::kEmptyUnit;
+	gems::Unit unit = gems::kEmptyUnit;
+	for (std::size_t slot = 0; slot < ids.size(); ++slot) {
+		if (!ids[slot].is_number_integer()) return gems::kEmptyUnit;
+		const std::int64_t id = ids[slot].get<std::int64_t>();
+		if (id < 0 || id >= gems::kNoGem) return gems::kEmptyUnit;
+		unit[slot] = static_cast<std::uint16_t>(id);
+	}
+	unit = gems::Packed(unit);
+	return gems::Check(unit) == gems::UnitProblem::None ? unit : gems::kEmptyUnit;
+}
+
+// One entry of the file: a name that is not a string is no name, gems that are not a unit are none; an entry that is
+// not an object is an empty set.
+GemSet GemSetFrom(const json& entry)
+{
+	GemSet set;
+	if (!entry.is_object()) return set;
+	if (const auto name = entry.find("name"); name != entry.end() && name->is_string()) set.name = NameCut(name->get<std::string>());
+	if (const auto ids = entry.find("gems"); ids != entry.end()) set.unit = UnitFrom(*ids);
+	return set;
+}
+
+// The file's sets: a fighter the roster lacks, or whose entries are not an array, is skipped; entries past five are
+// dropped; a fighter whose five are all empty is not kept.
+GemSets GemSetsFrom(const json& value)
+{
+	GemSets sets;
+	if (!value.is_object()) return sets;
+	for (const auto& [code, entries] : value.items()) {
+		const int fighter = roster::FighterIdOf(code.c_str());
+		if (!roster::FighterAt(fighter) || !entries.is_array()) continue;
+		FighterGemSets fighterSets;
+		for (std::size_t i = 0; i < fighterSets.size() && i < entries.size(); ++i) fighterSets[i] = GemSetFrom(entries[i]);
+		if (!EmptySets(fighterSets)) sets[fighter] = fighterSets;
+	}
+	return sets;
 }
 
 // The overlay section's key, as SFV's picks are "sfvPicks".
@@ -90,6 +181,12 @@ struct Store {
 	PlayerPick dummy;
 	bool writable = true; // false: the settings could not be read, so this run's picks never replace them
 };
+
+// Hands the stored picks to the settings' writer, unless the settings could not be read.
+void Persist(const Store& store)
+{
+	if (store.writable) settings::QueueOverlay({{kSection, PickJson(store.stored)}});
+}
 
 void FollowDummy(Store& store)
 {
@@ -124,7 +221,7 @@ Store Load()
 		store.stored = PickFromJson(nlohmann::json::parse(text.str(), nullptr, false));
 		std::error_code ignored;
 		std::filesystem::remove(s_rigFile, ignored);
-		settings::QueueOverlay({{kSection, PickJson(store.stored)}});
+		Persist(store);
 		sfxt::Log("picks: the rig's pick file is taken into the settings");
 		return store;
 	}
@@ -179,7 +276,7 @@ const PlayerPick& SetPick(const PlayerPick& pick, Whose whose)
 	if (next != store.stored) {
 		store.stored = std::move(next);
 		FollowDummy(store);
-		if (store.writable) settings::QueueOverlay({{kSection, PickJson(store.stored)}});
+		Persist(store);
 	}
 	return CurrentPick(whose);
 }
@@ -196,11 +293,40 @@ picks::SfxtFighter LookIn(const Looks& looks, int fighter)
 	return found == looks.end() ? picks::SfxtFighter{fighter, 0, 0} : found->second;
 }
 
+const FighterGemSets& GemSetsOf(int fighter)
+{
+	const GemSets& sets = Stored().stored.gemSets;
+	const auto found = sets.find(fighter);
+	if (found != sets.end()) return found->second;
+	static const FighterGemSets empty{};
+	return empty;
+}
+
+std::string OwnSetLabel(int index)
+{
+	return "My set " + std::to_string(index + 1);
+}
+
+bool SetGemSet(int fighter, int index, const GemSet& set)
+{
+	if (index < 0 || index >= gems::kOwnSets || !roster::FighterAt(fighter)) return false;
+	const gems::Unit unit = gems::Packed(set.unit);
+	if (gems::Check(unit) != gems::UnitProblem::None) return false;
+	Store& store = Stored();
+	StoredPicks next = store.stored;
+	FighterGemSets& sets = next.gemSets[fighter];
+	sets[index] = {NameCut(set.name), unit};
+	if (EmptySets(sets)) next.gemSets.erase(fighter);
+	if (next == store.stored) return true;
+	store.stored = std::move(next);
+	Persist(store);
+	return true;
+}
+
 json PickJson(const StoredPicks& stored)
 {
 	const PlayerPick& pick = stored.pick;
-	json value = {{"point", FighterJson(pick.team.point)}, {"partner", FighterJson(pick.team.partner)}, {"gems", pick.team.gems},
-		{"random", pick.random}};
+	json value = {{"point", FighterJson(pick.team.point)}, {"partner", FighterJson(pick.team.partner)}, {"random", pick.random}};
 	if (pick.stage == catalog::kRandomStage) value["stage"] = kRandomStageWord;
 	else if (const std::optional<roster::StageFloor> stage = roster::VersusStageOf(pick.stage))
 		value["stage"] = {{"code", roster::StageAt(stage->stage)->code}, {"floor", FloorsJson(stage->floors)}};
@@ -208,6 +334,7 @@ json PickJson(const StoredPicks& stored)
 	if (stored.dummy)
 		value["dummy"] = {{"point", FighterJson(stored.dummy->point)}, {"partner", FighterJson(stored.dummy->partner)},
 			{"looks", LooksJson(stored.dummyLooks)}};
+	if (const json gemSets = GemSetsJson(stored.gemSets); !gemSets.empty()) value["gemSets"] = gemSets;
 	return value;
 }
 
@@ -223,16 +350,16 @@ StoredPicks PickFromJson(const json& value)
 		};
 		pick.team.point = member(value, "point");
 		pick.team.partner = member(value, "partner");
-		pick.team.gems = value.value("gems", picks::kGemsOff);
 		pick.random = value.value("random", false);
 		const json stage = value.value("stage", json::object());
 		pick.stage = stage == kRandomStageWord ? catalog::kRandomStage :
 			stage.is_object() ? StageFromJson(stage) : -1;
 		stored.looks = LooksFrom(value.value("looks", json::object()));
 		if (const json dummy = value.value("dummy", json::object()); !dummy.empty()) {
-			stored.dummy = picks::Fitted({member(dummy, "point"), member(dummy, "partner"), picks::kGemsOff});
+			stored.dummy = picks::Fitted(picks::SfxtTeam{member(dummy, "point"), member(dummy, "partner")});
 			stored.dummyLooks = LooksFrom(dummy.value("looks", json::object()));
 		}
+		stored.gemSets = GemSetsFrom(value.value("gemSets", json::object()));
 	} catch (const json::exception&) {
 		return {Fitted({}), {}};
 	}

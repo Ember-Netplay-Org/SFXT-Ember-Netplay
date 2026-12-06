@@ -14,6 +14,8 @@
 #include "session/RoomQueries.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 
+#include <chrono>
+#include <cstdio>
 #include <string>
 #include <utility>
 
@@ -23,14 +25,33 @@ namespace {
 
 namespace facade = sf4e::NetplayFacade;
 
+// The picture of a custom slot being taken (the journey's Picturing): its key and the frames it takes.
+struct Grabbing {
+	explicit Grabbing(LookKey key) : look(std::move(key)), grab(kLookStyle) {}
+	LookKey look;
+	sfxt::preview::LookGrab grab;
+	std::chrono::steady_clock::duration spent{};
+};
+
 struct State {
 	EditorJourney journey;
 	std::optional<sfxt::game::FighterPalettes> before; // the visited fighter's record as the visit started
 	std::optional<EditResult> result;
 	std::uint32_t editorFrames = 0; // the editor's frame count on the last frame of a visit (a change: it ran)
 	Opening pictures = Opening::Reading; // the pictures' folder: Reading until it is open (or cannot be)
+	std::optional<Grabbing> grabbing;
+	bool grabbed = false; // the grab asked for is over (taken or not): the journey hears it on the next frame
 };
 State s_state;
+
+// The picture the editor's shown slot would have: its key once the editor holds its decided colours. None for colours
+// that are the costume's own (ten 0 ids: its own picture shows them).
+std::optional<LookKey> ShownLook(const sfxt::game::EditorView& editor)
+{
+	if (!editor.decided || editor.costume < 0 || editor.slot < 0) return std::nullopt;
+	if (*editor.decided == sfxt::game::Palette{}) return std::nullopt;
+	return LookKey{editor.fighter, editor.costume, CustomLook{editor.slot, *editor.decided}};
+}
 
 Place PlaceNow()
 {
@@ -53,6 +74,9 @@ Seen Observe()
 	seen.fighter = editor.fighter;
 	seen.costume = editor.costume;
 	seen.slot = editor.slot;
+	const std::optional<LookKey> shown = ShownLook(editor);
+	seen.pictureWanted = s_state.pictures == Opening::Open && shown && !HasLook(*shown);
+	seen.grabbed = std::exchange(s_state.grabbed, false);
 	return seen;
 }
 
@@ -63,6 +87,65 @@ void Carry(const Ask& ask)
 		sfxt::game::EnterCustomize();
 	}
 	if (ask.press) sfxt::game::PressMenuButton(ask.press);
+	sfxt::game::SetPictureMode(ask.pictureMode);
+	if (!ask.pictureMode) s_state.grabbing.reset(); // the journey gave the picture up: the frames to come may not show it
+	if (!ask.grab) return;
+	if (const std::optional<LookKey> shown = ShownLook(sfxt::game::Editor())) {
+		s_state.grabbing.emplace(*shown);
+	} else {
+		sfxt::Log("costumes: no picture: the editor holds no colours of its own for the shown slot");
+		s_state.grabbed = true;
+	}
+}
+
+// What the cut-out's frame held, or why there is none: for the log.
+std::string HowTaken(sfxt::preview::LookGrab& grab)
+{
+	const sfxt::preview::LookSources& sources = grab.Sources();
+	if (kLookStyle == sfxt::preview::LookStyle::Wall) return "walled";
+	if (!sources.cutOut) return "walled, no cut-out: " + sources.noCutOut;
+	const sfxt::preview::twobackdrops::Counts& drawn = grab.Drawn();
+	char line[160];
+	std::snprintf(line, sizeof line, "cut out: %d backdrop draws left out, %d figure draws, %dx (the scene %dx)", drawn.backdrop, drawn.figure,
+		drawn.samples, drawn.sceneSamples);
+	return line;
+}
+
+long long Ms(std::chrono::steady_clock::duration spent)
+{
+	return std::chrono::duration_cast<std::chrono::milliseconds>(spent).count();
+}
+
+// One frame of the picture being taken. Once its frames are read the sources go to the folder's writer (the encodes
+// and the files are its, SfxtLookCache), and the journey hears the grab is over.
+void GrabFrame(IDirect3DDevice9* device)
+{
+	Grabbing& g = *s_state.grabbing;
+	const auto started = std::chrono::steady_clock::now();
+	const sfxt::preview::LookGrab::Progress progress = g.grab.Frame(device);
+	g.spent += std::chrono::steady_clock::now() - started;
+	if (progress == sfxt::preview::LookGrab::Progress::Waiting) return;
+	if (progress == sfxt::preview::LookGrab::Progress::Done) {
+		char note[256];
+		std::snprintf(note, sizeof note, "%s; %lld ms in the game's frames", HowTaken(g.grab).c_str(), Ms(g.spent));
+		WriteLook(g.look, std::move(g.grab.Sources()), note);
+	} else {
+		sfxt::Log("costumes: %s NOT taken (%lld ms): %s", FileName(g.look).c_str(), Ms(g.spent), g.grab.Failure().c_str());
+	}
+	s_state.grabbing.reset();
+	s_state.grabbed = true;
+}
+
+// The writer's reports, logged.
+void TakeReports()
+{
+	while (const std::optional<LookWritten> report = TakeWrittenLook()) {
+		const std::string name = FileName(report->key);
+		if (report->failure.empty())
+			sfxt::Log("costumes: %s taken (%s, %lld ms written by the writer)", name.c_str(), report->note.c_str(), report->writeMs);
+		else
+			sfxt::Log("costumes: %s NOT written (%lld ms in the writer): %s", name.c_str(), report->writeMs, report->failure.c_str());
+	}
 }
 
 // The local member's seat, if they sit at a table.
@@ -124,10 +207,11 @@ void OpenPictures(State& s)
 
 } // namespace
 
-void Frame()
+void Frame(IDirect3DDevice9* device)
 {
 	State& s = s_state;
 	OpenPictures(s);
+	if (s.pictures == Opening::Open) TakeReports();
 	if (!s.journey.Active()) return;
 	const Seen seen = Observe();
 	const EditorJourney::Stage stage = s.journey.Now();
@@ -137,6 +221,7 @@ void Frame()
 	if (stage == EditorJourney::Stage::Opening && s.journey.Now() == EditorJourney::Stage::Editing)
 		sfxt::Log("costumes: the editor is the player's on %s costume %d custom %d", seen.fighter.c_str(), seen.costume + 1, seen.slot + 1);
 	Carry(ask);
+	if (s.grabbing) GrabFrame(device);
 	if (!result) return;
 	sfxt::game::ClearFighter(); // the game's own Customize has its select again
 	if (result->saved) PointAtTheEdit(*result, s.before);
@@ -157,6 +242,8 @@ std::optional<EditRefusal> Edit(int fighter, int costume, int slot)
 	if (refusal) return refusal;
 	s.before = SavedRecord(entry->code).palettes;
 	s.editorFrames = sfxt::game::Editor().frames;
+	s.grabbing.reset();
+	s.grabbed = false;
 	sfxt::game::ChooseFighter(entry->code);
 	return std::nullopt;
 }
@@ -179,6 +266,19 @@ bool PlayerInEditor()
 std::optional<EditResult> TakeEditResult()
 {
 	return std::exchange(s_state.result, std::nullopt);
+}
+
+std::optional<LookPicture> PictureFor(int fighter, int costume, std::optional<int> custom)
+{
+	const roster::Fighter* entry = roster::FighterAt(fighter);
+	if (!entry) return std::nullopt;
+	const LookKey own{entry->code, costume};
+	const sfxt::game::SaveRead& saved = SavedRecord(entry->code);
+	if (!custom || !saved.palettes || costume < 0 || costume >= sfxt::game::kSaveCostumes || *custom < 0 || *custom >= sfxt::game::kSaveSlots)
+		return PictureFile(own);
+	const sfxt::game::Palette& ids = (*saved.palettes)[static_cast<std::size_t>(costume)][static_cast<std::size_t>(*custom)];
+	if (std::optional<LookPicture> picture = PictureFile({entry->code, costume, CustomLook{*custom, ids}})) return picture;
+	return PictureFile(own);
 }
 
 } // namespace sfxte::costumes

@@ -26,6 +26,7 @@
 #include "game/MenuFlow.hxx"
 #include "game/CustomizeData.hxx"
 #include "game/CustomizeEditor.hxx"
+#include "game/GemUnits.hxx"
 #include "game/MenuPadHold.hxx"
 #include "game/TrainingMode.hxx"
 #include "game/TrainingPads.hxx"
@@ -338,6 +339,7 @@ void InstallGameMenuHooks() {
 	game::InstallFrameLimiter(hooks, addresses); // the frame end's one owner, for every battle owner (Sidecar.cxx)
 	game::InstallCustomizeData(hooks, addresses);   // the custom colours in the save (docs/design/EMBER_COSTUMES.md)
 	game::InstallCustomizeEditor(hooks, addresses); // the Customize editor Ember drives
+	game::InstallGemUnits(addresses);               // the gem units in the save (docs/design/EMBER_GEMS.md)
 	if (g_fastBoot) game::AddFlowRedirect({&FastBootRow});
 	const game::HookResult committed = hooks.Commit();
 	if (!committed) {

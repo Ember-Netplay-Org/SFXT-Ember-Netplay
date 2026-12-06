@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include "ember/SfxtCatalog.hxx"
+#include "ember/SfxtGemChoice.hxx"
 #include "ember/SfxtPickPages.hxx"
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtLook.hxx"
@@ -15,8 +16,11 @@
 #include "common/Localization.hxx"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
+#include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <variant>
@@ -39,6 +43,11 @@ std::string Card(const char* code)
 {
 	return CardOf(Id(code));
 }
+
+// Each slot's Gems row as a Casual table offers it to a fighter with Capcom's presets and no sets of their own.
+const GemRow kGemRow{{{gems::Choice::None, "No gems"}, {gems::Choice::Preset1, "Capcom set 1"}, {gems::Choice::Preset2, "Capcom set 2"}},
+	"Any set, your own too."};
+const GemRows kGemRows{kGemRow, kGemRow};
 
 // The game's select board as its layout file has it (chara_select/selector_layout.emz: blank cells round an 8 by 8
 // box, its corners empty, Random left of Guile), every code a roster fighter.
@@ -231,7 +240,7 @@ TEST_CASE("saving the point marks the partner on its card; saving the partner op
 	Open(SelectionStart::Board, pick, nav, state);
 	CHECK(state.marked == Slot::Point);
 	CHECK(nav.Focus() == Card("RYU"));
-	Outcome outcome = Answer(Activate(Card("GUL")), kBoard, nav, state, pick, {}, looks);
+	Outcome outcome = Answer(Activate(Card("GUL")), kBoard, nav, state, pick, {}, looks, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK_FALSE(outcome.close);
 	// Guile in the look he last wore; Ken stays the partner, and the board now fills the partner, on Ken.
@@ -241,7 +250,7 @@ TEST_CASE("saving the point marks the partner on its card; saving the partner op
 	CHECK(nav.Screen() == kBoard);
 	CHECK(nav.Focus() == Card("KEN"));
 	pick = *outcome.store;
-	outcome = Answer(Activate(Card("CNL")), kBoard, nav, state, pick, {}, looks);
+	outcome = Answer(Activate(Card("CNL")), kBoard, nav, state, pick, {}, looks, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK(outcome.store->team.partner.id == Id("CNL"));
 	CHECK(nav.Screen() == kTeam);
@@ -251,7 +260,7 @@ TEST_CASE("saving the point marks the partner on its card; saving the partner op
 	PlayerPick kept = Team("RYU", "KEN");
 	state.marked = Slot::Partner;
 	nav.Home();
-	outcome = Answer(Activate(Card("KEN")), kBoard, nav, state, kept, {}, {});
+	outcome = Answer(Activate(Card("KEN")), kBoard, nav, state, kept, {}, {}, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK(*outcome.store == kept);
 	CHECK(nav.Screen() == kTeam);
@@ -284,7 +293,7 @@ TEST_CASE("Random fills the point only, and a fighter chosen for the point ends 
 	const art::Board board = GameBoard();
 	const std::vector<sf4e::ui::MenuEntry> pointBoard = BoardEntries(board, pick, Slot::Point, {});
 	CHECK(EntryOf(pointBoard, kRandomCard)->enabled);
-	const Outcome outcome = Answer(Activate(kRandomCard), kBoard, nav, state, pick, {}, {});
+	const Outcome outcome = Answer(Activate(kRandomCard), kBoard, nav, state, pick, {}, {}, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK(outcome.store->random);
 	CHECK(outcome.store->team == pick.team);
@@ -298,7 +307,7 @@ TEST_CASE("Random fills the point only, and a fighter chosen for the point ends 
 	const sf4e::ui::MenuEntry* random = EntryOf(partnerBoard, kRandomCard);
 	CHECK_FALSE(random->enabled);
 	CHECK(random->detail == words::kRandomPointOnly);
-	CHECK_FALSE(Answer(Activate(kRandomCard), kBoard, nav, state, pick, {}, {}).store);
+	CHECK_FALSE(Answer(Activate(kRandomCard), kBoard, nav, state, pick, {}, {}, kGemRows).store);
 	CHECK_FALSE(WithFighter(pick, Slot::Point, Id("GUL"), {}).random);
 	CHECK(WithFighter(pick, Slot::Partner, Id("GUL"), {}).random);
 	// The last roll stands for no card: it is no taken tile, and the partner may be that fighter.
@@ -309,57 +318,80 @@ TEST_CASE("Random fills the point only, and a fighter chosen for the point ends 
 	CHECK(picks::ValidTeam(rolledPartner.team));
 }
 
-TEST_CASE("the team page: both fighters' costume and colour rows, Gems off, and Floor only for a stage with floors")
+TEST_CASE("the team page: both fighters' costume, colour and Gems rows, and Floor only for a stage with floors")
 {
 	using roster::Floors;
 	PlayerPick pick = Team("RYU", "PCM");
 	pick.stage = roster::StageChoice(roster::StageIdOf("UWZ"), Floors::All());
-	std::vector<sf4e::ui::MenuEntry> rows = TeamRows(pick, {});
+	std::vector<sf4e::ui::MenuEntry> rows = TeamRows(pick, {}, kGemRows);
 	for (const SlotRows& slot : kSlots)
 		for (const char* id : {slot.fighter, slot.costume, slot.colour}) CHECK_MESSAGE(EntryOf(rows, id), id);
 	CHECK(EntryOf(rows, kSlots[0].costume)->enabled);
 	CHECK_FALSE(EntryOf(rows, kSlots[1].costume)->enabled); // Pac-Man has one costume
 	CHECK(EntryOf(rows, kSlots[1].colour)->choices.size() == static_cast<std::size_t>(looks::kColourChoices));
-	CHECK_FALSE(EntryOf(rows, kGems)->enabled);
+	// Each Gems row steps the sets its row offers and opens the editor (Select), showing the member's set.
+	for (const SlotRows& slot : kSlots) {
+		const sf4e::ui::MenuEntry* gemsRow = EntryOf(rows, slot.gems);
+		REQUIRE_MESSAGE(gemsRow, slot.gems);
+		CHECK(gemsRow->adjustable);
+		CHECK(gemsRow->opens);
+		CHECK(gemsRow->value == "No gems");
+	}
 	CHECK_FALSE(EntryOf(rows, kFloor));
 	for (const char* code : {"JUR", "HFP", "MSR"}) {
 		// All floors first (the game's own default), then each floor.
 		pick.stage = roster::StageChoice(roster::StageIdOf(code), Floors::All());
-		const std::vector<sf4e::ui::MenuEntry> withFloors = TeamRows(pick, {});
+		const std::vector<sf4e::ui::MenuEntry> withFloors = TeamRows(pick, {}, kGemRows);
 		const sf4e::ui::MenuEntry* floor = EntryOf(withFloors, kFloor);
 		REQUIRE_MESSAGE(floor, code);
 		CHECK(floor->value == words::kAllFloors);
 		CHECK(floor->choices.size() == static_cast<std::size_t>(roster::StageAt(roster::StageIdOf(code))->floors + 1));
 		pick.stage = roster::StageChoice(roster::StageIdOf(code), Floors::Fixed(0));
-		CHECK(EntryOf(TeamRows(pick, {}), kFloor)->value == "1");
+		CHECK(EntryOf(TeamRows(pick, {}, kGemRows), kFloor)->value == "1");
 	}
 	pick.stage = catalog::kRandomStage;
-	const std::vector<sf4e::ui::MenuEntry> random = TeamRows(pick, {});
+	const std::vector<sf4e::ui::MenuEntry> random = TeamRows(pick, {}, kGemRows);
 	CHECK_FALSE(EntryOf(random, kFloor));
 	// Left and Right step in range and are stored; the floor only where the stage is this player's.
 	sf4e::ui::MenuNavigation nav;
 	PickerState state;
 	pick.stage = roster::StageChoice(roster::StageIdOf("MSR"), Floors::All());
-	Outcome outcome = Answer(Adjust(kFloor, 1), kTeam, nav, state, pick, {}, {});
+	Outcome outcome = Answer(Adjust(kFloor, 1), kTeam, nav, state, pick, {}, {}, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK(roster::VersusStageOf(outcome.store->stage)->floors == Floors::Fixed(0));
 	pick.stage = roster::StageChoice(roster::StageIdOf("MSR"), Floors::Fixed(0));
-	outcome = Answer(Adjust(kFloor, -1), kTeam, nav, state, pick, {}, {});
+	outcome = Answer(Adjust(kFloor, -1), kTeam, nav, state, pick, {}, {}, kGemRows);
 	CHECK(roster::VersusStageOf(outcome.store->stage)->floors == Floors::All());
-	CHECK_FALSE(Answer(Adjust(kFloor, 1), kTeam, nav, state, pick, {true, false}, {}).store);
+	CHECK_FALSE(Answer(Adjust(kFloor, 1), kTeam, nav, state, pick, {true, false}, {}, kGemRows).store);
 	pick.team.point.costume = 2;
-	outcome = Answer(Adjust(kSlots[0].costume, 1), kTeam, nav, state, pick, {}, {});
+	outcome = Answer(Adjust(kSlots[0].costume, 1), kTeam, nav, state, pick, {}, {}, kGemRows);
 	CHECK(outcome.store->team.point.costume == 2);
-	outcome = Answer(Adjust(kSlots[1].colour, -1), kTeam, nav, state, pick, {}, {});
+	outcome = Answer(Adjust(kSlots[1].colour, -1), kTeam, nav, state, pick, {}, {}, kGemRows);
 	CHECK(outcome.store->team.partner.colour == 0);
-	CHECK_FALSE(Answer(Adjust(kSlots[0].colour, 1), kTeam, nav, state, pick, {false, true}, {}).store);
+	CHECK_FALSE(Answer(Adjust(kSlots[0].colour, 1), kTeam, nav, state, pick, {false, true}, {}, kGemRows).store);
+	// Left and Right step a member's set along the row, held at the ends.
+	outcome = Answer(Adjust(kSlots[1].gems, 1), kTeam, nav, state, pick, {}, {}, kGemRows);
+	REQUIRE(outcome.store);
+	CHECK(outcome.store->team.partner.gems == gems::Choice::Preset1);
+	pick.team.partner.gems = gems::Choice::Preset2;
+	CHECK(Answer(Adjust(kSlots[1].gems, 1), kTeam, nav, state, pick, {}, {}, kGemRows).store->team.partner.gems == gems::Choice::Preset2);
+	// Select opens the Gems page on that fighter's row, a locked pick's too (it shows, and changes nothing).
+	for (const Rights rights : {Rights{}, Rights{false, true}}) {
+		nav.Home();
+		nav.Push(kTeam);
+		CHECK_FALSE(Answer(Activate(kSlots[1].gems), kTeam, nav, state, pick, rights, {}, kGemRows).store);
+		CHECK(nav.Screen() == gemchoice::kPage);
+		CHECK(nav.Focus() == gemchoice::CardIdOf(Slot::Partner, pick.team.partner.gems));
+	}
+	CHECK(EntryOf(TeamRows(pick, {}, kGemRows), kSlots[0].gems)->hint == "Choose");
+	CHECK_FALSE(EntryOf(TeamRows(pick, {false, true}, kGemRows), kSlots[0].gems)->adjustable);
 	// Point and Partner open the board with that slot marked; Done closes.
 	nav.Push(kTeam);
-	CHECK_FALSE(Answer(Activate(kSlots[1].fighter), kTeam, nav, state, pick, {}, {}).close);
+	CHECK_FALSE(Answer(Activate(kSlots[1].fighter), kTeam, nav, state, pick, {}, {}, kGemRows).close);
 	CHECK(nav.Screen() == kBoard);
 	CHECK(state.marked == Slot::Partner);
 	CHECK(nav.Focus() == Card("PCM"));
-	CHECK(Answer(Activate(kDone), kTeam, nav, state, pick, {}, {}).close);
+	CHECK(Answer(Activate(kDone), kTeam, nav, state, pick, {}, {}, kGemRows).close);
 }
 
 TEST_CASE("the stage page: Random first, then the game's own order, and only the seat that owns the stage chooses")
@@ -383,20 +415,20 @@ TEST_CASE("the stage page: Random first, then the game's own order, and only the
 	sf4e::ui::MenuNavigation nav;
 	PickerState state;
 	nav.Push(kTeam);
-	CHECK_FALSE(Answer(Activate(kStage), kTeam, nav, state, pick, {true, false}, {}).store);
+	CHECK_FALSE(Answer(Activate(kStage), kTeam, nav, state, pick, {true, false}, {}, kGemRows).store);
 	CHECK(nav.Screen() == kStagePage); // P2 sees the cards
 	CHECK(nav.Focus() == StageCardOf(pick.stage));
 	CHECK_FALSE(Answer(Activate(StageCardOf(roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::All()))), kStagePage, nav, state, pick,
-		{true, false}, {}).store);
+		{true, false}, {}, kGemRows).store);
 	// P1: the same stage keeps its floor choice, another starts with all its floors; the page goes back to the team.
-	Outcome outcome = Answer(Activate(StageCardOf(pick.stage)), kStagePage, nav, state, pick, {}, {});
+	Outcome outcome = Answer(Activate(StageCardOf(pick.stage)), kStagePage, nav, state, pick, {}, {}, kGemRows);
 	CHECK(outcome.store->stage == pick.stage);
 	CHECK(nav.Screen() == kTeam);
 	nav.Push(kStagePage);
-	outcome = Answer(Activate(StageCardOf(roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::Fixed(1)))), kStagePage, nav, state, pick, {}, {});
+	outcome = Answer(Activate(StageCardOf(roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::Fixed(1)))), kStagePage, nav, state, pick, {}, {}, kGemRows);
 	CHECK(outcome.store->stage == roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::All()));
 	nav.Push(kStagePage);
-	outcome = Answer(Activate(kRandomStageCard), kStagePage, nav, state, pick, {}, {});
+	outcome = Answer(Activate(kRandomStageCard), kStagePage, nav, state, pick, {}, {}, kGemRows);
 	CHECK(outcome.store->stage == catalog::kRandomStage);
 	CHECK_FALSE(outcome.close);
 }
@@ -428,31 +460,39 @@ TEST_CASE("each way the shell opens the picker starts on its page, and the chang
 	// The room's Fighter: point, then partner, then back to the room.
 	Open(SelectionStart::Roster, pick, nav, state);
 	CHECK(nav.Screen() == kBoard);
-	pick = *Answer(Activate(Card("GUL")), kBoard, nav, state, pick, {}, {}).store;
-	CHECK(Answer(Activate(Card("ABL")), kBoard, nav, state, pick, {}, {}).close);
+	pick = *Answer(Activate(Card("GUL")), kBoard, nav, state, pick, {}, {}, kGemRows).store;
+	CHECK(Answer(Activate(Card("ABL")), kBoard, nav, state, pick, {}, {}, kGemRows).close);
 	// The table's Partner: the board on the partner.
 	Open(SelectionStart::Ultras, pick, nav, state);
 	CHECK(state.marked == Slot::Partner);
 	CHECK(nav.Focus() == Card("KEN"));
-	CHECK(Answer(Activate(Card("CNL")), kBoard, nav, state, pick, {}, {}).close);
+	CHECK(Answer(Activate(Card("CNL")), kBoard, nav, state, pick, {}, {}, kGemRows).close);
 	// The table's Stage: the stage page over the team page; a stage closes it, and so does Back from it.
 	Open(SelectionStart::Stage, pick, nav, state);
 	CHECK(nav.Screen() == kStagePage);
 	CHECK(nav.Focus() == StageCardOf(pick.stage));
-	CHECK(Answer(Activate(kRandomStageCard), kStagePage, nav, state, pick, {}, {}).close);
+	CHECK(Answer(Activate(kRandomStageCard), kStagePage, nav, state, pick, {}, {}, kGemRows).close);
 	sf4e::ui::MenuAction back;
 	back.kind = sf4e::ui::MenuAction::Returned;
-	CHECK(Answer(back, kStagePage, nav, state, pick, {}, {}).close);
+	CHECK(Answer(back, kStagePage, nav, state, pick, {}, {}, kGemRows).close);
 	// The table's costume: the team page on the point's costume; Back from it closes, a step does not.
 	Open(SelectionStart::Costumes, pick, nav, state);
 	CHECK(nav.Screen() == kTeam);
 	CHECK(nav.Focus() == kSlots[0].costume);
-	CHECK_FALSE(Answer(Adjust(kSlots[0].costume, 1), kTeam, nav, state, pick, {}, {}).close);
-	CHECK(Answer(back, kTeam, nav, state, pick, {}, {}).close);
+	CHECK_FALSE(Answer(Adjust(kSlots[0].costume, 1), kTeam, nav, state, pick, {}, {}, kGemRows).close);
+	CHECK(Answer(back, kTeam, nav, state, pick, {}, {}, kGemRows).close);
+	// The room bar's Gems: the Gems page on the point's row, over the team page; Back from it closes (SfxtGemChoiceTests).
+	Open(SelectionStart::Options, pick, nav, state);
+	CHECK(nav.Screen() == gemchoice::kPage);
+	CHECK(nav.Focus() == gemchoice::CardIdOf(Slot::Point, pick.team.point.gems));
+	CHECK(state.startPage == gemchoice::kPage);
+	nav.Return();
+	CHECK(nav.Screen() == kTeam);
+	CHECK(nav.Focus() == kSlots[0].gems);
 	// From the board (Home's Fighter select), Back from the team page goes back to the board.
 	Open(SelectionStart::Board, pick, nav, state);
 	nav.Push(kTeam);
-	CHECK_FALSE(Answer(back, kTeam, nav, state, pick, {}, {}).close);
+	CHECK_FALSE(Answer(back, kTeam, nav, state, pick, {}, {}, kGemRows).close);
 }
 
 TEST_CASE("the pick file keeps the team, Random, the stage and every fighter's last look")
@@ -506,4 +546,167 @@ TEST_CASE("the shared screens' steps: the point's colour held at its ends, the p
 	CHECK(stepped.team.point == beside.team.point);
 	CHECK(WithPartnerStep(stepped, -1, looks).team.partner.id == beside.team.partner.id);
 	for (int delta : {1, 7, 30, -5}) CHECK(WithPartnerStep(beside, delta, looks).team.partner.id != beside.team.point.id);
+}
+
+namespace {
+
+// A unit of the gems `ids`, the rest of its slots empty.
+gems::Unit UnitOf(std::initializer_list<std::uint16_t> ids)
+{
+	gems::Unit unit = gems::kEmptyUnit;
+	std::copy(ids.begin(), ids.end(), unit.begin());
+	return unit;
+}
+
+// A file whose "gemSets" holds `entries` (JSON text) for Ryu.
+StoredPicks FileWithRyuSets(const char* entries)
+{
+	nlohmann::json file = nlohmann::json::object();
+	file["gemSets"]["RYU"] = nlohmann::json::parse(entries);
+	return PickFromJson(file);
+}
+
+// Ryu's five sets as a file reads them; five empty ones where it keeps none.
+FighterGemSets RyuSetsRead(const char* entries)
+{
+	const StoredPicks stored = FileWithRyuSets(entries);
+	const auto found = stored.gemSets.find(Id("RYU"));
+	return found == stored.gemSets.end() ? FighterGemSets{} : found->second;
+}
+
+} // namespace
+
+TEST_CASE("the pick file keeps several fighters' gem sets, names and gems, beside the pick")
+{
+	StoredPicks stored;
+	stored.pick = Team("RYU", "KEN");
+	stored.pick.team.point.gems = gems::OwnChoice(2);
+	stored.gemSets[Id("RYU")][1] = {"Rushdown", UnitOf({1, 131})};
+	stored.gemSets[Id("RYU")][4] = {"", UnitOf({19, 1, 2})}; // three gems, unnamed
+	stored.gemSets[Id("KEN")][0] = {"Only a name", gems::kEmptyUnit};
+	stored.gemSets[Id("GUL")][3] = {"Assists", UnitOf({514, 1, 2})};
+	const nlohmann::json text = PickJson(stored);
+
+	const nlohmann::json& ryu = text["gemSets"]["RYU"];
+	REQUIRE(ryu.is_array());
+	CHECK(ryu.size() == 5u);
+	CHECK(ryu[1]["name"] == "Rushdown");
+	CHECK(ryu[1]["gems"] == nlohmann::json::array({1, 131}));
+	CHECK_FALSE(ryu[4].contains("name"));
+	CHECK(ryu[4]["gems"] == nlohmann::json::array({19, 1, 2}));
+	CHECK_FALSE(text["gemSets"]["KEN"][std::size_t{0}].contains("gems"));
+
+	const StoredPicks back = PickFromJson(text);
+	CHECK(back.gemSets == stored.gemSets);
+	// The pick beside them still round trips, a fighter's gem choice with it.
+	CHECK(back.pick.team == stored.pick.team);
+	CHECK(back.pick.team.point.gems == gems::OwnChoice(2));
+}
+
+TEST_CASE("an empty set is {} in the file, and a fighter with no set at all is not written")
+{
+	StoredPicks stored;
+	stored.gemSets[Id("RYU")][2] = {"Mine", UnitOf({1})};
+	const nlohmann::json ryu = PickJson(stored)["gemSets"]["RYU"];
+	for (const int empty : {0, 1, 3, 4}) {
+		CHECK(ryu[empty].is_object());
+		CHECK(ryu[empty].empty());
+	}
+	const FighterGemSets& back = PickFromJson(PickJson(stored)).gemSets.at(Id("RYU"));
+	for (const int empty : {0, 1, 3, 4}) CHECK(back[empty] == GemSet{});
+
+	StoredPicks none;
+	none.gemSets[Id("KEN")] = FighterGemSets{};
+	CHECK_FALSE(PickJson(none).contains("gemSets"));
+	CHECK_FALSE(PickJson(StoredPicks{}).contains("gemSets"));
+}
+
+TEST_CASE("a file from before gem sets loads with none, and its pick intact")
+{
+	const StoredPicks old = PickFromJson(nlohmann::json::parse(R"({
+		"point": {"fighter": "KAZ", "costume": 1, "colour": 2},
+		"partner": {"fighter": "NIN", "costume": 0, "colour": 0},
+		"random": false,
+		"looks": {"KAZ": {"costume": 1, "colour": 2}}
+	})"));
+	CHECK(old.gemSets.empty());
+	CHECK(old.pick.team.point.id == Id("KAZ"));
+	CHECK(old.pick.team.point.costume == 1);
+	CHECK(old.pick.team.point.colour == 2);
+	CHECK(old.pick.team.partner.id == Id("NIN"));
+	CHECK(old.looks.size() == 1u);
+	CHECK(old.pick.team.point.gems == gems::Choice::None);
+}
+
+TEST_CASE("a set's name is cut at 24 bytes, never inside a UTF-8 sequence")
+{
+	const auto nameRead = [](const std::string& name) {
+		nlohmann::json entry = nlohmann::json::object();
+		entry["name"] = name;
+		const std::string entries = nlohmann::json::array({entry}).dump();
+		return FileWithRyuSets(entries.c_str()).gemSets.at(Id("RYU"))[0].name;
+	};
+	const std::string e = "\xc3\xa9";         // two bytes
+	const std::string kana = "\xe3\x81\x82";  // three bytes
+	const std::string emoji = "\xf0\x9f\x98\x80"; // four bytes
+	CHECK(nameRead(std::string(30, 'x')) == std::string(24, 'x'));
+	CHECK(nameRead(std::string(24, 'x')) == std::string(24, 'x'));
+	CHECK(nameRead(std::string(23, 'x') + e) == std::string(23, 'x'));      // the 2-byte character would end at 25
+	CHECK(nameRead(std::string(22, 'x') + e + "tail") == std::string(22, 'x') + e); // ends exactly at 24: kept
+	CHECK(nameRead(std::string(22, 'x') + kana) == std::string(22, 'x'));   // the 3-byte one would end at 25
+	CHECK(nameRead(std::string(21, 'x') + kana + "tail") == std::string(21, 'x') + kana);
+	CHECK(nameRead(std::string(21, 'x') + emoji) == std::string(21, 'x'));  // the 4-byte one would end at 25
+	CHECK(nameRead(std::string(10, 'x') + e + e + e + e + e + e + e + e) == std::string(10, 'x') + e + e + e + e + e + e + e);
+	CHECK(nameRead(emoji + emoji + emoji + emoji + emoji + emoji + emoji) == emoji + emoji + emoji + emoji + emoji + emoji);
+}
+
+TEST_CASE("SetGemSet refuses what the game's rules refuse, a bad index and a bad fighter")
+{
+	const int ryu = Id("RYU");
+	const GemSet twoAssists{"Too dear", UnitOf({514, 518})}; // three slots each: six of five
+	CHECK_FALSE(SetGemSet(ryu, 0, twoAssists));
+	CHECK_FALSE(SetGemSet(ryu, 0, {"Ghost", UnitOf({9999})}));        // no such gem
+	CHECK_FALSE(SetGemSet(ryu, 0, {"Thrice", UnitOf({1, 1, 1})}));    // one gem three times
+	const GemSet fine{"Fine", UnitOf({1, 2, 3})};
+	CHECK_FALSE(SetGemSet(ryu, -1, fine));
+	CHECK_FALSE(SetGemSet(ryu, gems::kOwnSets, fine));
+	CHECK_FALSE(SetGemSet(-1, 0, fine));
+	CHECK_FALSE(SetGemSet(roster::FighterCount(), 0, fine));
+}
+
+TEST_CASE("each malformed gem set in the file reads as the empty set or a part of it, and none throws")
+{
+	// Not a set: a number, a string, null, an array, a name only of the wrong type.
+	for (const char* entries : {"[7]", "[\"x\"]", "[null]", "[[1, 2]]", "[true]", "[{}]"}) CHECK(RyuSetsRead(entries) == FighterGemSets{});
+	// A name that is no string is no name; the gems beside it stand.
+	CHECK(RyuSetsRead(R"([{"name": 5, "gems": [1]}])")[0] == GemSet{"", UnitOf({1})});
+	CHECK(RyuSetsRead(R"([{"name": null}])") == FighterGemSets{});
+	// Gems that are no unit are none, the name kept.
+	for (const char* gemsValue : {"4", "\"1\"", "null", "{\"0\": 1}", "[1, \"x\"]", "[1, null]", "[1.5]", "[-1]", "[65535]", "[9999]",
+	                              "[70000]", "[1, 2, 3, 19, 56, 58]", "[1, 2, 3, 19]", "[1, 1, 1]", "[514, 518]"}) {
+		const std::string entries = std::string(R"([{"name": "Keep", "gems": )") + gemsValue + "}]";
+		CHECK(RyuSetsRead(entries.c_str())[0] == GemSet{"Keep", gems::kEmptyUnit});
+	}
+	// Entries past the fifth are dropped; fewer than five leave the rest empty; ids out of order are packed.
+	const FighterGemSets many = RyuSetsRead(R"([{}, {}, {}, {}, {"name": "Fifth"}, {"name": "Sixth"}])");
+	CHECK(many[4].name == "Fifth");
+	CHECK(RyuSetsRead(R"([{"name": "First"}])")[0].name == "First");
+	// A fighter whose entries are all empty, one the roster lacks, entries that are no array and "gemSets" itself not an
+	// object are no sets at all.
+	CHECK(FileWithRyuSets("[{}, {}, 3]").gemSets.empty());
+	CHECK(FileWithRyuSets("{\"name\": \"x\"}").gemSets.empty());
+	CHECK(FileWithRyuSets("\"x\"").gemSets.empty());
+	nlohmann::json ghost = nlohmann::json::object();
+	ghost["gemSets"]["ZZZ"] = nlohmann::json::parse(R"([{"name": "Ghost", "gems": [1]}])");
+	CHECK(PickFromJson(ghost).gemSets.empty());
+	for (const char* notObject : {"5", "null", "[]", "\"x\""}) {
+		nlohmann::json file = nlohmann::json::object();
+		file["gemSets"] = nlohmann::json::parse(notObject);
+		CHECK(PickFromJson(file).gemSets.empty());
+	}
+	// The rest of the file reads whatever the sets hold.
+	nlohmann::json mixed = nlohmann::json::object();
+	mixed["random"] = true;
+	mixed["gemSets"] = 5;
+	CHECK(PickFromJson(mixed).pick.random);
 }

@@ -267,7 +267,7 @@ save_game_state(frame) -> GameBattle::Save(slot, frame)
   2. for every object in the System's two maps: slot 6 (key)
   3. BattleExtras::Save(slot)                             the gap list, typed regions, raw copies into the slot
   4. FlowState::Save(slot)                                scene machine words, in-Fight flag
-  5. slot.simRng = SimFrame stream; BattleSound::Save(slot); HudResync::Save(slot)
+  5. slot.simRng = SimFrame stream; BattleSound::Save(slot); HudUndo::Saved(frame) (the HUD's undo count, 4.8)
   6. EffectState::Save(frame)                             ember/effects' module, its own 16-frame ring
   7. if CheckpointLog wants this frame: hash (section 4.9)
 
@@ -275,10 +275,10 @@ load_game_state(slot) -> GameBattle::Load(slot)
   1. MementoStore::Holds(slot.key) over every key, else StateFailure("memento ring lost frame") -> abort
   2. FlowState::BeforeRestore(slot)                       the slot is a Fight frame (asserted); if the live scene is
                                                           not Fight, exit it, put the Fight request back, enter it
-  3. for every object: slot 7 (slot.key), except the sound Actor   MementoStore
+  3. for every object: slot 7 (slot.key), except the sound Actor   MementoStore, inside HudUndo::Rewind(slot.frame)
   4. BattleExtras::Restore(slot)                          live words kept per region kind
   5. FlowState::Restore(slot)
-  6. SimFrame stream = slot.simRng; BattleSound::Restore(slot, frame); HudResync::Restore(slot)
+  6. SimFrame stream = slot.simRng; BattleSound::Restore(slot, frame)
   7. EffectState::Restore(frame); VfxReclaim::AfterRestore()   (effects module; its failure degrades effects, never sync)
 
 advance_frame() -> RollbackSession: ggpo_synchronize_input, ggpo_set_inputs_ignored(game.InputsIgnored()),
@@ -312,7 +312,7 @@ That is the whole pattern of the gaps.
 | E11 | ReplayIO slots, codec, `Replay::Director` +0x58..+0x68 | recorder | never recorded during its own rollback | **drop**: offline Versus records nothing; `BattleExtras::Bind` fails the arm if any slot is not idle |
 
 Not extras but state outside every save that the design handles elsewhere: the sim RNG stream (section 4.5), the sound
-stubs (`BattleSound`), the HUD cockpit cache (`HudResync`), the Eva pools (`EffectState`), the Vfx reclaim (`VfxReclaim`).
+stubs (`BattleSound`), the HUD's own undo count (`HudUndo`), the Eva pools (`EffectState`), the Vfx reclaim (`VfxReclaim`).
 
 Known unsaved candidates nobody has cleared: base actor +0x50..+0x60, +0xA4..+0xB4, +0xB8, +0xBC; 18 globals written and
 read in different functions; `0x1335688`, `0x133568C`, `0x1335A10`, `0x1336218` (Coordinator/Projectile) [doc,
@@ -402,9 +402,9 @@ Verdicts:
 | R48 | Chained second voice line missing | chain ran on real audio timing | chain runs in the sim (`RunVoiceChain`) | KEEP |
 | R49 | Sound found late by a rollback starts from its beginning (214b0a13) | | CRI start time +0x48 | KEEP |
 | R50 | Sound of a taken-back frame heard (f8e9774a) | real sound starts on prediction | `SFXT_SOUND_HOLD` trial, off | DROP the switch; one later listening test decides (not a core requirement) |
-| R51 | Life bars stuck after a rolled-back tag | cockpit cache in no memento | `HudChangeHook`, `HudResync`, cache ring | KEEP as `HudResync`, cache in the save slot |
-| R52 | Each swap undone a frame later | cockpit rewinds its own newest n events | cancel hooks pass n = 0 | KEEP |
-| R53 | Freed cockpit read in the next offline battle (B162, SFXT-15) | cockpit adopted in an unstepped battle outlived it | `HudFollow` | ABSORB: `HudResync` is bound per netplay battle and unbound at teardown |
+| R51 | Life bars stuck after a rolled-back tag | cockpit cache in no memento | `HudChangeHook`, `HudResync`, cache ring | REPLACED 12-05 by `HudUndo`: the game's own history undone by the entries after the loaded frame's newest save (4.8) |
+| R52 | Each swap undone a frame later | cockpit rewinds its own newest n events | cancel hooks pass n = 0 | KEEP: 0 outside a load; 12-05: a load passes the entries after its frame's newest save (4.8) |
+| R53 | Freed cockpit read in the next offline battle (B162, SFXT-15) | cockpit adopted in an unstepped battle outlived it | `HudFollow` | ABSORB: `HudUndo` holds no game pointer; it is active per netplay battle only |
 
 ### 3.5 Session, GGPO, tools
 
@@ -497,7 +497,7 @@ All new files carry the project header; files derived from FRaccie's code carry 
 | `game/battle/GameplayHash.{hxx,cxx}` | 50 + 170 | new (hashes the recorded entry, never records twice) |
 | `game/battle/BattleSound.{hxx,cxx}` | 100 + 600 | `SidecarSound.cxx` re-homed, globals into one object |
 | `game/battle/SoundStubs.hxx` | 495 | **verbatim** (`net/SoundStubs.hxx`) |
-| `game/battle/HudResync.{hxx,cxx}` | 70 + 210 | `HudChangeHook`/`HudResync`/cancel hooks re-homed |
+| `game/battle/HudUndo.{hxx,cxx}` | 55 + 65 | the cancel hooks re-homed; 12-05: the cache ring gone (4.8) |
 | `game/battle/EffectState.*`, `VfxReclaim.*`, `PresentationActors.*` | (theirs) | `ember/effects` |
 | `netplay/SfxtInput.hxx` | 60 | new |
 | `netplay/BattleGame.hxx` | 120 | new (SFV `GameAdapter` shape) |
@@ -531,7 +531,7 @@ only" instead of racing. Debug builds assert the thread in `MementoStore`, `Batt
 | `NetplayBattle` | `RollbackSession`, `FramePacer`, the `MatchPlan`, the phase | one armed match |
 | `GameBattle` | `MementoStore`, `BattleExtras`, `FlowState`, `SimFrame`, `HashMasks`, the slot buffers, `EffectState` | bound per battle `System`, buffers kept across battles |
 | `RollbackSession` | `GGPOSession*`, `SavePool`, `CheckpointLog`, gate, latch, `RollbackHud`, diagnostics | one GGPO session |
-| `BattleSound`, `HudResync`, `PadIo`, `BattlePatches` | their hooks' state | process; `BeginBattle`/`EndBattle` per netplay battle |
+| `BattleSound`, `HudUndo`, `PadIo`, `BattlePatches` | their hooks' state | process; `BeginBattle`/`EndBattle` per netplay battle |
 
 The 180 sidecar globals become members of these objects. Hooks reach their owner through one `static Owner* s_owner`
 per hook file, set at `InstallInto` and asserted non-null: the only statics, because a detour has no context argument.
@@ -542,7 +542,7 @@ per hook file, set at `InstallInto` and asserted non-null: the only statics, bec
 ember/RoomBattle    Battle::Enter(room match) -> VersusLaunch.Arm(BattleLaunch) (menus package)
                     -> NetplayBattle::Arm(MatchPlan)              phase Armed; gate.OnNetplayBattleClaimed
 game/BattleDriver   first System::Update of the Versus battle -> NetplayBattle::Update
-NetplayBattle       GameBattle::Bind(system); BattlePatches::BeginNetplayBattle; BattleSound/HudResync BeginBattle
+NetplayBattle       GameBattle::Bind(system); BattlePatches::BeginNetplayBattle; BattleSound/HudUndo BeginBattle
                     callbacks.BattleLoaded() (NotifyRuntimeBattleLoaded); hold: return without updating
                                                                   phase WaitingForPeers
 ember               OnSessionSynced -> NetplayBattle::OnSessionSynced
@@ -632,16 +632,26 @@ Exactly SF4's (`sf4e__Game__Battle__System__GgpoPacing.cxx`, `sf4e__Platform.cxx
 
 ### 4.8 Effects, sound and HUD in the save order
 
-Save: mementos, extras, flow, stream, sound stubs, HUD cache, **then** `EffectState::Save(frame)`. Load: flow first, then
+Save: mementos, extras, flow, stream, sound stubs, **then** `EffectState::Save(frame)`. Load: flow first, then
 mementos (whose `Vfx::Impl::Container::vf7` kills the Vfx objects born after the frame and releases their Ecbs),
-extras, flow words, stream, sound, HUD, **then** `EffectState::Restore(frame)` and `VfxReclaim::AfterRestore()`; the
+extras, flow words, stream, sound, **then** `EffectState::Restore(frame)` and `VfxReclaim::AfterRestore()`; the
 pools must be written after the containers have released what they release (effects doc 4.2). The effects module keys by
 GGPO frame in its own 16-deep ring; our 10 save slots are always inside it. Its `RestoreResult` other than `Restored` is
 logged and counted, never fatal: effects are presentation.
 
 Sound: `BattleSound` saves the stub set per slot, restores it on load and calls `SoundsRestored(frame)` (the announcer
 dedupe, R37); `Sync` runs once after each outer frame (`GameBattle::AfterFrame`), never per resimulated frame (SF4 rule).
-HUD: the cockpit cache (4 words) per slot; `AfterFrame` swaps the bars if a rollback changed the cache (R51).
+HUD (as built 2026-12-05, replacing the cache ring of R51): the game's HUD keeps its own per-record history of every
+event that moves the bars (Change, PandoraStart/End, CombinationStart/End, the gauge and gem events; Steam S 0x84C360),
+committed by the cockpit's slot 6 (S 0x849D30 -> 0xBB88F0 / 0xBB6B50, 30 deep) and undone n entries at a time by its
+slot 7 (S 0x84C710 -> 0xBB9940 / 0xBB8110). The engine's n comes from the input clock, which stands still on frozen
+frames while Ember records every GGPO frame; so inside a netplay battle the two undo hooks take Ember's own count, the
+entries recorded after the restored state's save along the current timeline (`HudUndo` keeps the saves' frames,
+`HudUndo::Rewind` around `RestoreMementos` drops the later ones), and 0 at any other time (R52). The count follows the
+frame, not the slot: the sync test loads a frame from a slot saved on a timeline an earlier load dropped (same state,
+not the same entries after it), and counting by the slot's record undid the entry recorded with that save, a Cross
+Assault start no replay plays again (lab seed 12, 2026-12-05). The cache ring followed Change only: a Cross Assault replayed by a rollback put the partner's
+bar in front of the other fighter's damage (Discord 12-05). Nothing runs after the outer frame for the HUD any more.
 
 ### 4.9 Hashes and verification
 
@@ -701,7 +711,7 @@ struct BattleAddresses {
     struct { Global emRandomSingleton; Vtable emRandom; } rng;
     struct { Code frameEnd; } limiter;
     struct { Code play, stop, playing, cue, setCallback, setPosition, stopCategories, actorDtor; Global cueSheets; } sound;
-    struct { Code change, refresh, cancelSwaps, cancelEvents; } hud;
+    struct { Code cancelSwaps, cancelEvents; } hud;  // the HUD's two undos (4.8)
     struct { Code itemActorCtor, saveRequest; } patches;
     struct { Global io; Vtable io_vtable; } replay;                  // the idle assertion only
 };
@@ -1042,12 +1052,14 @@ public:
     void Sync();                                          // after each outer frame
 };
 
-// game/battle/HudResync.hxx
-class HudResync {
+// game/battle/HudUndo.hxx (as built 2026-12-05, 4.8; replaced HudResync and its Save/Restore/AfterFrame)
+class HudUndo {
 public:
-    void InstallInto(HookSet& hooks, const BattleAddresses& a);
+    void InstallInto(HookSet& hooks, const BattleAddresses& a);   // the two undo hooks
     void BeginBattle();  void EndBattle();
-    void Save(int slot);  void Restore(int slot);  void AfterFrame();
+    void Saved(int frame);                                        // after each memento record
+    class Rewind { public: Rewind(HudUndo& hud, int frame); ~Rewind(); };     // around a load's RestoreMementos
+    int UndoCount(int engineCount) const;
 };
 ```
 
@@ -1132,7 +1144,7 @@ The effects module (`ember/effects`) is used through its own interface (EMBER_EF
 // battle/GameBattle.hxx: netplay::BattleGame over the game
 class GameBattle final : public netplay::BattleGame {
 public:
-    GameBattle(const game::BattleAddresses& a, game::PadIo& pads, game::BattleSound& sound, game::HudResync& hud);
+    GameBattle(const game::BattleAddresses& a, game::PadIo& pads, game::BattleSound& sound, game::HudUndo& hud);
     bool Bind(void* system, std::uint32_t seed, std::string* why);   // a new battle System; Extras, Flow, effects
     void Unbind();
     void SetUpdate(game::BattleUpdate* update);           // the update Advance runs inside (one outer frame)
@@ -1191,16 +1203,16 @@ and keeps driving the battle (neutral input) until `BattleGone`.
 
 - **The order** is the state-graft engineer's, each step a `BattleStep` timed for an optional `StepClock` (X12's per-part
   costs): Save = `Mementos` (the key kept in the slot), `Rings` (once per battle), `Extras`, `Flow`, `Stream`, `Sound`,
-  `Hud`, `Effects`; Load = `Hold` (`MementosHold`), `FlowBefore`, `RestoreMementos`, `RestoreExtras`, `RestoreFlow`,
-  `RestoreStream`, `RestoreSound`, `RestoreHud`, `RestoreEffects`; `Update` per frame, `AfterFrame` per outer frame. A
+  `Effects`; Load = `Hold` (`MementosHold`), `FlowBefore`, `RestoreMementos` (inside the HUD's `Rewind`, 4.8),
+  `RestoreExtras`, `RestoreFlow`, `RestoreStream`, `RestoreSound`, `RestoreEffects`; `Update` per frame, `AfterFrame` per outer frame. A
   load never reads the spawn clock (E1 puts it back). A failing step latches a typed `GameFailure`; after it no call
   reaches the game. A heap-string scene request (`FlowState::Restore` false) is a failure, not a warning.
 - **No `SetUpdate`.** GGPO replays frames inside `ggpo_idle` too, which the frame end's poll calls outside any detour, so
   `game::BattleUpdate` has a public constructor and `GameBattle::Advance` runs `BattleUpdate(system).RunOriginal()` itself;
   `LastUpdateResult()` is what the detour returns.
 - **`GameBattle(addresses, GameModules{engine, pads, sound, hud, effects, patches}, LogSink, image)`**: the hook-holding
-  modules live for the process and are lent. `Bind(system, seed, why)` binds extras and flow at `kMaxSlots` (16, HudResync's
-  count) because the session prepares its slots after the bind; `PrepareSlots(n)` then only checks `n` and sizes the
+  modules live for the process and are lent. `Bind(system, seed, why)` binds extras and flow at `kMaxSlots` (the rollback
+  window's count) because the session prepares its slots after the bind; `PrepareSlots(n)` then only checks `n` and sizes the
   sound slots and the images. Bind begins the modules' battles and `BattlePatches::BeginNetplayBattle(seed)`; Unbind ends
   them with one `game:` and one `effects:` end line. `ReadLocalPad(slot)` is `PadIo::ReadLocal`; `PadsFor` maps GGPO player
   p to director slot p. The result is `TakeConfirmedResult(lastConfirmedInput)` (`battle/BattleResult.hxx`, `ResultWatch`):
@@ -1208,7 +1220,7 @@ and keeps driving the battle (neutral input) until `BattleGone`.
   `IsConfirmedCheckpoint` holds, undone by a load to before it; taking it releases the held save (R39). The winner is the
   side with more rounds won since the battle began (+0x50; the "wins" word +0x48 is not used: unverified).
 - **One replaying state, owned by `SimFrame`** and handed to the modules (no static probe): `BattleSound::SetReplaying`
-  and `HudResync::SetReplaying` from a load until the next live frame, `BattleEffects::UpdateScope(frame, replaying)` per
+  from a load until the next live frame, `BattleEffects::UpdateScope(frame, replaying)` per
   frame. `SimPass` is game/'s own (`game/` may not include netplay/). `SimStep` carries the input director, the frame,
   whether the battle has fought (the sounds' numbering), the pads and the pass.
 - **`PadIo`** binds nothing: `ReadLocal(director, slot)` reads through the trampoline and puts the whole E1 window back
@@ -1346,7 +1358,7 @@ nothing else.
 **Re-implemented** (his logic is the reference and his comments the spec; the shape is ours): `System.cxx`
 (`MementoStore`, `BattleObjects`, `HashMasks`, `GameplayHash`), the extras (`BattleExtras`, `FlowState`), `NetSimUpdate`
 (`SimFrame`), `ReadPadsHook`/`LivePad` (`PadIo`), `SidecarSound.cxx` (`BattleSound`: the logic moves nearly unchanged, its
-two dozen globals become members), the HUD hooks (`HudResync`), `PatchProjectileCamera`/`ItemActorCtorHook`/
+two dozen globals become members), the HUD hooks (`HudResync`, since 12-05 `HudUndo`), `PatchProjectileCamera`/`ItemActorCtorHook`/
 `SaveRequestHook` (`BattlePatches`), `FrameEndHook` (`FrameLimiter`), the GGPO callbacks, `NetplayFrame`, `Pace`
 (`RollbackSession`, `NetplayBattle`, `FramePacer`), the lab (`SyncTester`, `SyncTestLab`, `CoverageAudit`, `StateDump`),
 `BotPads` (`LabBot`).
@@ -1429,7 +1441,7 @@ new or moved lines, tests included. "Opus" marks the packages that need design-l
 | **B4** the step and `GameBattle` | B | `game/battle/{SimFrame,PadIo,BattlePatches}.*`, `battle/GameBattle.*` | B2, B3, C1, C2 headers | R2 N = 1..8 on Ryu/Ken | 1,100 | **Opus** |
 | **B5** coverage audit | B | `lab/CoverageAudit.*` (coverage mode), an RE note per class in `docs/design/` | B2, B3; IDA on the private copy | the audit report: every memento class's update-written fields vs its memento; the 18 globals read one by one; each gap either a new extra (with a synctest proof) or cleared | 600 + RE | **Opus** |
 | **C1** sound | C | `game/battle/{BattleSound.*,SoundStubs.hxx}`, its tests moved | baseline | existing SoundStubs tests; R3 sound lines | 800 (mostly moved) | Sonnet |
-| **C2** HUD | C | `game/battle/HudResync.*` | baseline | R2 tag-cancel variant: bars follow every tag | 300 | Sonnet |
+| **C2** HUD | C | `game/battle/HudResync.*` (since 12-05 `HudUndo.*`) | baseline | R2 tag-cancel variant: bars follow every tag | 300 | Sonnet |
 | **C3** synctest | C | `netplay/SyncTester.*`, `tests/netplay/sync_tester_test`, `lab/{SyncTestLab,StateDump,LabBot}.*` | `SyncTester` now (library only); the lab half after B4's header | R1 (a); R2 is its in-game run | 1,200 | Sonnet (port of SFV's) |
 | **C4** tools | C | `tools/{udp_impair.py,rollback-run.sh,checkpoints.py}`, the laptop run recipes | none: start now | a self-test of the proxy against two `nc -u` ends; `checkpoints.py` on two fake logs | 600 | Haiku |
 | **C5** effects wiring | C | the calls in `battle/GameBattle.cxx` (`Save`/`Load` steps 6/7, owned by C5 once B4 lands), removal of every effect switch | `ember/effects`, B4 | effects experiments 3-8 inside R2/R3 | 100 | Sonnet |

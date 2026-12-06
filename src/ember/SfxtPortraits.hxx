@@ -14,6 +14,10 @@
 //                     flaming question mark, 128x128 BGRA
 //   Battle Class      CMN/ui/common/class_icon_tex/class_icon_tex.emz   class_icon_<class>.dds, the ten class emblems
 //                     (SfxtRanks.hxx), 64x64 DXT1 with a 1-bit alpha: an #EMB as the Complete PC Fix has it
+//   Gems              CMN/ui/common/gem_icon/gem_icon.emz       gemicon_<kind>.dds, 32x32: each category's round icon,
+//                     the empty slot, the duration clock and the up and down arrows the game's gem text shows; and
+//                     CMN/ui/battle/hud/cockpit_bottom.emz      gem_cmn.dds, 512x128 BGRA: the battle HUD's small
+//                     slot pips, one per category and an empty one, 17x13 each (GemArt, the gem editor's pictures)
 //
 // <NN> is the game's own numbering of its pictures, which is not Ember's fighter id, so a face is found by its code in
 // the archive's names, never by number. <FILE> is the stage's code in the picture files: the Cosmic Elevator is ELV in
@@ -26,6 +30,7 @@
 #include "ember/SfxtArchive.hxx"
 #include "ember/SfxtArtFiles.hxx"
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -42,17 +47,30 @@ constexpr std::string_view kStageIcons = "CMN/ui/pre_battle/stage_select/stage_s
 constexpr std::string_view kFighterLayout = "CMN/ui/pre_battle/chara_select/selector_layout.emz";
 constexpr std::string_view kStageLayout = "CMN/ui/pre_battle/stage_select/selector_layout.emz";
 constexpr std::string_view kClassEmblems = "CMN/ui/common/class_icon_tex/class_icon_tex.emz";
+constexpr std::string_view kGemIcons = "CMN/ui/common/gem_icon/gem_icon.emz";
+constexpr std::string_view kGemHud = "CMN/ui/battle/hud/cockpit_bottom.emz";
 // CMN/battle/chara/<CODE>/<CODE>.hud.emz
 std::string HudArchive(std::string_view code);
 } // namespace files
 
 enum class FighterArt { Face, Seat1P, Seat2P };
 
+// The gem editor's pictures: a category's icon (in the game's boost categories' order, then Assist), the empty slot, the
+// duration clock, the up and down arrows, and a category's slot pip (likewise) and the empty pip.
+enum class GemArt {
+	Attack, Defense, Speed, Vitality, CrossGauge, Assist, Slot, Duration, Up, Down,
+	PipAttack, PipDefense, PipSpeed, PipVitality, PipCrossGauge, PipAssist, PipEmpty,
+};
+constexpr int kGemArts = 17;
+static_assert(static_cast<int>(GemArt::PipEmpty) + 1 == kGemArts, "a slot for every gem picture");
+
 // A part of a picture in fractions of its width and height, as Ember's SelectionImage takes it (uvMin, uvMax), so it
 // holds at any size the picture is decoded to.
 struct UvRect {
 	float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
 };
+// The largest gem picture's side (the icons are 32x32).
+constexpr int kGemArtSide = 32;
 // A Battle Class emblem's canvas, which a mark is never drawn larger than from.
 constexpr int kClassEmblemSide = 64;
 
@@ -94,6 +112,8 @@ public:
 	const ArtRef* RandomStage() const;
 	// The emblem of class `index` (of the entries given to Read), shown whole; null when the game has no emblem archive.
 	const ArtRef* ClassEmblem(int index) const;
+	// A gem picture; null when the game has no such archive.
+	const ArtRef* Gem(GemArt art) const;
 	// "<relative path>: <ArchiveError>" for each archive that exists and could not be read.
 	const std::vector<std::string>& Problems() const { return problems_; }
 
@@ -105,6 +125,7 @@ private:
 	std::vector<std::optional<ArtRef>> stages_;
 	std::optional<ArtRef> randomStage_;
 	std::vector<std::optional<ArtRef>> classEmblems_;
+	std::array<std::optional<ArtRef>, kGemArts> gems_;
 	std::vector<std::string> problems_;
 };
 

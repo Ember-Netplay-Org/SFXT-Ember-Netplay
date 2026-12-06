@@ -1,0 +1,8933 @@
+{
+  "source": "SFTK.exe",
+  "sha256": "13d700930fc09cea337be979dcbf43d65653cb6750eb393d00c05a855b53e560",
+  "gems": [
+    {
+      "id": 1,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1600"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 0,
+      "level": 0,
+      "number": 1
+    },
+    {
+      "id": 2,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        },
+        {
+          "type": 3,
+          "magnitude": -100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1600"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 0,
+      "level": 1,
+      "number": 2
+    },
+    {
+      "id": 3,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1600"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 3
+    },
+    {
+      "id": 4,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 0,
+        "count": 15,
+        "textKey": "ID_GMC_NAM_1600"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0024",
+      "flag": 1,
+      "level": 2,
+      "number": 4
+    },
+    {
+      "id": 5,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 5
+    },
+    {
+      "id": 6,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 0,
+      "level": 0,
+      "number": 9
+    },
+    {
+      "id": 7,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 10
+    },
+    {
+      "id": 8,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0024",
+      "flag": 1,
+      "level": 2,
+      "number": 11
+    },
+    {
+      "id": 9,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 0,
+      "level": 0,
+      "number": 12
+    },
+    {
+      "id": 10,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1021"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 0,
+      "level": 1,
+      "number": 17
+    },
+    {
+      "id": 11,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1621"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0024",
+      "flag": 1,
+      "level": 2,
+      "number": 18
+    },
+    {
+      "id": 12,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 1,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1048"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 0,
+      "level": 0,
+      "number": 19
+    },
+    {
+      "id": 13,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 1,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1648"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 20
+    },
+    {
+      "id": 15,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        },
+        {
+          "type": 3,
+          "magnitude": -100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 18,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1619"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 1,
+      "level": 0,
+      "number": 28
+    },
+    {
+      "id": 16,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        },
+        {
+          "type": 3,
+          "magnitude": -100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 18,
+        "variant": 0,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1619"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 29
+    },
+    {
+      "id": 19,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 8,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1027"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 0,
+      "level": 0,
+      "number": 24
+    },
+    {
+      "id": 20,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 3,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1608"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 1,
+      "level": 0,
+      "number": 13
+    },
+    {
+      "id": 21,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 3,
+        "variant": 0,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1608"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 14
+    },
+    {
+      "id": 22,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 10,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1610"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 1,
+      "level": 0,
+      "number": 27
+    },
+    {
+      "id": 23,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 7,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1024"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 22
+    },
+    {
+      "id": 24,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 9,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1025"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 1,
+      "level": 0,
+      "number": 23
+    },
+    {
+      "id": 25,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 17,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1018"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 26
+    },
+    {
+      "id": 26,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 0,
+      "level": 0,
+      "number": 6
+    },
+    {
+      "id": 27,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 7
+    },
+    {
+      "id": 28,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 2,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1603"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 0,
+      "level": 0,
+      "number": 8
+    },
+    {
+      "id": 29,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 14,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1088"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 0,
+      "level": 0,
+      "number": 15
+    },
+    {
+      "id": 30,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 14,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1688"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 16
+    },
+    {
+      "id": 31,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 15,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1616"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 32
+    },
+    {
+      "id": 33,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1022"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 38
+    },
+    {
+      "id": 34,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 8,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1066"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0024",
+      "flag": 1,
+      "level": 2,
+      "number": 25
+    },
+    {
+      "id": 36,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 15,
+        "variant": 1,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1644"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 34
+    },
+    {
+      "id": 37,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 16,
+        "variant": 1,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1645"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0022",
+      "flag": 1,
+      "level": 0,
+      "number": 36
+    },
+    {
+      "id": 39,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 70,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 39
+    },
+    {
+      "id": 40,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 22,
+        "variant": 1,
+        "count": 25,
+        "textKey": "ID_GMC_NAM_1669"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0023",
+      "flag": 1,
+      "level": 1,
+      "number": 40
+    },
+    {
+      "id": 41,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1600"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0028",
+      "flag": 0,
+      "level": 0,
+      "number": 41
+    },
+    {
+      "id": 42,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0028",
+      "flag": 0,
+      "level": 0,
+      "number": 42
+    },
+    {
+      "id": 43,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        },
+        {
+          "type": 0,
+          "magnitude": -100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 0,
+      "level": 1,
+      "number": 43
+    },
+    {
+      "id": 44,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 1,
+      "level": 1,
+      "number": 44
+    },
+    {
+      "id": 46,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 14,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1088"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0028",
+      "flag": 0,
+      "level": 0,
+      "number": 56
+    },
+    {
+      "id": 47,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0028",
+      "flag": 0,
+      "level": 0,
+      "number": 50
+    },
+    {
+      "id": 48,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        },
+        {
+          "type": 0,
+          "magnitude": -100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 0,
+      "level": 1,
+      "number": 51
+    },
+    {
+      "id": 49,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 1,
+      "level": 1,
+      "number": 52
+    },
+    {
+      "id": 50,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0030",
+      "flag": 1,
+      "level": 2,
+      "number": 53
+    },
+    {
+      "id": 51,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1021"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0028",
+      "flag": 1,
+      "level": 0,
+      "number": 57
+    },
+    {
+      "id": 53,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 18,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1019"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0028",
+      "flag": 1,
+      "level": 0,
+      "number": 64
+    },
+    {
+      "id": 54,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 18,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1619"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 1,
+      "level": 1,
+      "number": 65
+    },
+    {
+      "id": 55,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 18,
+        "variant": 0,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1619"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0030",
+      "flag": 1,
+      "level": 2,
+      "number": 66
+    },
+    {
+      "id": 56,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 19,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1020"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0028",
+      "flag": 1,
+      "level": 0,
+      "number": 67
+    },
+    {
+      "id": 58,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 19,
+        "variant": 0,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1620"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0030",
+      "flag": 1,
+      "level": 2,
+      "number": 69
+    },
+    {
+      "id": 59,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 8,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1066"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 0,
+      "level": 1,
+      "number": 62
+    },
+    {
+      "id": 60,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 3,
+        "variant": 2,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1609"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 1,
+      "level": 1,
+      "number": 54
+    },
+    {
+      "id": 61,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 3,
+        "variant": 2,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1609"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0030",
+      "flag": 1,
+      "level": 2,
+      "number": 55
+    },
+    {
+      "id": 62,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 5,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1064"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 1,
+      "level": 1,
+      "number": 60
+    },
+    {
+      "id": 63,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 17,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1058"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 1,
+      "level": 1,
+      "number": 63
+    },
+    {
+      "id": 64,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0028",
+      "flag": 0,
+      "level": 0,
+      "number": 46
+    },
+    {
+      "id": 65,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        },
+        {
+          "type": 0,
+          "magnitude": -100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 0,
+      "level": 1,
+      "number": 47
+    },
+    {
+      "id": 66,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 0,
+      "level": 1,
+      "number": 48
+    },
+    {
+      "id": 67,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 15,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0030",
+      "flag": 1,
+      "level": 2,
+      "number": 49
+    },
+    {
+      "id": 72,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1022"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0028",
+      "flag": 1,
+      "level": 0,
+      "number": 74
+    },
+    {
+      "id": 73,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1622"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 1,
+      "level": 1,
+      "number": 75
+    },
+    {
+      "id": 74,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 7,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1063"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 1,
+      "level": 1,
+      "number": 59
+    },
+    {
+      "id": 75,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 9,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1065"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0030",
+      "flag": 1,
+      "level": 2,
+      "number": 61
+    },
+    {
+      "id": 76,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 1,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1049"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 1,
+      "level": 1,
+      "number": 76
+    },
+    {
+      "id": 77,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 1,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1649"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0030",
+      "flag": 1,
+      "level": 2,
+      "number": 77
+    },
+    {
+      "id": 79,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 22,
+        "variant": 0,
+        "count": 25,
+        "textKey": "ID_GMC_NAM_1668"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0029",
+      "flag": 1,
+      "level": 1,
+      "number": 79
+    },
+    {
+      "id": 82,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0034",
+      "flag": 0,
+      "level": 0,
+      "number": 82
+    },
+    {
+      "id": 83,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 110,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0035",
+      "flag": 1,
+      "level": 1,
+      "number": 83
+    },
+    {
+      "id": 85,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0034",
+      "flag": 0,
+      "level": 0,
+      "number": 90
+    },
+    {
+      "id": 86,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0034",
+      "flag": 0,
+      "level": 0,
+      "number": 91
+    },
+    {
+      "id": 87,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 110,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0035",
+      "flag": 1,
+      "level": 1,
+      "number": 92
+    },
+    {
+      "id": 88,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 14,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1088"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0034",
+      "flag": 0,
+      "level": 0,
+      "number": 95
+    },
+    {
+      "id": 89,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 1,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1048"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0034",
+      "flag": 0,
+      "level": 0,
+      "number": 96
+    },
+    {
+      "id": 90,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 110,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 1,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1648"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0035",
+      "flag": 1,
+      "level": 1,
+      "number": 97
+    },
+    {
+      "id": 91,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 18,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1019"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0034",
+      "flag": 1,
+      "level": 0,
+      "number": 107
+    },
+    {
+      "id": 94,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 110,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 19,
+        "variant": 0,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1620"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0035",
+      "flag": 1,
+      "level": 1,
+      "number": 110
+    },
+    {
+      "id": 95,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 160,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 8,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1027"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0036",
+      "flag": 0,
+      "level": 2,
+      "number": 101
+    },
+    {
+      "id": 96,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 3,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1009"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0034",
+      "flag": 0,
+      "level": 0,
+      "number": 93
+    },
+    {
+      "id": 97,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 110,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 3,
+        "variant": 2,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1609"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0035",
+      "flag": 1,
+      "level": 1,
+      "number": 94
+    },
+    {
+      "id": 98,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 10,
+        "variant": 2,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1611"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0034",
+      "flag": 0,
+      "level": 0,
+      "number": 104
+    },
+    {
+      "id": 99,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 110,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 10,
+        "variant": 2,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1611"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0035",
+      "flag": 1,
+      "level": 1,
+      "number": 105
+    },
+    {
+      "id": 100,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 160,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 10,
+        "variant": 2,
+        "count": 15,
+        "textKey": "ID_GMC_NAM_1611"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0036",
+      "flag": 1,
+      "level": 2,
+      "number": 106
+    },
+    {
+      "id": 101,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 160,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 9,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1025"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0036",
+      "flag": 1,
+      "level": 2,
+      "number": 100
+    },
+    {
+      "id": 103,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0034",
+      "flag": 0,
+      "level": 0,
+      "number": 85
+    },
+    {
+      "id": 104,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 110,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0035",
+      "flag": 1,
+      "level": 1,
+      "number": 86
+    },
+    {
+      "id": 106,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 2,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1603"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0034",
+      "flag": 0,
+      "level": 0,
+      "number": 88
+    },
+    {
+      "id": 108,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 15,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1016"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0034",
+      "flag": 1,
+      "level": 0,
+      "number": 111
+    },
+    {
+      "id": 110,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1022"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0034",
+      "flag": 1,
+      "level": 0,
+      "number": 113
+    },
+    {
+      "id": 111,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 110,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1622"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0035",
+      "flag": 1,
+      "level": 1,
+      "number": 114
+    },
+    {
+      "id": 112,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 110,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 7,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1063"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0035",
+      "flag": 1,
+      "level": 1,
+      "number": 98
+    },
+    {
+      "id": 117,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1600"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0040",
+      "flag": 0,
+      "level": 0,
+      "number": 117
+    },
+    {
+      "id": 118,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        },
+        {
+          "type": 1,
+          "magnitude": -80,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1600"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0041",
+      "flag": 0,
+      "level": 1,
+      "number": 118
+    },
+    {
+      "id": 119,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1600"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0041",
+      "flag": 1,
+      "level": 1,
+      "number": 119
+    },
+    {
+      "id": 120,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 0,
+        "count": 15,
+        "textKey": "ID_GMC_NAM_1600"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0042",
+      "flag": 1,
+      "level": 2,
+      "number": 120
+    },
+    {
+      "id": 121,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0040",
+      "flag": 0,
+      "level": 0,
+      "number": 121
+    },
+    {
+      "id": 122,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0041",
+      "flag": 1,
+      "level": 1,
+      "number": 122
+    },
+    {
+      "id": 123,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0040",
+      "flag": 0,
+      "level": 0,
+      "number": 125
+    },
+    {
+      "id": 124,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        },
+        {
+          "type": 1,
+          "magnitude": -80,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0041",
+      "flag": 0,
+      "level": 1,
+      "number": 126
+    },
+    {
+      "id": 125,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0041",
+      "flag": 1,
+      "level": 1,
+      "number": 127
+    },
+    {
+      "id": 126,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0042",
+      "flag": 1,
+      "level": 2,
+      "number": 128
+    },
+    {
+      "id": 128,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0042",
+      "flag": 1,
+      "level": 2,
+      "number": 130
+    },
+    {
+      "id": 129,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1021"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0040",
+      "flag": 0,
+      "level": 0,
+      "number": 133
+    },
+    {
+      "id": 130,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1621"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0041",
+      "flag": 1,
+      "level": 1,
+      "number": 134
+    },
+    {
+      "id": 131,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 1,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1048"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0040",
+      "flag": 0,
+      "level": 0,
+      "number": 135
+    },
+    {
+      "id": 132,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 1,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1648"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0041",
+      "flag": 1,
+      "level": 1,
+      "number": 136
+    },
+    {
+      "id": 133,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 1,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1648"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0042",
+      "flag": 1,
+      "level": 2,
+      "number": 137
+    },
+    {
+      "id": 134,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 18,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1019"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0040",
+      "flag": 0,
+      "level": 0,
+      "number": 140
+    },
+    {
+      "id": 135,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 18,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1619"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0041",
+      "flag": 1,
+      "level": 1,
+      "number": 141
+    },
+    {
+      "id": 137,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 19,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1620"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0042",
+      "flag": 1,
+      "level": 2,
+      "number": 145
+    },
+    {
+      "id": 138,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 8,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1027"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0042",
+      "flag": 0,
+      "level": 2,
+      "number": 139
+    },
+    {
+      "id": 139,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 18,
+        "variant": 1,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1046"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0040",
+      "flag": 1,
+      "level": 0,
+      "number": 142
+    },
+    {
+      "id": 141,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 19,
+        "variant": 1,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1047"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0040",
+      "flag": 1,
+      "level": 0,
+      "number": 146
+    },
+    {
+      "id": 143,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0040",
+      "flag": 0,
+      "level": 0,
+      "number": 123
+    },
+    {
+      "id": 144,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0041",
+      "flag": 1,
+      "level": 1,
+      "number": 124
+    },
+    {
+      "id": 145,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 14,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1088"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0040",
+      "flag": 1,
+      "level": 0,
+      "number": 131
+    },
+    {
+      "id": 146,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 14,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1688"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0041",
+      "flag": 1,
+      "level": 1,
+      "number": 132
+    },
+    {
+      "id": 148,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 15,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1616"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0042",
+      "flag": 1,
+      "level": 2,
+      "number": 149
+    },
+    {
+      "id": 149,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 16,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1017"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0040",
+      "flag": 1,
+      "level": 0,
+      "number": 150
+    },
+    {
+      "id": 150,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 16,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1617"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0042",
+      "flag": 1,
+      "level": 2,
+      "number": 151
+    },
+    {
+      "id": 151,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1022"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0040",
+      "flag": 1,
+      "level": 0,
+      "number": 152
+    },
+    {
+      "id": 152,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1622"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0041",
+      "flag": 1,
+      "level": 1,
+      "number": 153
+    },
+    {
+      "id": 153,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 9,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1065"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0042",
+      "flag": 1,
+      "level": 2,
+      "number": 138
+    },
+    {
+      "id": 154,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 1,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1049"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0041",
+      "flag": 1,
+      "level": 1,
+      "number": 154
+    },
+    {
+      "id": 156,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 23,
+        "variant": 0,
+        "count": 25,
+        "textKey": "ID_GMC_NAM_1670"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0042",
+      "flag": 1,
+      "level": 2,
+      "number": 156
+    },
+    {
+      "id": 158,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0047",
+      "flag": 1,
+      "level": 1,
+      "number": 157
+    },
+    {
+      "id": 159,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 120,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 12,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0048",
+      "flag": 1,
+      "level": 2,
+      "number": 158
+    },
+    {
+      "id": 160,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 300,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 60,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0046",
+      "flag": 1,
+      "level": 0,
+      "number": 160
+    },
+    {
+      "id": 161,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0047",
+      "flag": 1,
+      "level": 1,
+      "number": 162
+    },
+    {
+      "id": 163,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 300,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 60,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 19,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1620"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0046",
+      "flag": 1,
+      "level": 0,
+      "number": 166
+    },
+    {
+      "id": 165,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 300,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 60,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0046",
+      "flag": 1,
+      "level": 0,
+      "number": 159
+    },
+    {
+      "id": 166,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 15,
+        "variant": 0,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1616"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0047",
+      "flag": 1,
+      "level": 1,
+      "number": 168
+    },
+    {
+      "id": 167,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 16,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1617"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0047",
+      "flag": 1,
+      "level": 1,
+      "number": 169
+    },
+    {
+      "id": 168,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 300,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 60,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1022"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0046",
+      "flag": 1,
+      "level": 0,
+      "number": 170
+    },
+    {
+      "id": 170,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 120,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 8,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1066"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0048",
+      "flag": 1,
+      "level": 2,
+      "number": 165
+    },
+    {
+      "id": 171,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 300,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 60,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 1,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1049"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0046",
+      "flag": 1,
+      "level": 0,
+      "number": 172
+    },
+    {
+      "id": 173,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 22,
+        "variant": 0,
+        "count": 25,
+        "textKey": "ID_GMC_NAM_1668"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0047",
+      "flag": 1,
+      "level": 1,
+      "number": 174
+    },
+    {
+      "id": 175,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 40,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 14,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1688"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0052",
+      "flag": 1,
+      "level": 0,
+      "number": 183
+    },
+    {
+      "id": 176,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 60,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0053",
+      "flag": 1,
+      "level": 1,
+      "number": 176
+    },
+    {
+      "id": 177,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 12,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0054",
+      "flag": 1,
+      "level": 2,
+      "number": 177
+    },
+    {
+      "id": 178,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 60,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0053",
+      "flag": 1,
+      "level": 1,
+      "number": 182
+    },
+    {
+      "id": 179,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 40,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1021"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0052",
+      "flag": 1,
+      "level": 0,
+      "number": 184
+    },
+    {
+      "id": 183,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 60,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 7,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1024"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0053",
+      "flag": 1,
+      "level": 1,
+      "number": 186
+    },
+    {
+      "id": 184,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 7,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1063"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0054",
+      "flag": 1,
+      "level": 2,
+      "number": 187
+    },
+    {
+      "id": 185,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 40,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 10,
+        "variant": 2,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1611"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0052",
+      "flag": 1,
+      "level": 0,
+      "number": 192
+    },
+    {
+      "id": 186,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 10,
+        "variant": 2,
+        "count": 15,
+        "textKey": "ID_GMC_NAM_1611"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0054",
+      "flag": 1,
+      "level": 2,
+      "number": 193
+    },
+    {
+      "id": 190,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 60,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0053",
+      "flag": 1,
+      "level": 1,
+      "number": 179
+    },
+    {
+      "id": 191,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 40,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 2,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1603"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0052",
+      "flag": 1,
+      "level": 0,
+      "number": 180
+    },
+    {
+      "id": 194,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 80,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 16,
+        "variant": 0,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1617"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0054",
+      "flag": 1,
+      "level": 2,
+      "number": 198
+    },
+    {
+      "id": 195,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 40,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1022"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0052",
+      "flag": 1,
+      "level": 0,
+      "number": 199
+    },
+    {
+      "id": 197,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 60,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 8,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1066"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0053",
+      "flag": 1,
+      "level": 1,
+      "number": 190
+    },
+    {
+      "id": 201,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 600,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 12,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0060",
+      "flag": 1,
+      "level": 2,
+      "number": 202
+    },
+    {
+      "id": 202,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0058",
+      "flag": 0,
+      "level": 0,
+      "number": 207
+    },
+    {
+      "id": 203,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 400,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0059",
+      "flag": 1,
+      "level": 1,
+      "number": 208
+    },
+    {
+      "id": 204,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 400,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1021"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0059",
+      "flag": 0,
+      "level": 1,
+      "number": 212
+    },
+    {
+      "id": 205,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 600,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1621"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0060",
+      "flag": 1,
+      "level": 2,
+      "number": 213
+    },
+    {
+      "id": 206,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 400,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 6,
+        "variant": 1,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1048"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0059",
+      "flag": 0,
+      "level": 1,
+      "number": 214
+    },
+    {
+      "id": 208,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 400,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 18,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1619"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0059",
+      "flag": 1,
+      "level": 1,
+      "number": 218
+    },
+    {
+      "id": 210,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 19,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1020"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0058",
+      "flag": 0,
+      "level": 0,
+      "number": 220
+    },
+    {
+      "id": 211,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 400,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 19,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1620"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0059",
+      "flag": 1,
+      "level": 1,
+      "number": 221
+    },
+    {
+      "id": 215,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 600,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 17,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1018"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0060",
+      "flag": 1,
+      "level": 2,
+      "number": 217
+    },
+    {
+      "id": 216,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 400,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0059",
+      "flag": 1,
+      "level": 1,
+      "number": 203
+    },
+    {
+      "id": 218,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 2,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1603"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0058",
+      "flag": 0,
+      "level": 0,
+      "number": 205
+    },
+    {
+      "id": 219,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 400,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 2,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1603"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0059",
+      "flag": 1,
+      "level": 1,
+      "number": 206
+    },
+    {
+      "id": 224,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 600,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 5,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1064"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0060",
+      "flag": 1,
+      "level": 2,
+      "number": 216
+    },
+    {
+      "id": 228,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1600"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0064",
+      "flag": 0,
+      "level": 0,
+      "number": 230
+    },
+    {
+      "id": 230,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0064",
+      "flag": 0,
+      "level": 0,
+      "number": 232
+    },
+    {
+      "id": 231,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0065",
+      "flag": 1,
+      "level": 1,
+      "number": 233
+    },
+    {
+      "id": 232,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0064",
+      "flag": 0,
+      "level": 0,
+      "number": 236
+    },
+    {
+      "id": 233,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0065",
+      "flag": 1,
+      "level": 1,
+      "number": 237
+    },
+    {
+      "id": 234,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0064",
+      "flag": 0,
+      "level": 0,
+      "number": 238
+    },
+    {
+      "id": 235,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 3,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0065",
+      "flag": 1,
+      "level": 1,
+      "number": 239
+    },
+    {
+      "id": 242,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 8,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1027"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0065",
+      "flag": 0,
+      "level": 1,
+      "number": 245
+    },
+    {
+      "id": 246,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0065",
+      "flag": 1,
+      "level": 1,
+      "number": 234
+    },
+    {
+      "id": 248,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 15,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1016"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0064",
+      "flag": 1,
+      "level": 0,
+      "number": 250
+    },
+    {
+      "id": 249,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 900,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 15,
+        "variant": 0,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1616"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0065",
+      "flag": 1,
+      "level": 1,
+      "number": 251
+    },
+    {
+      "id": 252,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 12,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1022"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0064",
+      "flag": 1,
+      "level": 0,
+      "number": 255
+    },
+    {
+      "id": 257,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 8,
+          "magnitude": 400,
+          "textKey": "ID_GMC_NAM_1476",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 2,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1601"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0071",
+      "flag": 1,
+      "level": 1,
+      "number": 259
+    },
+    {
+      "id": 258,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 300,
+      "effects": [
+        {
+          "type": 8,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1476",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0070",
+      "flag": 1,
+      "level": 0,
+      "number": 262
+    },
+    {
+      "id": 263,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 8,
+          "magnitude": 400,
+          "textKey": "ID_GMC_NAM_1476",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 3,
+        "variant": 2,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1609"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0071",
+      "flag": 1,
+      "level": 1,
+      "number": 263
+    },
+    {
+      "id": 265,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 8,
+          "magnitude": 400,
+          "textKey": "ID_GMC_NAM_1476",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 2,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1603"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0071",
+      "flag": 1,
+      "level": 1,
+      "number": 261
+    },
+    {
+      "id": 270,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 9,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1477",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 1,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1600"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0076",
+      "flag": 1,
+      "level": 0,
+      "number": 272
+    },
+    {
+      "id": 278,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 9,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1477",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 3,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1008"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0076",
+      "flag": 1,
+      "level": 0,
+      "number": 276
+    },
+    {
+      "id": 281,
+      "kind": "boost",
+      "category": 4,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 9,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1477",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 17,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1058"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0077",
+      "flag": 1,
+      "level": 1,
+      "number": 282
+    },
+    {
+      "id": 293,
+      "kind": "boost",
+      "category": 2,
+      "slots": 2,
+      "durationFrames": 1800,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 4,
+        "textKey": "ID_GMC_NAM_1604"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0045",
+      "flag": 1,
+      "level": 5,
+      "number": 295
+    },
+    {
+      "id": 297,
+      "kind": "boost",
+      "category": 1,
+      "slots": 2,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        },
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1602"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0032",
+      "flag": 1,
+      "level": -1,
+      "number": 299
+    },
+    {
+      "id": 300,
+      "kind": "boost",
+      "category": 2,
+      "slots": 2,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        },
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 13,
+        "variant": 2,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1603"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0044",
+      "flag": 1,
+      "level": -1,
+      "number": 302
+    },
+    {
+      "id": 306,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 11,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1012"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 308
+    },
+    {
+      "id": 307,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 300,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1004"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 309
+    },
+    {
+      "id": 308,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 1500,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1067"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 310
+    },
+    {
+      "id": 309,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 300,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 60,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0046",
+      "flag": 0,
+      "level": 0,
+      "number": 161
+    },
+    {
+      "id": 310,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 40,
+          "textKey": "ID_GMC_NAM_1475",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 2,
+        "count": 2,
+        "textKey": "ID_GMC_NAM_1605"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0052",
+      "flag": 0,
+      "level": 0,
+      "number": 181
+    },
+    {
+      "id": 311,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 10,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 1,
+      "number": 311
+    },
+    {
+      "id": 312,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 0,
+      "number": 312
+    },
+    {
+      "id": 313,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 12,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 1,
+      "number": 313
+    },
+    {
+      "id": 314,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 20,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 314
+    },
+    {
+      "id": 315,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 22,
+        "variant": 0,
+        "count": 25,
+        "textKey": "ID_GMC_NAM_1668"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 0,
+      "number": 315
+    },
+    {
+      "id": 316,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 22,
+        "variant": 0,
+        "count": 25,
+        "textKey": "ID_GMC_NAM_1668"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 1,
+      "number": 316
+    },
+    {
+      "id": 317,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 22,
+        "variant": 0,
+        "count": 25,
+        "textKey": "ID_GMC_NAM_1668"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 317
+    },
+    {
+      "id": 318,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 120,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 22,
+        "variant": 0,
+        "count": 25,
+        "textKey": "ID_GMC_NAM_1668"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 318
+    },
+    {
+      "id": 319,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 22,
+        "variant": 0,
+        "count": 80,
+        "textKey": "ID_GMC_NAM_1668"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 319
+    },
+    {
+      "id": 320,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 600,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 1500,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 22,
+        "variant": 0,
+        "count": 55,
+        "textKey": "ID_GMC_NAM_1668"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 320
+    },
+    {
+      "id": 321,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        },
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 22,
+        "variant": 0,
+        "count": 30,
+        "textKey": "ID_GMC_NAM_1668"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 5,
+      "number": 321
+    },
+    {
+      "id": 322,
+      "kind": "boost",
+      "category": 3,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 1000,
+          "textKey": "ID_GMC_NAM_1474",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 22,
+        "variant": 0,
+        "count": 30,
+        "textKey": "ID_GMC_NAM_1668"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 0,
+      "number": 322
+    },
+    {
+      "id": 323,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 160,
+          "textKey": "ID_GMC_NAM_1472",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 22,
+        "variant": 0,
+        "count": 55,
+        "textKey": "ID_GMC_NAM_1668"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 323
+    },
+    {
+      "id": 324,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 7,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1063"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 324
+    },
+    {
+      "id": 325,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 5,
+        "variant": 2,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1064"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 325
+    },
+    {
+      "id": 326,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 5,
+        "textKey": "ID_GMC_NAM_1004"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 326
+    },
+    {
+      "id": 327,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        },
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 2,
+        "variant": 0,
+        "count": 8,
+        "textKey": "ID_GMC_NAM_1004"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 5,
+      "number": 327
+    },
+    {
+      "id": 328,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 7,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1024"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 328
+    },
+    {
+      "id": 329,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        },
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 7,
+        "variant": 0,
+        "count": 1,
+        "textKey": "ID_GMC_NAM_1024"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 329
+    },
+    {
+      "id": 330,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 20,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 330
+    },
+    {
+      "id": 331,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 40,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 331
+    },
+    {
+      "id": 332,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 60,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 332
+    },
+    {
+      "id": 333,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 20,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 333
+    },
+    {
+      "id": 334,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 40,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 334
+    },
+    {
+      "id": 335,
+      "kind": "boost",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1471",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 60,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 335
+    },
+    {
+      "id": 336,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 20,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 336
+    },
+    {
+      "id": 337,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 40,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 337
+    },
+    {
+      "id": 338,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 1200,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 60,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 338
+    },
+    {
+      "id": 339,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 20,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 339
+    },
+    {
+      "id": 340,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 40,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 340
+    },
+    {
+      "id": 341,
+      "kind": "boost",
+      "category": 0,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1470",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        },
+        {
+          "type": 7,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 60,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 341
+    },
+    {
+      "id": 342,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 20,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 342
+    },
+    {
+      "id": 343,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 40,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 343
+    },
+    {
+      "id": 344,
+      "kind": "boost",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 5940,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1473",
+          "display": 2
+        },
+        {
+          "type": 6,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1478",
+          "display": 2
+        },
+        {
+          "type": 7,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1479",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 21,
+        "variant": 0,
+        "count": 60,
+        "textKey": "ID_GMC_NAM_1667"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "",
+      "flag": 2,
+      "level": 2,
+      "number": 344
+    },
+    {
+      "id": 500,
+      "kind": "assist",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 0,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1444",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0102",
+      "flag": 1,
+      "level": 0,
+      "number": 500
+    },
+    {
+      "id": 501,
+      "kind": "assist",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1446",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 1,
+        "amount": 50,
+        "textKey": "ID_GMC_NAM_1101",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0151",
+      "flag": 1,
+      "level": 0,
+      "number": 502
+    },
+    {
+      "id": 502,
+      "kind": "assist",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1446",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 2,
+        "amount": 50,
+        "textKey": "ID_GMC_NAM_1102",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0151",
+      "flag": 1,
+      "level": 0,
+      "number": 503
+    },
+    {
+      "id": 503,
+      "kind": "assist",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1446",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 3,
+        "amount": 50,
+        "textKey": "ID_GMC_NAM_1103",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0151",
+      "flag": 1,
+      "level": 0,
+      "number": 504
+    },
+    {
+      "id": 505,
+      "kind": "assist",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1447",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 1,
+        "amount": 50,
+        "textKey": "ID_GMC_NAM_1101",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0153",
+      "flag": 1,
+      "level": 0,
+      "number": 507
+    },
+    {
+      "id": 506,
+      "kind": "assist",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1447",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 2,
+        "amount": 50,
+        "textKey": "ID_GMC_NAM_1102",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0153",
+      "flag": 1,
+      "level": 0,
+      "number": 508
+    },
+    {
+      "id": 507,
+      "kind": "assist",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1447",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 3,
+        "amount": 50,
+        "textKey": "ID_GMC_NAM_1103",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0153",
+      "flag": 1,
+      "level": 0,
+      "number": 509
+    },
+    {
+      "id": 509,
+      "kind": "assist",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1448",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 1,
+        "amount": 50,
+        "textKey": "ID_GMC_NAM_1101",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0155",
+      "flag": 1,
+      "level": 0,
+      "number": 512
+    },
+    {
+      "id": 510,
+      "kind": "assist",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1448",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 2,
+        "amount": 50,
+        "textKey": "ID_GMC_NAM_1102",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0155",
+      "flag": 1,
+      "level": 0,
+      "number": 513
+    },
+    {
+      "id": 511,
+      "kind": "assist",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1448",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 3,
+        "amount": 50,
+        "textKey": "ID_GMC_NAM_1103",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0155",
+      "flag": 1,
+      "level": 0,
+      "number": 514
+    },
+    {
+      "id": 513,
+      "kind": "assist",
+      "category": 3,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1449",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 800,
+        "textKey": "ID_GMC_NAM_1111",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0157",
+      "flag": 1,
+      "level": 0,
+      "number": 517
+    },
+    {
+      "id": 514,
+      "kind": "assist",
+      "category": 3,
+      "slots": 3,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1449",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 400,
+        "textKey": "ID_GMC_NAM_1110",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0158",
+      "flag": 1,
+      "level": 1,
+      "number": 518
+    },
+    {
+      "id": 515,
+      "kind": "assist",
+      "category": 3,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1449",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 400,
+        "textKey": "ID_GMC_NAM_1110",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0159",
+      "flag": 1,
+      "level": 2,
+      "number": 519
+    },
+    {
+      "id": 517,
+      "kind": "assist",
+      "category": 3,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1450",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 800,
+        "textKey": "ID_GMC_NAM_1111",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0161",
+      "flag": 1,
+      "level": 0,
+      "number": 522
+    },
+    {
+      "id": 518,
+      "kind": "assist",
+      "category": 3,
+      "slots": 3,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1450",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 400,
+        "textKey": "ID_GMC_NAM_1110",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0162",
+      "flag": 1,
+      "level": 1,
+      "number": 523
+    },
+    {
+      "id": 519,
+      "kind": "assist",
+      "category": 3,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1450",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 400,
+        "textKey": "ID_GMC_NAM_1110",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0163",
+      "flag": 1,
+      "level": 2,
+      "number": 524
+    },
+    {
+      "id": 521,
+      "kind": "assist",
+      "category": 3,
+      "slots": 3,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 6,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1484",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 400,
+        "textKey": "ID_GMC_NAM_1110",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0165",
+      "flag": 1,
+      "level": 0,
+      "number": 526
+    },
+    {
+      "id": 524,
+      "kind": "assist",
+      "category": 4,
+      "slots": 3,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1453",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 1,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1101",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0168",
+      "flag": 1,
+      "level": 0,
+      "number": 529
+    },
+    {
+      "id": 525,
+      "kind": "assist",
+      "category": 4,
+      "slots": 3,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1453",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 2,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1102",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0168",
+      "flag": 1,
+      "level": 0,
+      "number": 530
+    },
+    {
+      "id": 526,
+      "kind": "assist",
+      "category": 4,
+      "slots": 3,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1453",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 3,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1103",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0168",
+      "flag": 1,
+      "level": 0,
+      "number": 531
+    },
+    {
+      "id": 527,
+      "kind": "assist",
+      "category": 4,
+      "slots": 3,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 7,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1453",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0169",
+      "flag": 2,
+      "level": 1,
+      "number": 532
+    },
+    {
+      "id": 528,
+      "kind": "assist",
+      "category": 5,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 8,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1455",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 1,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1101",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0170",
+      "flag": 1,
+      "level": 0,
+      "number": 533
+    },
+    {
+      "id": 530,
+      "kind": "assist",
+      "category": 5,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 8,
+          "magnitude": 150,
+          "textKey": "ID_GMC_NAM_1455",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 3,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1103",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0170",
+      "flag": 1,
+      "level": 0,
+      "number": 535
+    },
+    {
+      "id": 532,
+      "kind": "assist",
+      "category": 5,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 9,
+          "magnitude": 420,
+          "textKey": "ID_GMC_NAM_1456",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 1,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1101",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0172",
+      "flag": 1,
+      "level": 0,
+      "number": 537
+    },
+    {
+      "id": 533,
+      "kind": "assist",
+      "category": 5,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 9,
+          "magnitude": 420,
+          "textKey": "ID_GMC_NAM_1456",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 2,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1102",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0172",
+      "flag": 1,
+      "level": 0,
+      "number": 538
+    },
+    {
+      "id": 534,
+      "kind": "assist",
+      "category": 5,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 9,
+          "magnitude": 420,
+          "textKey": "ID_GMC_NAM_1456",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 3,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1103",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0172",
+      "flag": 1,
+      "level": 0,
+      "number": 539
+    },
+    {
+      "id": 536,
+      "kind": "assist",
+      "category": 6,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 10,
+          "magnitude": 1,
+          "textKey": "ID_GMC_NAM_1481",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 200,
+        "textKey": "ID_GMC_NAM_1104",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0174",
+      "flag": 1,
+      "level": 0,
+      "number": 541
+    },
+    {
+      "id": 540,
+      "kind": "assist",
+      "category": 5,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 16,
+          "magnitude": 100,
+          "textKey": "ID_GMC_NAM_1485",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 2,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1102",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0194",
+      "flag": 1,
+      "level": 0,
+      "number": 545
+    },
+    {
+      "id": 541,
+      "kind": "assist",
+      "category": 5,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 16,
+          "magnitude": 300,
+          "textKey": "ID_GMC_NAM_1487",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 0,
+        "amount": 0,
+        "textKey": "",
+        "display": 0
+      },
+      "nameKey": "ID_GMC_NAM_0195",
+      "flag": 2,
+      "level": 1,
+      "number": 546
+    },
+    {
+      "id": 544,
+      "kind": "assist",
+      "category": 7,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 12,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1483",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 200,
+        "textKey": "ID_GMC_NAM_1104",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0180",
+      "flag": 1,
+      "level": 0,
+      "number": 549
+    },
+    {
+      "id": 545,
+      "kind": "assist",
+      "category": 7,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 12,
+          "magnitude": 200,
+          "textKey": "ID_GMC_NAM_1483",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1106",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0181",
+      "flag": 1,
+      "level": 1,
+      "number": 550
+    },
+    {
+      "id": 547,
+      "kind": "assist",
+      "category": 7,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 13,
+          "magnitude": 500,
+          "textKey": "ID_GMC_NAM_1460",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 1,
+        "amount": 200,
+        "textKey": "ID_GMC_NAM_1101",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0183",
+      "flag": 1,
+      "level": 0,
+      "number": 552
+    },
+    {
+      "id": 550,
+      "kind": "assist",
+      "category": 8,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 15,
+          "magnitude": 600,
+          "textKey": "ID_GMC_NAM_1442",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 400,
+        "textKey": "ID_GMC_NAM_1110",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0186",
+      "flag": 1,
+      "level": 0,
+      "number": 555
+    },
+    {
+      "id": 551,
+      "kind": "assist",
+      "category": 8,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 15,
+          "magnitude": 600,
+          "textKey": "ID_GMC_NAM_1442",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 200,
+        "textKey": "ID_GMC_NAM_1104",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0187",
+      "flag": 1,
+      "level": 1,
+      "number": 556
+    },
+    {
+      "id": 554,
+      "kind": "assist",
+      "category": 8,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 14,
+          "magnitude": 50,
+          "textKey": "ID_GMC_NAM_1443",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 400,
+        "textKey": "ID_GMC_NAM_1110",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0190",
+      "flag": 1,
+      "level": 0,
+      "number": 559
+    },
+    {
+      "id": 555,
+      "kind": "assist",
+      "category": 8,
+      "slots": 2,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 14,
+          "magnitude": 50,
+          "textKey": "ID_GMC_NAM_1443",
+          "display": 2
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 200,
+        "textKey": "ID_GMC_NAM_1104",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0191",
+      "flag": 1,
+      "level": 1,
+      "number": 560
+    },
+    {
+      "id": 558,
+      "kind": "assist",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 1,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1446",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 1,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1101",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0104",
+      "flag": 0,
+      "level": 0,
+      "number": 501
+    },
+    {
+      "id": 559,
+      "kind": "assist",
+      "category": 1,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 2,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1447",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 1,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1101",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0105",
+      "flag": 0,
+      "level": 0,
+      "number": 506
+    },
+    {
+      "id": 560,
+      "kind": "assist",
+      "category": 2,
+      "slots": 1,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 3,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1448",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 1,
+        "amount": 100,
+        "textKey": "ID_GMC_NAM_1101",
+        "display": 2
+      },
+      "nameKey": "ID_GMC_NAM_0106",
+      "flag": 0,
+      "level": 0,
+      "number": 511
+    },
+    {
+      "id": 561,
+      "kind": "assist",
+      "category": 3,
+      "slots": 3,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 4,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1449",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 800,
+        "textKey": "ID_GMC_NAM_1111",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0107",
+      "flag": 0,
+      "level": 0,
+      "number": 516
+    },
+    {
+      "id": 562,
+      "kind": "assist",
+      "category": 3,
+      "slots": 3,
+      "durationFrames": 0,
+      "effects": [
+        {
+          "type": 5,
+          "magnitude": 0,
+          "textKey": "ID_GMC_NAM_1450",
+          "display": 1
+        }
+      ],
+      "condition": {
+        "kind": 0,
+        "variant": 0,
+        "count": 0,
+        "textKey": "ID_GMC_NAM_1100"
+      },
+      "penalty": {
+        "kind": 4,
+        "amount": 800,
+        "textKey": "ID_GMC_NAM_1111",
+        "display": 1
+      },
+      "nameKey": "ID_GMC_NAM_0108",
+      "flag": 0,
+      "level": 0,
+      "number": 521
+    }
+  ],
+  "samples": {
+    "RYU": [
+      [
+        1,
+        19
+      ],
+      [
+        10,
+        204
+      ]
+    ],
+    "KEN": [
+      [
+        6,
+        28
+      ],
+      [
+        131,
+        206
+      ]
+    ],
+    "CNL": [
+      [
+        123,
+        143
+      ],
+      [
+        47,
+        64
+      ]
+    ],
+    "CMY": [
+      [
+        117,
+        138
+      ],
+      [
+        6,
+        28
+      ]
+    ],
+    "GUL": [
+      [
+        117,
+        138
+      ],
+      [
+        10,
+        204
+      ]
+    ],
+    "ABL": [
+      [
+        1,
+        19
+      ],
+      [
+        47,
+        64
+      ]
+    ],
+    "DSM": [
+      [
+        1,
+        19
+      ],
+      [
+        131,
+        206
+      ]
+    ],
+    "SGT": [
+      [
+        42,
+        59
+      ],
+      [
+        131,
+        206
+      ]
+    ],
+    "RLN": [
+      [
+        117,
+        138
+      ],
+      [
+        103,
+        210
+      ]
+    ],
+    "IBK": [
+      [
+        117,
+        138
+      ],
+      [
+        123,
+        143
+      ]
+    ],
+    "PSN": [
+      [
+        6,
+        28
+      ],
+      [
+        123,
+        143
+      ]
+    ],
+    "HUG": [
+      [
+        1,
+        19
+      ],
+      [
+        6,
+        28
+      ]
+    ],
+    "RFS": [
+      [
+        123,
+        143
+      ],
+      [
+        10,
+        204
+      ]
+    ],
+    "ZGF": [
+      [
+        42,
+        59
+      ],
+      [
+        1,
+        19
+      ]
+    ],
+    "BLR": [
+      [
+        117,
+        138
+      ],
+      [
+        47,
+        64
+      ]
+    ],
+    "BSN": [
+      [
+        6,
+        28
+      ],
+      [
+        10,
+        204
+      ]
+    ],
+    "VEG": [
+      [
+        42,
+        59
+      ],
+      [
+        6,
+        28
+      ]
+    ],
+    "JRI": [
+      [
+        117,
+        138
+      ],
+      [
+        1,
+        19
+      ]
+    ],
+    "GKI": [
+      [
+        1,
+        19
+      ],
+      [
+        103,
+        210
+      ]
+    ],
+    "SKR": [
+      [
+        123,
+        143
+      ],
+      [
+        131,
+        206
+      ]
+    ],
+    "BLK": [
+      [
+        117,
+        138
+      ],
+      [
+        131,
+        206
+      ]
+    ],
+    "GUY": [
+      [
+        42,
+        59
+      ],
+      [
+        123,
+        143
+      ]
+    ],
+    "CDY": [
+      [
+        6,
+        28
+      ],
+      [
+        117,
+        138
+      ]
+    ],
+    "ELN": [
+      [
+        123,
+        143
+      ],
+      [
+        10,
+        204
+      ]
+    ],
+    "DDL": [
+      [
+        47,
+        64
+      ],
+      [
+        131,
+        206
+      ]
+    ],
+    "KAZ": [
+      [
+        42,
+        59
+      ],
+      [
+        1,
+        19
+      ]
+    ],
+    "NIN": [
+      [
+        47,
+        64
+      ],
+      [
+        103,
+        210
+      ]
+    ],
+    "ASK": [
+      [
+        42,
+        59
+      ],
+      [
+        6,
+        28
+      ]
+    ],
+    "LIL": [
+      [
+        117,
+        138
+      ],
+      [
+        10,
+        204
+      ]
+    ],
+    "HEI": [
+      [
+        42,
+        59
+      ],
+      [
+        10,
+        204
+      ]
+    ],
+    "KUM": [
+      [
+        1,
+        19
+      ],
+      [
+        47,
+        64
+      ]
+    ],
+    "PAU": [
+      [
+        6,
+        28
+      ],
+      [
+        47,
+        64
+      ]
+    ],
+    "LAW": [
+      [
+        123,
+        143
+      ],
+      [
+        6,
+        28
+      ]
+    ],
+    "KIN": [
+      [
+        42,
+        59
+      ],
+      [
+        103,
+        210
+      ]
+    ],
+    "MAR": [
+      [
+        1,
+        19
+      ],
+      [
+        47,
+        64
+      ]
+    ],
+    "HWO": [
+      [
+        117,
+        138
+      ],
+      [
+        123,
+        143
+      ]
+    ],
+    "STE": [
+      [
+        42,
+        59
+      ],
+      [
+        131,
+        206
+      ]
+    ],
+    "BOB": [
+      [
+        6,
+        28
+      ],
+      [
+        123,
+        143
+      ]
+    ],
+    "JUL": [
+      [
+        47,
+        64
+      ],
+      [
+        117,
+        138
+      ]
+    ],
+    "YOS": [
+      [
+        117,
+        138
+      ],
+      [
+        103,
+        210
+      ]
+    ],
+    "RAV": [
+      [
+        42,
+        59
+      ],
+      [
+        123,
+        143
+      ]
+    ],
+    "JIN": [
+      [
+        1,
+        19
+      ],
+      [
+        42,
+        59
+      ]
+    ],
+    "XIA": [
+      [
+        117,
+        138
+      ],
+      [
+        6,
+        28
+      ]
+    ],
+    "OGR": [
+      [
+        1,
+        19
+      ],
+      [
+        131,
+        206
+      ]
+    ],
+    "LRS": [
+      [
+        117,
+        138
+      ],
+      [
+        6,
+        28
+      ]
+    ],
+    "ALS": [
+      [
+        1,
+        19
+      ],
+      [
+        123,
+        143
+      ]
+    ],
+    "JAC": [
+      [
+        47,
+        64
+      ],
+      [
+        103,
+        210
+      ]
+    ],
+    "BRY": [
+      [
+        1,
+        19
+      ],
+      [
+        117,
+        138
+      ]
+    ],
+    "CHR": [
+      [
+        117,
+        138
+      ],
+      [
+        103,
+        210
+      ]
+    ],
+    "LEI": [
+      [
+        1,
+        19
+      ],
+      [
+        123,
+        143
+      ]
+    ],
+    "WHC": [
+      [
+        1,
+        19
+      ],
+      [
+        10,
+        204
+      ]
+    ],
+    "BLC": [
+      [
+        42,
+        59
+      ],
+      [
+        1,
+        19
+      ]
+    ],
+    "CMG": [
+      [
+        123,
+        143
+      ],
+      [
+        10,
+        204
+      ]
+    ]
+  }
+}

@@ -16,10 +16,8 @@ std::size_t Index(BattleStep step) {
 }
 
 double SaveMs(const std::array<double, FrameTimes::kSteps>& ms) {
-	double sum = 0;
-	for (BattleStep s : {BattleStep::Mementos, BattleStep::Rings, BattleStep::Extras, BattleStep::Flow, BattleStep::Stream,
-	                     BattleStep::Sound, BattleStep::Hud, BattleStep::Effects})
-		sum += ms[Index(s)];
+	double sum = 0; // the save's steps: Mementos through Effects (GameBattle.hxx), not Effects' parts after it
+	for (std::size_t s = Index(BattleStep::Mementos); s <= Index(BattleStep::Effects); ++s) sum += ms[s];
 	return sum;
 }
 

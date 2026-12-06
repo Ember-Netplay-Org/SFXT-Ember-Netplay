@@ -27,6 +27,17 @@ using sf4e::ui::MenuNavigation;
 // at most 0.4 of the body.
 constexpr float kPaneWidth = 380;
 
+// A body's area from the cursor, `height` tall, and the pane cut from its right (kPaneWidth, at most 0.4 of the body),
+// for each page that draws its own cards (the board, the stage cards, the Gems page).
+struct BodyArea {
+	ImVec2 origin;
+	float width = 0;
+	sf4e::ui::v2::Box main, pane;
+};
+BodyArea LayOutBody(float height);
+// Leaves the cursor where the body started, as a body that placed everything itself must.
+void EndBody(const BodyArea& area);
+
 // What the board page shows besides its entries.
 struct BoardView {
 	const art::Board& board; // with Random's cell (pickpages::WithRandom)
@@ -34,6 +45,7 @@ struct BoardView {
 	pickpages::Slot marked;
 	const Looks& looks;
 	bool editable;
+	const pickpages::GemRows& gems; // the stored team's sets, for the pane's gems line
 };
 // The board, and the team pane on its right: the two slots (the marked one shows the focused card's fighter while the
 // board has the focus) and "Team and stage". The pad moves by where each entry is drawn (PressEntry places it).
@@ -43,7 +55,7 @@ void DrawBoard(const std::vector<MenuEntry>& entries, MenuNavigation& nav, MenuA
 // (`focus`, an entry id): that fighter's look as SF4's and SFV Ember's look pages show one, the costume's full-body
 // picture over the fighter, the costume, the colours and a custom colour's chips (the owner's own: nothing of it reaches
 // another player outside the battle). Otherwise the team, then the stage's card.
-void DrawTeamPane(const PlayerPick& pick, const std::string& focus);
+void DrawTeamPane(const PlayerPick& pick, const std::string& focus, const pickpages::GemRows& gemRows);
 
 // The stage page: a picture card per entry, as large as all of them fit, the stored stage marked, and the focused stage
 // larger in the pane beside them with its floors.

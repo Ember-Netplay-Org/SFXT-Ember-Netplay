@@ -67,10 +67,10 @@ std::string SeedBaseText(std::optional<std::uint32_t> base) {
 
 const char* Name(BattleStep step) {
 	static constexpr const char* kNames[] = {
-		"mementos", "rings", "extras", "flow", "stream", "sound", "hud", "effects", "effects books", "effects links",
+		"mementos", "rings", "extras", "flow", "stream", "sound", "effects", "effects books", "effects links",
 		"effects traces", "effects pools", "hold", "flow before", "effects before",
 		"restore mementos",
-		"restore extras", "restore flow", "restore stream", "restore sound", "restore hud", "restore effects", "update", "hash",
+		"restore extras", "restore flow", "restore stream", "restore sound", "restore effects", "update", "hash",
 		"after frame"};
 	static_assert(std::size(kNames) == static_cast<std::size_t>(BattleStep::AfterFrame) + 1);
 	return kNames[static_cast<std::size_t>(step)];
@@ -115,7 +115,7 @@ private:
 
 GameBattle::GameBattle(const BattleAddresses& a, GameModules modules, netplay::LogSink log, const void* image)
 	: addresses_(&a), modules_(modules), log_(std::move(log)), image_(image), extras_(modules.engine), flow_(modules.engine),
-	  sim_(a, modules.pads, modules.sound, modules.hud, modules.effects, image), hash_(a), images_(hash_, image) {}
+	  sim_(a, modules.pads, modules.sound, modules.effects, image), hash_(a), images_(hash_, image) {}
 
 GameBattle::~GameBattle() {
 	Unbind();
@@ -239,6 +239,7 @@ bool GameBattle::Save(int slotIndex, int frame) {
 	slot->saved = false;
 	const BattleSystem s = View();
 	slot->key = Step(S::Mementos, [&] { return RecordMementos(s, static_cast<std::uint32_t>(frame)); });
+	modules_.hud.Saved(frame);
 	if (!ringsChecked_) {
 		const RingCheck rings = Step(S::Rings, [&] { return CheckMementoRings(s); });
 		if (rings.status != RingStatus::Ok) return Fail(FailureOf(rings.status));
@@ -248,7 +249,6 @@ bool GameBattle::Save(int slotIndex, int frame) {
 	Step(S::Flow, [&] { flow_.Save(slotIndex); });
 	slot->stream = Step(S::Stream, [&] { return sim_.Stream(); });
 	Step(S::Sound, [&] { modules_.sound.Save(slotIndex); });
-	Step(S::Hud, [&] { modules_.hud.Save(slotIndex); });
 	game::BattleEffects::SaveTimes parts;
 	NoteEffects(Step(S::Effects, [&] { return modules_.effects.Save(slot->key, s, clock_ ? &parts : nullptr); }));
 	if (clock_) {
@@ -278,7 +278,11 @@ bool GameBattle::Load(int slotIndex) {
 	if (const FlowRestore before = Step(S::FlowBefore, [&] { return flow_.BeforeRestore(slotIndex); }); before != FlowRestore::Restored)
 		return Fail(FailureOf(before));
 	Step(S::EffectsBefore, [&] { return modules_.effects.BeforeRestore(static_cast<std::uint32_t>(slot->frame)); });
-	if (!Step(S::RestoreMementos, [&] { return RestoreMementos(s, slot->key); }).soundActorSkipped && counts_.noSoundActor++ == 0)
+	const MementoRestore mementos = Step(S::RestoreMementos, [&] {
+		const game::HudUndo::Rewind rewind(modules_.hud, slot->frame);
+		return RestoreMementos(s, slot->key);
+	});
+	if (!mementos.soundActorSkipped && counts_.noSoundActor++ == 0)
 		netplay::Logf(log_, "game: a restore met no sound Actor (one is expected in every battle)");
 	const ExtrasRestore restored = Step(S::RestoreExtras, [&] { return extras_.Restore(slotIndex, s); });
 	if (!restored.saved) return Fail(GameFailure::ExtrasNotSaved);
@@ -288,7 +292,6 @@ bool GameBattle::Load(int slotIndex) {
 	if (!Step(S::RestoreFlow, [&] { return flow_.Restore(slotIndex); })) return Fail(GameFailure::RequestOnHeap);
 	Step(S::RestoreStream, [&] { sim_.SetStream(slot->stream); });
 	Step(S::RestoreSound, [&] { modules_.sound.Restore(slotIndex, slot->frame); });
-	Step(S::RestoreHud, [&] { modules_.hud.Restore(slotIndex); });
 	NoteEffects(Step(S::RestoreEffects, [&] { return modules_.effects.Restore(static_cast<std::uint32_t>(slot->frame)); }));
 	sim_.Rewound();
 	held_ = slot->frame;
@@ -338,14 +341,11 @@ std::uint64_t GameBattle::HashSlotParts(int slotIndex, netplay::HashScope scope,
 	return hash_.Hash(View(), saved, ours, parts).value;
 }
 
-// After each outer frame (never per replayed frame, the SF4 rule): the real sounds follow the stubs, the HUD's bars the
-// cache, and what the battle met for the first time is said once.
+// After each outer frame (never per replayed frame, the SF4 rule): the real sounds follow the stubs, and what the battle
+// met for the first time is said once.
 void GameBattle::AfterFrame() {
 	if (!system_ || failure_) return;
-	Step(BattleStep::AfterFrame, [&] {
-		modules_.sound.Sync();
-		modules_.hud.AfterFrame();
-	});
+	Step(BattleStep::AfterFrame, [&] { modules_.sound.Sync(); });
 	while (const std::optional<game::StageEffect> stage = modules_.effects.TakeStageEffect())
 		netplay::Logf(log_, "effects: a stage effect was %s in the %s update of frame %u (the stage's own entries)",
 		              stage->change == game::StageEffectChange::Made ? "made" : "freed", stage->replaying ? "replayed" : "live",

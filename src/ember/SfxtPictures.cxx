@@ -3,6 +3,7 @@
 
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtDds.hxx"
+#include "ember/SfxtLook.hxx"
 #include "ember/SfxtRanks.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "preview/PreviewImage.hxx"
@@ -143,23 +144,30 @@ sf4e::ui::SelectionImage PictureStore::RandomStage()
 	return Image(Kind::RandomStage, 0);
 }
 
+sf4e::ui::SelectionImage PictureStore::Gem(art::GemArt art)
+{
+	return Image(Kind::Gem, static_cast<int>(art));
+}
+
 sf4e::ui::SelectionImage PictureStore::Emblem(int classIndex)
 {
 	return Image(Kind::Emblem, classIndex);
 }
 
-sf4e::ui::SelectionImage PictureStore::Look(int fighter, int costume, const std::optional<std::filesystem::path>& file,
-	std::uint32_t revision)
+sf4e::ui::SelectionImage PictureStore::Look(int fighter, int costume, std::optional<int> customSlot,
+	const std::optional<std::filesystem::path>& file, std::uint32_t revision)
 {
-	const Key key{Kind::Look, fighter * roster::kMaxCostumes + costume};
+	constexpr int kColourings = 1 + looks::kCustomSlots; // the costume's own colours, then its custom slots
+	const Key key{Kind::Look, (fighter * roster::kMaxCostumes + costume) * kColourings + (customSlot ? *customSlot + 1 : 0)};
 	auto known = pictures_.find(key);
-	if (known != pictures_.end() && !known->second.loading && known->second.revision != revision) {
+	const LookVersion version{revision, file.value_or(std::filesystem::path())};
+	if (known != pictures_.end() && !known->second.loading && known->second.version != version) {
 		if (known->second.texture && uploader_) uploader_->Release(known->second.texture);
 		pictures_.erase(known);
 		known = pictures_.end();
 	}
 	if (known == pictures_.end()) {
-		if (file) Ask(key, revision, [path = *file] {
+		if (file) Ask(key, version, [path = *file] {
 			Decoded decoded;
 			std::ifstream in(path, std::ios::binary);
 			const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -225,13 +233,17 @@ sf4e::ui::SelectionImage PictureStore::Image(Kind kind, int id)
 		ref = art->pictures.ClassEmblem(id);
 		treatment = {art::kClassEmblemSide, true, true};
 		break;
+	case Kind::Gem:
+		ref = art->pictures.Gem(static_cast<art::GemArt>(id));
+		treatment.maxSide = art::kGemArtSide;
+		break;
 	case Kind::Look: break; // Look's own path (a costume picture Ember wrote)
 	}
 	if (!ref) { // what the game lacks is missing at once
 		pictures_[{kind, id}].missing = true;
 		return Shown(0, 0, 0, true);
 	}
-	Ask({kind, id}, 0, [picture = *ref, treatment, state = decoderState_] {
+	Ask({kind, id}, {}, [picture = *ref, treatment, state = decoderState_] {
 		std::variant<art::Pixels, std::string> read;
 		if (treatment.ownArchive) {
 			read = art::DecodeRef(art::ReadEmb(picture.file.path), picture, treatment.maxSide, treatment.toInk);
@@ -255,19 +267,19 @@ sf4e::ui::SelectionImage PictureStore::Image(Kind kind, int id)
 	return {};
 }
 
-void PictureStore::Ask(Key key, std::uint32_t revision, std::function<Decoded()> decode)
+void PictureStore::Ask(Key key, LookVersion version, std::function<Decoded()> decode)
 {
 	Picture& picture = pictures_[key];
 	picture.loading = true;
-	picture.revision = revision;
-	decoder_.Submit([this, key, revision, decode = std::move(decode)]() -> JobThread::Apply {
+	picture.version = version;
+	decoder_.Submit([this, key, version = std::move(version), decode = std::move(decode)]() -> JobThread::Apply {
 		const Clock::time_point start = Clock::now();
 		auto decoded = std::make_shared<Decoded>(decode());
-		return [this, key, revision, decoded, took = Clock::now() - start] { Made(key, revision, *decoded, took); };
+		return [this, key, version, decoded, took = Clock::now() - start] { Made(key, version, *decoded, took); };
 	});
 }
 
-void PictureStore::Made(Key key, std::uint32_t revision, const Decoded& decoded, Clock::duration took)
+void PictureStore::Made(Key key, const LookVersion& version, const Decoded& decoded, Clock::duration took)
 {
 	std::string failure = decoded.failure;
 	const ImTextureID texture = failure.empty() ?
@@ -278,7 +290,7 @@ void PictureStore::Made(Key key, std::uint32_t revision, const Decoded& decoded,
 	Picture& picture = pictures_[key];
 	picture = texture ? Picture{texture, decoded.width, decoded.height} : Picture{};
 	picture.missing = !texture;
-	picture.revision = revision;
+	picture.version = version;
 	picture.drawn = frame_;
 	++timing_.pictures;
 	timing_.decoding += took;

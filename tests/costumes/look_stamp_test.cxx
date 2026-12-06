@@ -34,10 +34,31 @@ void TheCacheIsKeyedByTheGameDataAndTheFormat() {
 	CHECK_EQ(sfxt::preview::FitRule{}.version, 5);
 }
 
+// A custom slot's picture is named by its slot and the ten ids it shows, and read back from its name; the slot's prefix
+// finds its older pictures. Any other name is no look.
+void ACustomSlotsPictureIsNamedByItsColours() {
+	const LookKey custom{"RYU", 1, CustomLook{2, {0, 1, 2, 10, 63, 0, 0, 33, 17, 5}}};
+	CHECK_EQ(FileName(custom), std::string("RYU-2-c3-0001020a3f0000211105.png"));
+	CHECK(SlotPrefix(custom) == std::string("RYU-2-c3-"));
+	CHECK(!SlotPrefix({"RYU", 1})); // a costume's own colours have no slot
+	CHECK(KeyOfStem("RYU-2-c3-0001020a3f0000211105") == custom);
+	CHECK(KeyOfStem("KAZ-3") == (LookKey{"KAZ", 2}));
+	CHECK(KeyOfStem("MGM-1") == (LookKey{"MGM", 0}));
+	// The same costume in other colours, another slot, the costume's own: other names.
+	CHECK(FileName({"RYU", 1, CustomLook{2, {}}}) != FileName(custom));
+	CHECK(FileName({"RYU", 1, CustomLook{1, custom.custom->ids}}) != FileName(custom));
+	CHECK(FileName({"RYU", 1}) == std::string("RYU-2.png"));
+	for (const char* stem : {"", "RYU", "RYU-4", "RYU-0", "ryu-1", "RYUS-1", "RYU-1-", "RYU-1-c4-00000000000000000000",
+			 "RYU-1-c1-0000000000000000000", "RYU-1-c1-000000000000000000000", "RYU-1-c1-40000000000000000000",
+			 "RYU-1-c1-0000000000000000000G", "RYU-1-x1-00000000000000000000", "backdrop", "RYU-1.cut"})
+		CHECK(!KeyOfStem(stem));
+}
+
 } // namespace
 
 int main() {
 	TheCacheIsKeyedByTheGameDataAndTheFormat();
+	ACustomSlotsPictureIsNamedByItsColours();
 	std::puts("look_stamp_test: ok");
 	return 0;
 }

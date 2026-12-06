@@ -11,19 +11,24 @@
 //                   (or closes the picker, opened for the room's Fighter). The fighter the other slot holds is a taken
 //                   tile: Select swaps the two, each in their own look. Random fills the point only.
 //   team            value rows: each fighter (Select: the board, that slot marked), their costume (Original, Swap,
-//                   Alternate) and colour (Own, Second, Custom 1-3) (Left and Right), and "Customize colours" (Select:
-//                   the game's own colour editor for that fighter, docs/design/EMBER_COSTUMES.md); Gems (Off), the stage
-//                   (Select: the stage page), its floor where it has more than one, Done.
+//                   Alternate) and colour (Own, Second, Custom 1-3) (Left and Right), "Customize colours" (Select:
+//                   the game's own colour editor for that fighter, docs/design/EMBER_COSTUMES.md), and their gem set
+//                   (Left and Right over the sets the table's rule allows; Select: the Gems page on that fighter's
+//                   row, SfxtGemChoice, docs/design/EMBER_GEMS.md); the stage (Select: the stage page), its floor where
+//                   it has more than one, Done.
 //   stage           Random first, then the game's stages in its own stage-select order; Select stores one and goes
 //                   back. Only the seat that owns the stage chooses (out of a room, or P1 in one); the other sees why.
 //
 // Every change is stored at once (SfxtPickStore), as in SF4 and SFV Ember: there is nothing to confirm.
 
 #include "ember/SfxtPickStore.hxx"
+#include "ember/SfxtSaveGems.hxx"
 #include "ember/SfxtSelectLayout.hxx"
 
 #include "ui/GameMenu.hxx"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -45,7 +50,6 @@ constexpr const char* kFighterCard = "fighter-"; // and the fighter's id
 constexpr const char* kRandomCard = "random-fighter";
 constexpr const char* kTeamButton = "team-and-stage";
 // The team page's rows that are not a slot's.
-constexpr const char* kGems = "gems";
 constexpr const char* kStage = "stage";
 constexpr const char* kFloor = "floor";
 constexpr const char* kDone = "done";
@@ -71,7 +75,6 @@ constexpr const char* kRandomPointOnly = "Random picks the point fighter.";
 constexpr const char* kMarksSlot = "Select chooses this fighter on the board.";
 constexpr const char* kGems = "Gems";
 constexpr const char* kMatch = "Match";
-constexpr const char* kGemsDetail = "Gems are off in Ember for now.";
 constexpr const char* kFloor = "Floor";
 constexpr const char* kAllFloors = "All floors";
 constexpr const char* kFloors = "floors";
@@ -81,11 +84,16 @@ constexpr const char* kOpensStages = "Select shows every stage.";
 constexpr const char* kCustomize = "Customize colours";
 constexpr const char* kCustomizeDetail = "Edit this costume's custom colours in the game's own editor. Leave it to come back.";
 constexpr const char* kCustomizeLocked = "Take back your Ready to change your colours.";
+constexpr const char* kChooseSet = "Choose";
+constexpr const char* kShowsSets = " Select shows every set.";
+
 constexpr const char* kCostume = "Costume";
 constexpr const char* kColour = "Colours";
 } // namespace words
 
 enum class Slot { Point, Partner };
+// A slot's place in what is kept per slot ([0] the point's, [1] the partner's: kSlots, GemRows).
+constexpr std::size_t SlotIndex(Slot slot) { return slot == Slot::Point ? 0 : 1; }
 // A slot of the team: its pane card on the board, its rows on the team page, its words and its badge on the board.
 struct SlotRows {
 	Slot slot;
@@ -94,18 +102,22 @@ struct SlotRows {
 	const char* costume;
 	const char* colour;
 	const char* customize;
+	const char* gems;
 	picks::SfxtFighter picks::SfxtTeam::*member;
 	const char* name;
 	const char* badge;
 };
 inline constexpr SlotRows kSlots[] = {
-	{Slot::Point, "slot-point", "point", "point-costume", "point-colour", "point-customize", &picks::SfxtTeam::point, "Point", "POINT"},
-	{Slot::Partner, "slot-partner", "partner", "partner-costume", "partner-colour", "partner-customize", &picks::SfxtTeam::partner,
-		"Partner", "PARTNER"},
+	{Slot::Point, "slot-point", "point", "point-costume", "point-colour", "point-customize", "point-gems", &picks::SfxtTeam::point,
+		"Point", "POINT"},
+	{Slot::Partner, "slot-partner", "partner", "partner-costume", "partner-colour", "partner-customize", "partner-gems",
+		&picks::SfxtTeam::partner, "Partner", "PARTNER"},
 };
 const SlotRows& RowsOf(Slot slot);
-// The slot whose rows (fighter, costume, colour, customize) the team page's entry `id` is, if any.
+// The slot whose rows (fighter, costume, colour, customize, gems) the team page's entry `id` is, if any.
 std::optional<Slot> SlotOfRow(std::string_view id);
+// Whether the entry `id` is a slot's Gems row.
+bool IsGemsRow(std::string_view id);
 // A costume's name and a colour choice's (roster::CostumeName, looks::ColourName), as the rows step them.
 std::string CostumeName(int costume);
 std::string ColourName(int colour);
@@ -166,7 +178,17 @@ const char* BadgeOf(const std::string& card, const PlayerPick& pick);
 // player's too.
 bool Changes(std::string_view id, const Rights& rights);
 
-std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights);
+// Each slot's Gems row: the sets it offers this frame (savegems::OptionsFor, No gems first) and the table's rule in a
+// sentence. [0] the point's, [1] the partner's.
+struct GemRow {
+	std::vector<savegems::Option> options;
+	std::string rule;
+};
+using GemRows = std::array<GemRow, 2>;
+// The set a slot's member shows: the option of their choice, or No gems (the first) where the row does not offer it.
+const savegems::Option& ShownSet(const GemRow& row, gems::Choice choice);
+
+std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights, const GemRows& gemRows);
 // The Versus stages in the order of the game's stage-select board, then any it does not place.
 std::vector<int> StageOrder(const art::Board& stageBoard);
 // Random's card, then a card per stage of `order` (key: the stage's id).
@@ -202,7 +224,7 @@ int EditSlotOf(const picks::SfxtFighter& member);
 PlayerPick WithEditedColours(PlayerPick pick, int fighter, int costume, int slot);
 // The action the menu returned on page `screen` (the page drawn), with the pages of `nav` and `state` moved on.
 Outcome Answer(const MenuAction& action, const std::string& screen, MenuNavigation& nav, PickerState& state,
-	const PlayerPick& pick, const Rights& rights, const Looks& looks);
+	const PlayerPick& pick, const Rights& rights, const Looks& looks, const GemRows& gemRows);
 // Where the picker opens for each way the shell opens it (SelectionStart): its pages, focus and state.
 void Open(sf4e::ui::SelectionStart start, const PlayerPick& pick, MenuNavigation& nav, PickerState& state);
 

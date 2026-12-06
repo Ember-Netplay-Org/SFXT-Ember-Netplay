@@ -143,6 +143,9 @@ public:
 	void Abort(std::string_view reason);
 	// Ends the session. Never from a callback (it then aborts instead).
 	void Close();
+	// Forgets the last session's run (its failure, frame and totals), which Close keeps: a new match reads none of the
+	// one before it. Only with no session live.
+	void Forget();
 
 	bool Live() const { return session_ != nullptr; }
 	bool Running() const { return session_ && run_.gate.phase == sf4e::gate::PHASE_RUNNING; }

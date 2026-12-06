@@ -39,9 +39,6 @@ constexpr int kMaxDepth = 32;
 using EditorFrameFn = int(__thiscall*)(void* manager, int arg);
 using ModeStartFn = void*(__thiscall*)(void* modeEvent);
 
-// The button guide is hidden over this many editor frames after picture mode starts: a costume's load may build it again.
-constexpr int kGuideHideFrames = 30;
-
 struct EditorState {
 	std::mutex lock;
 	void* frame = nullptr;          // the trampolines
@@ -53,8 +50,6 @@ struct EditorState {
 	const HookSet* hooks = nullptr; // the hooks' transaction
 	bool installed = false;         // the flow redirect is in
 	bool pictureMode = false;
-	bool restore = false;           // SetPictureMode(false): put the previews back on the next frame
-	int guideFrames = 0;            // frames left to hide the button guide on
 };
 EditorState s_editor;
 
@@ -78,40 +73,54 @@ template <class F> void EachEntry(void* work, F&& f) {
 	walk.Node(At<void*>(head, msvc::kNodeParent), 0);
 }
 
-// The pictures' presentation: no cluster pulses, no button guide, the shown slot in the costume's own colours.
+// The shown slot's entry (none while the editor has not made it).
+std::uint8_t* ShownEntry(void* work) {
+	const int shown = At<int>(work, kWorkIndex);
+	std::uint8_t* found = nullptr;
+	EachEntry(work, [shown, &found](int key, std::uint8_t* entry) {
+		if (key == shown) found = entry;
+	});
+	return found;
+}
+
+// The picture's presentation: no cluster pulses, the shown slot in its decided colours and, after the editor's frame
+// (a costume's load builds the guide again), no button guide.
 void Quiet(void* manager, void* work, bool hideGuide) {
 	std::memset(static_cast<std::uint8_t*>(work) + kWorkClusterFlags, 0, kPaletteClusters);
-	const int shown = At<int>(work, kWorkIndex);
-	EachEntry(work, [shown](int key, std::uint8_t* entry) {
-		if (key == shown && entry) std::memset(entry + kEntryPreview, 0, kBlockBytes);
-	});
+	if (std::uint8_t* entry = ShownEntry(work)) std::memcpy(entry + kEntryPreview, entry + kEntryDecided, kBlockBytes);
 	if (void* guide = At<void*>(manager, kManagerGuide); guide && hideGuide)
 		reinterpret_cast<void(__thiscall*)(void*, int)>((*static_cast<void***>(guide))[kGuideShowSlot])(guide, kGuideHidden);
 }
 
-void RestorePreviews(void* work) {
-	EachEntry(work, [](int, std::uint8_t* entry) {
-		if (entry) std::memcpy(entry + kEntryPreview, entry + kEntryDecided, kBlockBytes);
-	});
+// The shown slot's decided ids, when the editor holds valid ones.
+std::optional<Palette> ShownDecided(void* work) {
+	const std::uint8_t* entry = work ? ShownEntry(work) : nullptr;
+	if (!entry) return std::nullopt;
+	std::int32_t ids[kPaletteClusters];
+	std::memcpy(ids, entry + kEntryDecided, kBlockBytes);
+	Palette palette{};
+	for (std::size_t i = 0; i < kPaletteClusters; ++i) {
+		if (ids[i] < 0 || ids[i] > kMaxPaletteId) return std::nullopt;
+		palette[i] = static_cast<std::uint8_t>(ids[i]);
+	}
+	return palette;
 }
 
 int __fastcall EditorFrameDetour(void* manager, void*, int arg) {
 	EditorState& e = s_editor;
 	void* context = At<void*>(manager, kManagerContext);
 	void* work = context ? At<void*>(context, kContextWork) : nullptr;
-	bool picture, restore, hideGuide;
+	bool picture;
 	{
 		std::lock_guard<std::mutex> hold(e.lock);
 		picture = e.pictureMode;
-		restore = std::exchange(e.restore, false);
-		hideGuide = picture && e.guideFrames > 0;
-		if (hideGuide) --e.guideFrames;
 	}
-	if (work && restore) RestorePreviews(work);
 	if (work && picture) Quiet(manager, work, false);
 	const int result = reinterpret_cast<EditorFrameFn>(e.frame)(manager, arg);
-	if (work && picture) Quiet(manager, work, hideGuide);
+	if (work && picture) Quiet(manager, work, true);
+	const std::optional<Palette> decided = ShownDecided(work);
 	std::lock_guard<std::mutex> hold(e.lock);
+	e.view.decided = decided;
 	++e.view.frames;
 	e.view.fighter = context ? msvc::ReadShortString(ProcessMemory(), reinterpret_cast<std::uintptr_t>(context) + kContextCode).value_or("") : std::string();
 	e.view.costume = At<int>(manager, kManagerCostume);
@@ -138,7 +147,8 @@ bool IsEditorBack(const FlowRowName& asked) {
 }
 
 // A mode started while a fighter is chosen has no select: its first step is the select's way into the editor, and the
-// editor's Back is the select's way out of the mode. A lookup: the game may ask again for the same step.
+// editor's Back is the select's way out of the mode. A lookup: the game may ask again for the same step. (The select's
+// way into the editor taken from the editor itself ends the mode instead: CustomizeChara Transit Back, 2026-12-05.)
 std::optional<FlowRowName> EditorRow(const FlowRowName& asked) {
 	EditorState& e = s_editor;
 	std::lock_guard<std::mutex> hold(e.lock);
@@ -214,8 +224,6 @@ EditorView Editor() {
 
 void SetPictureMode(bool on) {
 	std::lock_guard<std::mutex> hold(s_editor.lock);
-	if (s_editor.pictureMode && !on) s_editor.restore = true;
-	if (!s_editor.pictureMode && on) s_editor.guideFrames = kGuideHideFrames;
 	s_editor.pictureMode = on;
 }
 

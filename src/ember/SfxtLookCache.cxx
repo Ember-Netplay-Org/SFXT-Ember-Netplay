@@ -57,7 +57,7 @@ fs::path Folder()
 std::string Stem(const LookKey& key)
 {
 	const std::string name = FileName(key);
-	return name.substr(0, name.size() - 4); // "RYU-1"
+	return name.substr(0, name.size() - 4); // "RYU-1", "RYU-1-c2-0a0b..."
 }
 
 std::string ReadText(const fs::path& file)
@@ -218,31 +218,47 @@ struct Listing {
 	std::size_t seeded = 0; // looks the package brought
 };
 
-// A look's file: <CODE>-<costume>.png its picture, <CODE>-<costume>.cut.png its cut-out, named in ASCII; none for any
-// other file (a source, the backdrop, the stamps, a name no key has).
+// A look's file: <stem>.png its picture, <stem>.cut.png its cut-out, the stem a key's (SfxtLookStamp KeyOfStem), named
+// in ASCII; none for any other file (a source, the backdrop, the stamps, a name no key has).
 struct LookFile {
-	std::string stem; // "RYU-1"
+	std::string stem; // "RYU-1", "RYU-1-c2-0a0b..."
 	bool cutOut = false;
 };
 std::optional<LookFile> LookFileOf(const fs::path& file)
 {
 	if (file.extension() != L".png") return std::nullopt;
-	std::wstring stem = file.stem().wstring();
-	LookFile look;
-	constexpr std::wstring_view kCut = L".cut";
-	if (stem.size() > kCut.size() && stem.compare(stem.size() - kCut.size(), kCut.size(), kCut) == 0) {
+	const std::wstring wide = file.stem().wstring();
+	if (std::any_of(wide.begin(), wide.end(), [](wchar_t c) { return c > 0x7F; })) return std::nullopt;
+	LookFile look{std::string(wide.begin(), wide.end())}; // ASCII, checked above
+	constexpr std::string_view kCut = ".cut";
+	if (look.stem.size() > kCut.size() && look.stem.compare(look.stem.size() - kCut.size(), kCut.size(), kCut) == 0) {
 		look.cutOut = true;
-		stem.resize(stem.size() - kCut.size());
+		look.stem.resize(look.stem.size() - kCut.size());
 	}
-	const std::size_t dash = stem.find(L'-');
-	if (dash == std::wstring::npos || dash == 0 || dash + 1 == stem.size()) return std::nullopt;
-	for (std::size_t i = 0; i < stem.size(); ++i) {
-		const wchar_t c = stem[i];
-		const bool digit = c >= L'0' && c <= L'9';
-		if (i == dash ? false : i < dash ? !(digit || (c >= L'A' && c <= L'Z')) : !digit) return std::nullopt;
-	}
-	look.stem.assign(stem.begin(), stem.end()); // ASCII, checked above
+	if (!KeyOfStem(look.stem)) return std::nullopt;
 	return look;
+}
+
+// A custom slot keeps one picture: the others of `key`'s slot (other ids: colours the save no longer holds there) go,
+// with their cut-outs and sources. The stems whose picture is gone (one the decoder holds open stays, and is tried again
+// at the slot's next picture).
+std::vector<std::string> RemoveSlotSiblings(const LookKey& key, const std::string& stem)
+{
+	std::vector<std::string> removed;
+	const std::optional<std::string> prefix = SlotPrefix(key);
+	if (!prefix) return removed;
+	std::vector<std::string> siblings;
+	std::error_code error;
+	for (const auto& entry : fs::directory_iterator(Folder(), error)) {
+		const std::optional<LookFile> look = LookFileOf(entry.path());
+		if (look && !look->cutOut && look->stem != stem && look->stem.rfind(*prefix, 0) == 0) siblings.push_back(look->stem);
+	}
+	for (const std::string& sibling : siblings) {
+		if (!fs::remove(Folder() / (sibling + ".png"), error)) continue; // the picture first: without it there is no look
+		for (const char* suffix : {".cut.png", ".src.png"}) fs::remove(Folder() / (sibling + suffix), error);
+		removed.push_back(sibling);
+	}
+	return removed;
 }
 
 // The looks in `folder`; files a write left unfinished swept.
@@ -375,11 +391,11 @@ bool HasLook(const LookKey& key)
 	return s_cache.looks.count(Stem(key)) != 0;
 }
 
-std::optional<LookPicture> PictureFile(int fighter, int costume)
+std::optional<LookPicture> PictureFile(const LookKey& key)
 {
-	const roster::Fighter* entry = roster::FighterAt(fighter);
-	if (!entry || !HasLook({entry->code, costume})) return std::nullopt;
-	return LookPicture{Folder() / FileName({entry->code, costume}), s_cache.cutOuts.count(Stem({entry->code, costume})) != 0};
+	if (!HasLook(key)) return std::nullopt;
+	return LookPicture{Folder() / FileName(key), s_cache.cutOuts.count(Stem(key)) != 0,
+		key.custom ? std::optional(key.custom->slot) : std::nullopt};
 }
 
 std::uint32_t PicturesRevision()
@@ -393,9 +409,14 @@ void WriteLook(const LookKey& key, sfxt::preview::LookSources sources, std::stri
 		const auto started = std::chrono::steady_clock::now();
 		const std::string stem = Stem(key);
 		std::string failure = writer::WriteLookFiles(stem, sources);
+		const std::vector<std::string> replaced = failure.empty() ? writer::RemoveSlotSiblings(key, stem) : std::vector<std::string>{};
 		const bool cutOut = sources.cutOut.has_value();
-		return [key, stem, cutOut, note, failure = std::move(failure), ms = MsSince(started)] {
+		return [key, stem, cutOut, note, replaced, failure = std::move(failure), ms = MsSince(started)] {
 			if (failure.empty()) {
+				for (const std::string& gone : replaced) {
+					s_cache.looks.erase(gone);
+					s_cache.cutOuts.erase(gone);
+				}
 				s_cache.looks.insert(stem);
 				if (cutOut) s_cache.cutOuts.insert(stem);
 				++s_cache.revision; // a picture written again is decoded again

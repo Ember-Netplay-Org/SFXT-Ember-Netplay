@@ -1,0 +1,110 @@
+#pragma once
+
+// SFxT's Gems page in Ember's picker (docs/design/EMBER_GEMS.md, "What a player sees"): every set the team's two fighters
+// may carry, as cards, and the one way into the editor (SfxtGemPages). Opened by Select on a fighter's Gems row on the
+// team page, and by the room bar's Gems button (SelectionStart::Options) straight from the room.
+//
+//   row per fighter   the point's cards over the partner's: No gems, the five tournament sets, Capcom's two presets where
+//                     the fighter has them, each own set that is not empty ("My set 2 · Rushdown"), then "+ New set"
+//                     while an own set is free. The set the room match takes is marked. A set the table's rule does not
+//                     take stays, dimmed, with why.
+//   Copy sets from game save   under the rows, behind a confirmation.
+//
+// Select on a card equips it and goes back (to the room when the page was opened from it, else to the team page); on a
+// card the rule refuses it says why. Y edits an own set, copies a tournament or Capcom set into the first free own set and
+// edits the copy, or starts a new set. Back from the editor equips the set built where the table takes it, and says which
+// tables play it where it does not.
+//
+// Pure (cards from the pick and the fighters' own sets, answers that move the pages and name what to store), for the
+// tests; the screen stores what the answer hands back.
+
+#include "ember/SfxtGemPages.hxx"
+#include "ember/SfxtGemText.hxx"
+#include "ember/SfxtGems.hxx"
+#include "ember/SfxtPickPages.hxx"
+#include "ember/SfxtPickStore.hxx"
+#include "ember/SfxtSaveGems.hxx"
+
+#include <array>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace sfxte::gemchoice {
+
+using sf4e::ui::MenuAction;
+using sf4e::ui::MenuEntry;
+using sf4e::ui::MenuNavigation;
+
+constexpr const char* kPage = "gem-choice";
+constexpr const char* kCopyButton = "gem-copy";
+
+// What a card offers: a set the fighter can carry, or a new own set to build.
+enum class CardKind { Set, NewSet };
+struct Card {
+	std::string id;
+	pickpages::Slot slot = pickpages::Slot::Point;
+	int fighter = 0;
+	CardKind kind = CardKind::Set;
+	// A Set card's set; a NewSet card's free own set, the one it builds.
+	gems::Choice choice = gems::Choice::None;
+	std::string name;
+	gems::Unit unit = gems::kEmptyUnit;
+	// Why Select does not equip it (the table's rule, or an own set with no gems yet); none where it does.
+	std::optional<std::string> refusal;
+	// The set the room match takes for this fighter now (savegems::FittedToRule).
+	bool equipped = false;
+};
+
+// The team's two fighters' own sets: [0] the point's, [1] the partner's (pickpages::SlotIndex).
+using TeamSets = std::array<FighterGemSets, 2>;
+
+// Each fighter's cards in the page's order, the point's first.
+std::vector<Card> Cards(const PlayerPick& pick, const TeamSets& own, gems::Rule rule);
+// The card of `choice` in `slot`'s row (a Set card's id).
+std::string CardIdOf(pickpages::Slot slot, gems::Choice choice);
+// The page's entries: a card per card, in order, each with its neighbours (Left and Right along its row, Up and Down to
+// the other row's marked card and to the copy), then Copy sets from game save.
+std::vector<MenuEntry> Entries(const std::vector<Card>& cards, const gemtext::Words& words, bool editable);
+// The card with entry id `id`; null for the copy and any other id.
+const Card* CardWithId(const std::vector<Card>& cards, const std::string& id);
+// What Y does on `card`, for the hint bar: "Edit", "Copy to my sets"; null where it does nothing (No gems).
+const char* EditHint(const Card& card);
+
+// The gem pages' own state: the fighter whose set the editor is on, and the editor's.
+struct Session {
+	pickpages::Slot slot = pickpages::Slot::Point;
+	gempages::Editing editing;
+};
+// What the gem pages answer against this frame: the pick, the fighters' own sets as stored, the table's rule, whether the
+// pick may change, and the cards built from them (Cards).
+struct Context {
+	const PlayerPick& pick;
+	const TeamSets& own;
+	gems::Rule rule;
+	bool editable;
+	const std::vector<Card>& cards;
+};
+// What an action on the gem pages did: the pick to store, the set to store (as `session.editing.set` of
+// `session.editing.fighter`), whether to copy the game save's sets in, whether the picker closes, and a line for the
+// status bar.
+struct Outcome {
+	std::optional<PlayerPick> pick;
+	std::optional<GemSet> set;
+	bool copyFromSave = false;
+	bool close = false;
+	std::string notice;
+};
+
+// The Gems page over the page shown, on `slot`'s row at its stored set.
+void Open(MenuNavigation& nav, pickpages::Slot slot, const PlayerPick& pick);
+// An action on the gem pages: `screen` is kPage, gempages::kSetsPage or gempages::kListPage (the page drawn); the
+// picker's state says where the Gems page goes back to.
+Outcome Answer(const MenuAction& action, const std::string& screen, MenuNavigation& nav, Session& session,
+	const pickpages::PickerState& picker, const Context& context);
+// The set the editor is on, as stored.
+const GemSet& EditedSet(const Session& session, const TeamSets& own);
+// The status line after a copy from the game's save.
+std::string CopiedLine(const savegems::Copied& copied);
+
+} // namespace sfxte::gemchoice

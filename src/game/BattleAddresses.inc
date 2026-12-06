@@ -74,6 +74,8 @@ VTABLE(objects, itemActor, 0xE3C0A4, 0xE37074, ".?AVItemActor@Battle@SFTK@XG@@")
 VTABLE(objects, itemBlrMask, 0xE3BDB4, 0xE36D84, ".?AVItemActor_BLR_Mask@Battle@SFTK@XG@@")
 VTABLE(objects, itemBlrClaw, 0xE3BE74, 0xE36E44, ".?AVItemActor_BLR_Claw@Battle@SFTK@XG@@")
 VTABLE(objects, itemCdyKnife, 0xE3BFCC, 0xE36F9C, ".?AVItemActor_CDY_Knife@Battle@SFTK@XG@@")
+// The HUD cockpit, found by the lab's tag reader (lab/TeamWatch.cxx, which holds its offsets; both exes).
+VTABLE(objects, hudCockpit, 0xE3C744, 0xE37714, ".?AVActor@Detail@Cockpit@HUD@Battle@SFTK@XG@@")
 
 // GameMementoKey: EMBER_ROLLBACK_CORE.md section 10 ([IDA], signatures of 24 and 16 bytes). Checks and audit only.
 CODE(mementoKey, findById, 0x47E2E0, 0x47E900, "55 8B EC 51 53 57 8B 7E 08 B9 01 00 00 00 3B F9 72 3C 8B 45 08 8B 50 04")
@@ -194,9 +196,7 @@ CODE(voiceChain, sharedRelease, 0x0, 0x412D90, "56 8B 70 04 85 F6 74 2B 8D 4E 04
 // Complete PC Fix v1.2; Steam not ported, so a start time is never written there).
 OFFSET(criPlayer, startMs, 0x0, 0x48)
 
-// HUD cockpit: kBuilds.
-CODE(hud, change, 0xBB9440, 0xBB4820, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 53 56 57 A1")
-CODE(hud, refresh, 0xBB7230, 0xBB2610, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 53 56 57 A1")
+// HUD cockpit (kBuilds): the undo of the newest n history entries, the cockpit's and the bars' (HudUndo.hxx).
 CODE(hud, cancelSwaps, 0xBB9940, 0xBB4D20, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 84 00 00 00 A1")
 CODE(hud, cancelEvents, 0xBB8110, 0xBB34F0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC E0 00")
 
@@ -347,3 +347,9 @@ CODE(costume, commit, 0xB5AF10, 0xB562F0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 0
 CODE(costume, editorFrame, 0xBC71E0, 0xBC25C0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 68 A1")
 CODE(costume, modeStart, 0xB85C00, 0xB80FD0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC A0 00")
 DATA(costume, paletteRgba, 0xFC6C20, 0xFC0A20)
+
+// The player's gem units (docs/design/EMBER_GEMS.md "The save"; GemUnits). fighterPlace: cdecl(const std::string* code),
+// a fighter's place in the game's own order, which indexes the gem customize data's per-fighter records; the Versus
+// select's unit reader (S 0x94F050, C 0x94A790) calls it, then reads save manager +0x48 -> +0x34 -> [place * 8] (the same
+// offsets in both builds). Read in Hex-Rays on Steam, ported to Community by that reader's bytes, 2026-12-05.
+CODE(gems, fighterPlace, 0x94ABB0, 0x9462F0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 60 A1")

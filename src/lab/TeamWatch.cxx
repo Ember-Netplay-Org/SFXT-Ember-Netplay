@@ -11,11 +11,23 @@ namespace {
 
 constexpr std::size_t kMoveFlags = 0x94, kIndex = 0x1C30, kAssaultRole = 0x1AD0, kFacing = 0x1A90;
 constexpr std::size_t kGauge = 0x30, kCap = 0x34;
+constexpr std::size_t kCockpitData = 0x54, kPointCache = 0x44 + 8;
 
 template <class T> T Read(const void* object, std::size_t offset) {
 	T value;
 	std::memcpy(&value, static_cast<const std::uint8_t*>(object) + offset, sizeof value);
 	return value;
+}
+
+// Each side's point index in the HUD cockpit's cache; nullopt while the battle has no cockpit.
+std::optional<std::array<std::uint32_t, 2>> CockpitPoints(const game::BattleSystem& s) {
+	std::optional<std::array<std::uint32_t, 2>> points;
+	s.ForEachObject([&](void* object) {
+		if (points || !s.Is(object, s.Addresses().objects.hudCockpit)) return;
+		const auto* data = Read<const std::uint8_t*>(object, kCockpitData);
+		if (data) points = std::array<std::uint32_t, 2>{Read<std::uint32_t>(data, kPointCache), Read<std::uint32_t>(data, kPointCache + 8)};
+	});
+	return points;
 }
 
 // visit(team index, Team::Detail::StatusComponent address) for each team, in the actor map's order.
@@ -41,12 +53,11 @@ void TeamWatch::Begin() {
 	gaugeMax_ = {};
 }
 
-void TeamWatch::Live(const game::BattleSystem& s, const game::HudResync& hud, bool fight) {
-	if (const std::optional<game::HudResync::Points> points = hud.PointIndices()) {
-		const std::array<std::uint32_t, 2> before = points_ ? *points_ : points->start;
-		for (std::size_t side = 0; side < 2; ++side)
-			if (fight && points->now[side] != before[side]) ++counts_["tag side " + std::to_string(side)];
-		points_ = points->now;
+void TeamWatch::Live(const game::BattleSystem& s, bool fight) {
+	if (const std::optional<std::array<std::uint32_t, 2>> points = CockpitPoints(s)) {
+		for (std::size_t side = 0; side < 2 && points_; ++side)
+			if (fight && (*points)[side] != (*points_)[side]) ++counts_["tag side " + std::to_string(side)];
+		points_ = points;
 	}
 	s.ForEachActor([&](void* actor) {
 		if (!s.Is(actor, s.Addresses().objects.charaActor)) return;
@@ -78,15 +89,15 @@ std::map<std::string, int> TeamWatch::Counts() const {
 	return counts;
 }
 
-std::array<Forward, 2> TeamWatch::PointForwards(const game::BattleSystem& s, const game::HudResync& hud) {
-	const std::optional<game::HudResync::Points> points = hud.PointIndices();
+std::array<Forward, 2> TeamWatch::PointForwards(const game::BattleSystem& s) {
+	const std::optional<std::array<std::uint32_t, 2>> points = CockpitPoints(s);
 	std::array<Forward, 2> forward{};
 	s.ForEachActor([&](void* actor) {
 		if (!s.Is(actor, s.Addresses().objects.charaActor)) return;
 		const auto index = Read<std::uint32_t>(actor, kIndex);
 		if (index >= kFighters) return;
 		const std::size_t side = index / 2;
-		const std::uint32_t point = points ? points->now[side] & 1u : 0u;
+		const std::uint32_t point = points ? (*points)[side] & 1u : 0u;
 		if (index != 2 * side + point) return;
 		forward[side] = Read<std::uint32_t>(actor, kFacing) ? Forward::Left : Forward::Right;
 	});

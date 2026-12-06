@@ -36,7 +36,7 @@
 #include "battle/GameBattle.hxx"
 #include "game/battle/BattleSound.hxx"
 #include "game/battle/EngineCalls.hxx"
-#include "game/battle/HudResync.hxx"
+#include "game/battle/HudUndo.hxx"
 
 namespace sfxt_test {
 
@@ -114,7 +114,7 @@ public:
 	int ReadPads(std::uint8_t* director) const;
 
 	// The vftables of the fake's classes.
-	Vtable fighter, match, time, inputOuter, inputDetail, sound, fightScene, finishScene;
+	Vtable fighter, match, time, inputOuter, inputDetail, sound, cockpit, fightScene, finishScene;
 
 	// The battle driver every update of the process goes to: onUpdate when set (a test's lab or session loop), else the
 	// game's own update.
@@ -148,7 +148,7 @@ struct FakeEngine final : EngineCalls {
 	void EnterScene(std::uint8_t* machine) override;
 };
 
-// The sounds of a game that makes none, and a cockpit nobody sees.
+// The sounds of a game that makes none.
 struct SilentSound final : SoundGame {
 	std::uint32_t PlayReal(const sfxt::net::SoundArgs&) override { return 0; }
 	int StopReal(void*, std::uint32_t) override { return 0; }
@@ -162,9 +162,6 @@ struct SilentSound final : SoundGame {
 	ChainStep RunVoiceChain(std::uint32_t) override { return {}; }
 	SoundCallbacks Callbacks() const override { return {}; }
 	VoiceSim Voices() const override { return VoiceSim::Absent; }
-};
-struct BlindHud final : HudEngine {
-	void Show(std::uint8_t*, int, std::uint32_t, std::uint32_t) override {}
 };
 
 class FakeSfxt {
@@ -190,6 +187,8 @@ public:
 	// Readings for the tests.
 	int updates = 0;
 	bool soundRestored = false;
+	int hudOverUndo = 0; // undos that asked for more entries than the cockpit's history held
+	int HudHistory() const { return cockpit_.history; }
 	bool InFight() const;
 	bool RoundRunning() const { return (match_.State() & kRunning) != 0; }
 	int Health(int p) const { return static_cast<int>(fighter_[p].State()); }
@@ -231,12 +230,20 @@ private:
 		static int __fastcall Restore(SoundActor* self, void*, MementoId*);
 		FakeSfxt* owner = nullptr;
 	} soundActor_;
+	// The HUD cockpit's history as the engine keeps it (HudUndo.hxx): each record commits one entry (30 at most), each
+	// restore undoes as many as the undo hook decides, asked with an engine count no test trusts (kEngineUndo).
+	struct Cockpit : FakeObject<0x100> {
+		static constexpr int kHistory = 30, kEngineUndo = 1000;
+		static int __fastcall Record(Cockpit* self, void*, MementoId*);
+		static int __fastcall Restore(Cockpit* self, void*, MementoId*);
+		FakeSfxt* owner = nullptr;
+		int history = 0;
+	} cockpit_;
 
 	FakeEngine engine_;
 	SilentSound sound_;
-	BlindHud hudEngine_;
 	BattleSound battleSound_{sound_};
-	HudResync hud_{hudEngine_};
+	HudUndo hud_;
 	BattleEffects effects_;
 	BattlePatches patches_;
 	std::unique_ptr<sfxt::battle::GameBattle> game_;

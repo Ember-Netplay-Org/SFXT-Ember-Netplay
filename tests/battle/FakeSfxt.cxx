@@ -80,6 +80,8 @@ FakeProcess::FakeProcess() : driver_(std::make_unique<Driver>()) {
 	time = FakeTime::MakeVtable(vtables_);
 	sound = vtables_.Add({nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, reinterpret_cast<const void*>(&FakeSfxt::SoundActor::Record),
 	                      reinterpret_cast<const void*>(&FakeSfxt::SoundActor::Restore)});
+	cockpit = vtables_.Add({nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, reinterpret_cast<const void*>(&FakeSfxt::Cockpit::Record),
+	                        reinterpret_cast<const void*>(&FakeSfxt::Cockpit::Restore)});
 	fightScene = vtables_.Add({nullptr});
 	finishScene = vtables_.Add({nullptr});
 	a_.input.director = inputOuter;
@@ -126,6 +128,16 @@ int __fastcall FakeSfxt::Input::Record(FakeObject<0x60>* self, void*, MementoId*
 int __fastcall FakeSfxt::Input::Restore(FakeObject<0x60>* self, void*, MementoId* id) {
 	return FakeInputDetailRing::Restore(self->Get<FakeInputDetailRing*>(0x54), nullptr, id);
 }
+int __fastcall FakeSfxt::Cockpit::Record(Cockpit* self, void*, MementoId*) {
+	self->history = std::min(self->history + 1, kHistory);
+	return 0;
+}
+int __fastcall FakeSfxt::Cockpit::Restore(Cockpit* self, void*, MementoId*) {
+	const int undo = self->owner->hud_.UndoCount(kEngineUndo);
+	if (undo > self->history) ++self->owner->hudOverUndo;
+	self->history -= std::min(self->history, undo);
+	return 0;
+}
 int __fastcall FakeSfxt::SoundActor::Restore(SoundActor* self, void*, MementoId*) {
 	self->owner->soundRestored = true; // the graft must never restore the sound Actor (R12)
 	return 0;
@@ -161,10 +173,11 @@ FakeSfxt::FakeSfxt() {
 	match_.Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.match.va, image)));
 	time_.Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.time.va, image)));
 	soundActor_.Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.sound.va, image)));
+	cockpit_.Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.cockpit.va, image)));
 	fightScene_.Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.fightScene.va, image)));
 	finishScene_.Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.finishScene.va, image)));
-	soundActor_.owner = this;
-	system_.actors.Set({fighter_[0].Ptr(), fighter_[1].Ptr(), soundActor_.Ptr()});
+	soundActor_.owner = cockpit_.owner = this;
+	system_.actors.Set({fighter_[0].Ptr(), fighter_[1].Ptr(), soundActor_.Ptr(), cockpit_.Ptr()});
 	system_.directors.Set({input_.outer.Ptr(), match_.Ptr(), time_.Ptr()});
 	system_.SetMachine(machine_.Ptr());
 	timeState_.Set(kTeams, teams_.Ptr());

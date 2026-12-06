@@ -9,7 +9,11 @@
 //              what it shows).
 //   Editing    the player edits: the game has every input and Ember asks nothing.
 //   Returning  once the editor is left (the game saves as it is left; its Back leaves the mode too) or Ember's Leave()
-//              (F10), the game's own Back, one press at a time, until the main menu takes input.
+//              (F10), the game's own Back, one press at a time, until the main menu takes input. If the slot the editor
+//              was left on has no picture of its colours yet (Seen::pictureWanted on its last frame), Picturing.
+//   Picturing  once a visit: the mode entered again from the main menu, straight into the editor on the same fighter,
+//              its pages to the costume and slot it was left on, the picture's presentation (Ask::pictureMode), a
+//              settle, the picture (Ask::grab); then Returning again.
 //
 // No game code, no library: the tests drive it with made-up frames.
 
@@ -32,12 +36,16 @@ struct Seen {
 	bool editorOpen = false;          // the editor ran this frame
 	std::string fighter;              // the editor's fighter, when open
 	int costume = -1, slot = -1;      // the editor's costume and edit slot, when open
+	bool pictureWanted = false;       // the editor shows a custom slot whose colours have no picture yet
+	bool grabbed = false;             // the picture asked for is taken, or could not be
 };
 
 // What a visit asks of the game on one frame.
 struct Ask {
 	bool enter = false;       // enter the Customize mode from the main menu
 	std::uint32_t press = 0;  // one press of these menu buttons
+	bool pictureMode = false; // the editor shows the picture's presentation (CustomizeEditor SetPictureMode)
+	bool grab = false;        // take the picture of what the editor shows, from this frame (once a visit)
 };
 
 // The editor on a fighter (three letters), a costume (0..2) and an edit slot (0..2).
@@ -72,7 +80,7 @@ enum class SeatState { Free, Ready, MatchStarting };
 
 class EditorJourney {
 public:
-	enum class Stage { Idle, Opening, Editing, Returning };
+	enum class Stage { Idle, Opening, Editing, Picturing, Returning };
 	static constexpr std::uint32_t kBack = 0x80; // the menu pads' bit
 	static constexpr std::uint32_t kNextCostume = 0x200, kNextSlot = 0x800; // the editor's own (its window's next page)
 	// A costume the editor does not reach in this many pages is not one it offers: the editor stays on its own.
@@ -85,10 +93,13 @@ public:
 	// The editor counts as left once it has not run for this many frames (a costume's load or the game's own dialog
 	// skips a frame or two of it).
 	static constexpr int kClosedFrames = 20;
+	// The picture waits this long on the costume and slot it shows (the model's load and its idle's first steps), as the
+	// pass that took the package's pictures did.
+	static constexpr int kSettleFrames = 100;
 
 	// Start a visit from the main menu: `commits` is the save's commit count now (CustomizeData::CommitsSeen).
 	std::optional<EditRefusal> Start(EditorTarget target, Place place, SeatState seat, std::uint32_t commits);
-	// Ember's way out (F10): the editor is left as the game's Back leaves it (it saves).
+	// Ember's way out (F10): the editor is left as the game's Back leaves it (it saves); a picture under way is given up.
 	void Leave();
 	// One frame. The result once, when the visit is over: back at the main menu, or the game went elsewhere.
 	std::optional<EditResult> Step(const Seen& seen, std::uint32_t commits, Ask& ask);
@@ -98,7 +109,22 @@ public:
 	bool Active() const { return stage_ != Stage::Idle; }
 
 private:
+	// How far the way to an editor target has come: still on it (Ember's entry from the main menu, the mode's load, the
+	// editor's own pages), on the costume and slot asked for, on that slot of the costume the editor shows (its pages
+	// do not reach the one asked for), or lost (the game elsewhere or back to a main menu's load, another fighter).
+	enum class Reached { OnTheWay, There, OtherCostume, Lost };
+	// The picture under way (Picturing): the costume and slot the editor was left on.
+	struct PictureVisit {
+		EditorTarget at;
+		int settle = 0;         // frames on that costume and slot
+		bool grabAsked = false;
+	};
+
+	Reached Reach(const EditorTarget& to, const Seen& seen, Ask& ask);
 	void Open(const Seen& seen, Ask& ask);
+	void StartPicture();
+	void Picture(const Seen& seen, Ask& ask);
+	void EndPicture();
 	bool Returned(const Seen& seen, Ask& ask);
 	void Press(Ask& ask, std::uint32_t buttons, int every);
 
@@ -106,9 +132,12 @@ private:
 	EditorTarget target_;
 	EditResult result_;
 	std::uint32_t commits_ = 0;
-	int frames_ = 0;         // Opening: frames so far; Editing: frames the editor has not run
+	bool pictureDue_ = false;    // the player has had the editor and its picture is not taken (nor given up) yet
+	bool pictureWanted_ = false; // Seen::pictureWanted on the last frame the editor ran
+	std::optional<PictureVisit> picture_;
+	int frames_ = 0;         // Opening, Picturing: frames so far; Editing: frames the editor has not run
 	int wait_ = 0;           // frames before the next press or entry
-	int costumePresses_ = 0; // next-costume pages turned this visit
+	int costumePresses_ = 0; // next-costume pages turned towards the current Reach target
 };
 
 } // namespace sfxte::costumes

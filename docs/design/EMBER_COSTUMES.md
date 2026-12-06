@@ -12,6 +12,10 @@ to the maintainer's decisions of 2026-12-03:
    SFV Ember's look pictures, one per fighter per costume in the costume's own colours, taken by the automatic pass.
 5. (2026-12-04) The pictures are cut out: the figure on the pane, with no editor wall behind it (section 6.2), for the
    default colours only; a custom colour stays as its chips beside the picture. The walled picture is the fallback.
+6. (2026-12-05) A custom colour has its own picture once the player has left the editor on it (section 5.1): as they
+   leave, Ember enters the editor again for a moment and takes the picture of those colours there. The pane shows it
+   while the save holds the colours it shows; a slot without one shows the costume's own picture, as before. The chips
+   stay under it either way.
 
 ## 1. What the player can do
 
@@ -123,6 +127,37 @@ visit starts, cleared when it ends however it ends, so the game's own Customize 
 5. While the player is in the mode the runtime's main menu is not in front: the shell steps away after its usual half
    second, Start does not open it, the keys and the mouse are the game's.
 
+### 5.1 The picture of the player's colours (2026-12-05)
+
+Kate: "costume preview save function for custom outfits and colors". A custom slot's picture is taken in the visit
+itself, as the player leaves, the only time the game is in the editor on the player's own word:
+
+- While the editor shows a custom slot whose colours have no picture yet (the folder lacks its key: fighter, costume,
+  slot and the ten ids the editor holds as decided; ten 0 ids are the costume's own colours and its own picture), the
+  journey notes that the visit owes a picture. The note is kept from the last frame the editor ran, so a frame it skips
+  before the Back does not drop it. The picture is of the slot the editor shows as it is left: a slot edited before the
+  player turned to another keeps its chips until a visit leaves on it.
+- The player's Back saves and leaves the mode as always. Once the main menu takes input, the journey (`EditorJourney`,
+  stage Picturing) enters the mode again the way the visit did (the fighter still written, straight into the editor),
+  turns the editor's pages to the costume and slot it was left on, in picture mode (no cluster pulses, the button guide
+  hidden after every editor frame, the shown slot's preview its decided colours), waits `kSettleFrames` (100, as the pass
+  did) on them, and asks for the picture: `preview::LookGrab` over three presented frames (the cut-out, section 6.2),
+  handed to the folder's writer as `<CODE>-<costume>-c<slot>-<ids>`. Then Ember's Back leaves the mode. Once a visit;
+  F10 does the same. A step that goes wrong (the game elsewhere, another fighter, a costume its pages do not reach, no
+  picture in `kOpenTimeoutFrames`), F10 or the player's own Back while it is under way gives the picture up and leaves.
+- Not the editor's Back turned round: the first build had the flow redirect give the editor's Back the select's way into
+  the editor (`CustomizeCharaSelect Transit Menu`). The game run (2026-12-05) showed that taken from the editor itself it
+  ends the mode instead (`CustomizeChara Transit Back`), so the picture needs the second entry.
+- The slot keeps one picture: writing it removes the slot's older ones (other ids). Colours edited in the game's own
+  Customize have no picture until the next visit leaves on them: the name carries the ids, so a stale picture is never
+  shown. A slot that already has its picture leaves the editor at once.
+- The pane (`SfxtCostumes PictureFor`) shows the slot's picture while the save holds its ids, else the costume's own.
+  The opponent still sees no colour outside the battle.
+- Open, from the journey's review (2026-12-05), both older than the picture: Returning presses Back with no limit
+  while the game stays in the mode (a mode that ignores Back keeps the shell hidden), and Editing takes 20 frames
+  without an editor frame as the editor left (a load or dialog longer than that inside the editor would be backed
+  out of). Neither was seen in a run.
+
 ## 6. The automatic pass (package E)
 
 **Removed 2026-12-04.** The pass drove the game into Customize under the shell (its presses played the menus' sounds
@@ -130,7 +165,7 @@ behind Ember, and the game did not answer the player). Nothing takes pictures no
 the package instead (`assets\looks`, each of the 155 looks' fitted picture and cut-out, 6.9 MB, with the stamp of the
 game data they were taken from), and SfxtLookCache fills the player's folder from them as it opens. The folder's stamp is
 the drawn game data (`sfxt::ReadDrawnDataFingerprint`: not the voice language or the guests, which change nothing drawn).
-The cache, the grab and picture mode stay for a picture taken as the player leaves the editor (not built). As it was:
+The cache, the grab and picture mode stay for the picture taken as the player leaves the editor (section 5.1). As it was:
 
 `src/ember/SfxtCostumePass.*` (pure scheduler) and `SfxtCostumes.cxx`:
 
@@ -138,8 +173,9 @@ The cache, the grab and picture mode stay for a picture taken as the player leav
   way) and no visit is under way. Meanwhile the game is in the Customize mode under the shell, and the runtime is told the
   main menu is in front (`PassHoldsGame`); a match granted meanwhile waits in RoomBattle (`Deferred`, which asks the game
   itself) while the pass steps aside: Back presses to the main menu, then the next picture when it may run again.
-- For each fighter and costume: the driver opens the editor on it, picture mode (CustomizeEditor) zeroes the shown
-  slot's preview ids (the costume's own colours), the ten cluster flags (no pulse) and hides the button guide (the
+- For each fighter and costume: the driver opens the editor on it, picture mode (CustomizeEditor; since 5.1 it keeps
+  the slot's decided colours instead) zeroed the shown slot's preview ids (the costume's own colours), the ten cluster
+  flags (no pulse) and hides the button guide (the
   "Default Palette" hint; guide vtbl[13](-1)); after `kSettleFrames` the look is grabbed (`preview::LookGrab`, over
   three frames for a cut-out, section 6.2), framed by the rule (6.1) and written as
   `<settings>\looks\<CODE>-<costume>.png`. The player's decided colours are never touched (the commit saves only
@@ -240,8 +276,8 @@ See section 1. Costume pictures come through the picker's store (`SfxtPictures::
 budget, at most 12 kept); a costume the pass has not reached shows the card ground alone. The look pane draws the
 picture standing on its foot, centred, in a 4:5 box as tall as the pane allows after the words (at 1280x720 about
 264x330, at 1080p about 304x380): a cut-out on the pane itself, as SFV Ember's pick page draws its fighter (no card, no
-glow, gradient or floor), a walled picture on the card ground. A custom colour keeps the default colours' picture with
-the slot's chips under it. Theme colours only.
+glow, gradient or floor), a walled picture on the card ground. A custom colour shows its own picture once one is taken
+(section 5.1), else the default colours' picture, with the slot's chips under it either way. Theme colours only.
 
 ## 8. Addresses
 
@@ -343,8 +379,8 @@ colours ("Original / Own colours"); the room's seat caption names the costume al
    the data has is authorized in memory at the flags' fill (section 2, `CostumeLicences`), so an Alternate costume's
    custom slots are edited as any other's.
 2. **The pictures' background.** Settled 2026-12-04: cut out (section 6.2), the wall as the fallback.
-3. **A custom colour's picture.** The pane shows the costume in its own colours with the custom slot's chips under it
-   (the maintainer's decision: pictures are the default colours only). Default: as built.
+3. **A custom colour's picture.** Settled 2026-12-05 (Kate: "costume preview save function for custom outfits and
+   colors"): taken as the player leaves the editor (section 5.1), the chips kept under it.
 4. **The help pages.** Ember marks the first-visit help as seen before it enters the mode (in memory; the save keeps it
    only when the game writes the save). Default: as built.
 
@@ -436,3 +472,19 @@ Asked: clean cut-outs with no model, by drawing the same pose over black and ove
 - **Windows, again** (the final build, the kept looks recropped by rule 5 in 42 s): the same pictures. One of two starts
   logged the game thread stuck in the frame limiter at the main menu for minutes before the pass could start (`hang:`
   lines; the other start had one 5 s stall and went on): before any costume code runs, left with the integration line.
+
+### G. The picture of the player's colours (2026-12-05, laptop under Proton, lab build, one copy)
+
+`sfxt-costume-run.sh`: SFXT_DEV_EDIT opens the editor on the pick's point (Ryu, Original, Custom 1); in-process presses
+open Skin's palette, move a row down and choose, then the editor's Back.
+
+- **c1** (the editor's Back given the select's way into the editor): `CustomizeCharaMenu Transit CharaSelect`, then
+  `CustomizeChara Transit Back`: the mode ended, no picture. The second entry replaced it.
+- **c2**: the presses landed on Normal 1 (the colours saved 0.0.0.0.0.0.0.0.0.0, the costume's own): no picture asked,
+  as it should be.
+- **c3**: the editor saved 4.0.0.0.0.0.0.0.0.0; the main menu took input 1.2 s after the Back, Ember entered the mode
+  again (`MainMenuBackToCustomize Transit CustomizeChara`, straight into the editor on Ryu), the editor left with no
+  change, and `RYU-1-c1-04000000000000000000.png` was taken (cut out, 28 ms in the game's frames, 78 ms written):
+  4.6 s from the player's Back to the main menu again, the shell shown after. The picture is the red-skinned Ryu
+  (the workspace's `notes\sfxt\costumes\custom-picture-2026-12-05`). A stray Back of the script's at the second entry's
+  start did not stop it.

@@ -103,7 +103,9 @@ TEST_CASE("the catalog's rules are the codec's")
 	Pick valid = picks::ToPick(Team(0, 1));
 	CHECK_FALSE(catalog.normalizePick(valid, false, nullptr, nullptr));
 	Pick gems = valid;
-	gems.handicap = 2;
+	gems.handicap = static_cast<int>(gems::Choice::Preset1); // the point's first Capcom set
+	CHECK(catalog.availablePick(gems, false, {}, nullptr));
+	gems.handicap = gems::kChoices; // past the thirteen choices
 	CHECK_FALSE(catalog.availablePick(gems, false, {}, nullptr));
 }
 

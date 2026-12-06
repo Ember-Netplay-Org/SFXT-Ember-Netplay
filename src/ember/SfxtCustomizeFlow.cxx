@@ -25,6 +25,9 @@ std::optional<EditRefusal> EditorJourney::Start(EditorTarget target, Place place
 	result_ = EditResult{target};
 	target_ = std::move(target);
 	commits_ = commits;
+	pictureDue_ = false;
+	pictureWanted_ = false;
+	picture_.reset();
 	frames_ = 0;
 	wait_ = 0;
 	costumePresses_ = 0;
@@ -34,6 +37,7 @@ std::optional<EditRefusal> EditorJourney::Start(EditorTarget target, Place place
 
 void EditorJourney::Leave()
 {
+	if (stage_ == Stage::Picturing) return EndPicture();
 	if (stage_ != Stage::Opening && stage_ != Stage::Editing) return;
 	stage_ = Stage::Returning;
 	wait_ = 0;
@@ -50,8 +54,11 @@ std::optional<EditResult> EditorJourney::Step(const Seen& seen, std::uint32_t co
 {
 	if (wait_ > 0) --wait_;
 	if (seen.editorOpen) {
-		result_.editedCostume = seen.costume;
-		result_.editedSlot = seen.slot;
+		pictureWanted_ = seen.pictureWanted;
+		if (!picture_) {
+			result_.editedCostume = seen.costume;
+			result_.editedSlot = seen.slot;
+		}
 	}
 	switch (stage_) {
 	case Stage::Idle: break;
@@ -61,8 +68,15 @@ std::optional<EditResult> EditorJourney::Step(const Seen& seen, std::uint32_t co
 		frames_ = seen.editorOpen ? 0 : frames_ + 1;
 		if (frames_ > kClosedFrames || seen.place != Place::Customizing) Leave();
 		break;
+	case Stage::Picturing: Picture(seen, ask); break;
 	case Stage::Returning:
 		if (!Returned(seen, ask)) break;
+		// Back at the main menu: the picture of the colours the editor was left on, when it has none yet.
+		if (pictureDue_ && pictureWanted_ && seen.place == Place::MainMenu) {
+			StartPicture();
+			Picture(seen, ask);
+			break;
+		}
 		stage_ = Stage::Idle;
 		result_.saved = commits != commits_;
 		return result_;
@@ -70,35 +84,93 @@ std::optional<EditResult> EditorJourney::Step(const Seen& seen, std::uint32_t co
 	return std::nullopt;
 }
 
-// Into the mode, straight into the editor, then its pages to the player's costume and slot; the editor is theirs once
-// it shows them (or a costume its pages do not offer has had its round).
-void EditorJourney::Open(const Seen& seen, Ask& ask)
+// Into the mode from the main menu (straight into the editor on the chosen fighter), then the editor's own pages to the
+// target's costume and slot, the editor's windows in step with what it shows.
+EditorJourney::Reached EditorJourney::Reach(const EditorTarget& to, const Seen& seen, Ask& ask)
 {
-	if (++frames_ > kOpenTimeoutFrames) return Leave();
 	switch (seen.place) {
 	case Place::Elsewhere:
-	case Place::MenuLoading: return Leave(); // the mode fell back, or the game went elsewhere
-	case Place::Entering: return;
+	case Place::MenuLoading: return Reached::Lost; // the mode fell back, or the game went elsewhere
+	case Place::Entering: return Reached::OnTheWay;
 	case Place::MainMenu:
 		if (wait_ == 0) {
 			ask.enter = true;
 			wait_ = kEnterEvery;
 		}
-		return;
+		return Reached::OnTheWay;
 	case Place::Customizing: break;
 	}
 	if (!seen.editorOpen) { // the editor's load, then a page once it takes input
 		wait_ = kPressEvery;
+		return Reached::OnTheWay;
+	}
+	if (seen.fighter != to.fighter) return Reached::Lost; // not the editor this visit opened
+	if (seen.costume != to.costume && costumePresses_ < kCostumePresses) {
+		if (wait_ == 0) ++costumePresses_;
+		Press(ask, kNextCostume, kShowEvery);
+		return Reached::OnTheWay;
+	}
+	if (seen.slot != to.slot) {
+		Press(ask, kNextSlot, kShowEvery);
+		return Reached::OnTheWay;
+	}
+	return seen.costume == to.costume ? Reached::There : Reached::OtherCostume;
+}
+
+// The editor is the player's once it shows their costume and slot (or the slot on the costume it shows, when its pages
+// do not offer theirs).
+void EditorJourney::Open(const Seen& seen, Ask& ask)
+{
+	if (++frames_ > kOpenTimeoutFrames) return Leave();
+	switch (Reach(target_, seen, ask)) {
+	case Reached::OnTheWay: return;
+	case Reached::Lost: return Leave();
+	case Reached::There:
+	case Reached::OtherCostume: break;
+	}
+	stage_ = Stage::Editing;
+	pictureDue_ = true;
+	frames_ = 0;
+}
+
+// The picture of the colours the editor was left on.
+void EditorJourney::StartPicture()
+{
+	stage_ = Stage::Picturing;
+	picture_ = PictureVisit{{target_.fighter, result_.editedCostume, result_.editedSlot}};
+	frames_ = 0;
+	wait_ = 0;
+	costumePresses_ = 0;
+}
+
+// The mode entered again, its editor brought to the costume and slot it was left on, quiet, settled, pictured; anything
+// else (the game elsewhere, another fighter, a costume its pages do not reach, no picture in time) gives the picture up.
+void EditorJourney::Picture(const Seen& seen, Ask& ask)
+{
+	ask.pictureMode = true;
+	if (++frames_ > kOpenTimeoutFrames) return EndPicture();
+	PictureVisit& picture = *picture_;
+	if (picture.grabAsked) {
+		if (seen.grabbed || seen.place != Place::Customizing) EndPicture();
 		return;
 	}
-	if (seen.fighter != target_.fighter) return Leave(); // not the editor this visit opened
-	if (seen.costume != target_.costume && costumePresses_ < kCostumePresses) {
-		if (wait_ == 0) ++costumePresses_;
-		return Press(ask, kNextCostume, kShowEvery);
+	switch (Reach(picture.at, seen, ask)) {
+	case Reached::OnTheWay: picture.settle = 0; return;
+	case Reached::Lost:
+	case Reached::OtherCostume: return EndPicture();
+	case Reached::There: break;
 	}
-	if (seen.slot != target_.slot) return Press(ask, kNextSlot, kShowEvery);
-	stage_ = Stage::Editing;
-	frames_ = 0;
+	if (++picture.settle < kSettleFrames) return;
+	ask.grab = true;
+	picture.grabAsked = true;
+}
+
+void EditorJourney::EndPicture()
+{
+	picture_.reset();
+	pictureDue_ = false;
+	stage_ = Stage::Returning;
+	wait_ = 0;
 }
 
 // Out of the mode with the game's Back, until the main menu takes input (or the game is elsewhere: nothing to do there).

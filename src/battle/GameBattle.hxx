@@ -5,18 +5,19 @@
 // list, the flow), the simulation step, and the presentation modules that follow a rollback (sounds, HUD, effects).
 //
 // THE ORDER (the state-graft engineer's, design 2.3 and 4.8), each step timed for a StepClock:
-//   Save(slot, frame)  Mementos (the key kept in the slot), Rings (once per battle), Extras, Flow, Stream, Sound, Hud,
-//                      Effects (last)
+//   Save(slot, frame)  Mementos (the key kept in the slot; HudUndo notes the frame's record), Rings (once per battle),
+//                      Extras, Flow, Stream, Sound, Effects (last)
 //   Load(slot)         Hold (every director's ring still has the key), FlowBefore (back into Fight across a KO),
-//                      EffectsBefore (the frame's late-stamped Vfx objects kept), RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud,
+//                      EffectsBefore (the frame's late-stamped Vfx objects kept), RestoreMementos (inside a HudUndo::Rewind to
+//                      the slot's frame), RestoreExtras, RestoreFlow, RestoreStream, RestoreSound,
 //                      RestoreEffects (last: after the containers' restore killed what was born after the frame)
 //   Advance            Update: SimFrame::Run, one call of the game's update
-//   AfterFrame         AfterFrame: once per outer frame, the sounds and the HUD catch up
+//   AfterFrame         AfterFrame: once per outer frame, the sounds catch up
 // A load never reads the spawn clock again: the extras put it back (E1). Any failing step latches a typed failure; from
-// then on no call reaches the game (Save and Load answer false, Advance does nothing) and the session aborts. Effects,
-// sounds and the HUD never fail a step: they are presentation, their results are counted and logged.
+// then on no call reaches the game (Save and Load answer false, Advance does nothing) and the session aborts. Effects and
+// sounds never fail a step: they are presentation, their results are counted and logged.
 //
-// Ownership: the modules that hold hooks (PadIo, BattleSound, HudResync, BattleEffects, BattlePatches) and the engine
+// Ownership: the modules that hold hooks (PadIo, BattleSound, HudUndo, BattleEffects, BattlePatches) and the engine
 // calls live for the process and are lent here; the graft (BattleExtras, FlowState), the step (SimFrame), the hash and
 // the slot records are this object's, sized at Bind and kept across battles. No allocation per frame. Game thread only
 // (asserted in debug builds).
@@ -40,9 +41,10 @@
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/FlowState.hxx"
 #include "game/battle/GameplayHash.hxx"
-#include "game/battle/HudResync.hxx"
+#include "game/battle/HudUndo.hxx"
 #include "game/battle/MementoStore.hxx"
 #include "game/battle/PadIo.hxx"
+#include "game/battle/RollbackWindow.hxx"
 #include "game/battle/SimFrame.hxx"
 #include "netplay/BattleGame.hxx"
 #include "netplay/NetplayLog.hxx"
@@ -50,9 +52,9 @@
 namespace sfxt::battle {
 
 enum class BattleStep : std::uint8_t {
-	Mementos, Rings, Extras, Flow, Stream, Sound, Hud, Effects,
+	Mementos, Rings, Extras, Flow, Stream, Sound, Effects,
 	EffectsBooks, EffectsLinks, EffectsTraces, EffectsPools, // Effects' parts (within it, not added to a save's sum)
-	Hold, FlowBefore, EffectsBefore, RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud, RestoreEffects,
+	Hold, FlowBefore, EffectsBefore, RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreEffects,
 	Update, Hash, AfterFrame,
 };
 const char* Name(BattleStep step);
@@ -77,15 +79,15 @@ struct GameModules {
 	game::EngineCalls& engine;
 	game::PadIo& pads;
 	game::BattleSound& sound;
-	game::HudResync& hud;
+	game::HudUndo& hud;
 	game::BattleEffects& effects;
 	game::BattlePatches& patches;
 };
 
 class GameBattle final : public netplay::BattleGame {
 public:
-	// The save slots any session may ask for (GGPO's 10, the synctest's distance + 2): HudResync's fixed count.
-	static constexpr int kMaxSlots = game::HudResync::kSlots;
+	// The save slots any session may ask for (GGPO's 10, the synctest's distance + 2).
+	static constexpr int kMaxSlots = static_cast<int>(game::kRollbackWindowFrames);
 
 	GameBattle(const game::BattleAddresses& addresses, GameModules modules, netplay::LogSink log, const void* image = game::MainImage());
 	~GameBattle() override;
@@ -131,7 +133,6 @@ public:
 	game::BattleSystem View() const { return game::BattleSystem(system_, *addresses_, image_); }
 	// The effects module, for the lab's audits (read only).
 	const game::BattleEffects& Effects() const { return modules_.effects; }
-	const game::HudResync& Hud() const { return modules_.hud; }
 	// The lab's coverage of a battle, a synctest's or a room's: the signals and messages the battle posts to the stage on
 	// live frames (null: none watched).
 	void SetSignalWatch(game::BattleEffects::SignalWatch* watch) { modules_.effects.SetSignalWatch(watch); }

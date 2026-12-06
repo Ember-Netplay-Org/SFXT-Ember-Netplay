@@ -23,8 +23,7 @@
 //
 // THE REPLAYING STATE, which SimFrame owns and hands to the modules that act on it. From a load (Rewound) until the next
 // live frame starts the battle replays: the sounds play nothing outside a frame (BattleSound::SetReplaying: a load's
-// scene switch back into Fight must not call FIGHT again) and a tag's swap only moves the HUD's cache
-// (HudResync::SetReplaying). Inside a replayed or checked frame the effects skip the pure decor (BattleEffects'
+// scene switch back into Fight must not call FIGHT again). Inside a replayed or checked frame the effects skip the pure decor (BattleEffects'
 // UpdateScope). A live frame clears it. Game thread only.
 
 #include <cstdint>
@@ -33,7 +32,6 @@
 #include "game/BattleDriver.hxx"
 #include "game/battle/BattleEffects.hxx"
 #include "game/battle/BattleSound.hxx"
-#include "game/battle/HudResync.hxx"
 #include "game/battle/PadIo.hxx"
 
 namespace sfxt::game {
@@ -60,7 +58,7 @@ struct SimStep {
 class SimFrame {
 public:
 	// `image` is the loaded exe the EmRandom singleton's seed resolves in.
-	SimFrame(const BattleAddresses& addresses, PadIo& pads, BattleSound& sound, HudResync& hud, BattleEffects& effects,
+	SimFrame(const BattleAddresses& addresses, PadIo& pads, BattleSound& sound, BattleEffects& effects,
 	         const void* image = MainImage());
 	SimFrame(const SimFrame&) = delete;
 	SimFrame& operator=(const SimFrame&) = delete;
@@ -82,7 +80,6 @@ private:
 
 	PadIo& pads_;
 	BattleSound& sound_;
-	HudResync& hud_;
 	BattleEffects& effects_;
 	std::uint32_t* seed_;     // the EmRandom singleton's seed
 	std::uint32_t& workers_;  // the job scheduler's worker switch (+0x40)

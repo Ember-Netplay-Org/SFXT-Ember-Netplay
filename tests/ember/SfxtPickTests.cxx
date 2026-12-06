@@ -19,6 +19,9 @@ using sf4e::selection::Pick;
 
 namespace {
 
+// The default gem rule, under which a team with no gems is always seated.
+constexpr std::uint8_t kStandard = static_cast<std::uint8_t>(gems::Rule::Standard);
+
 // A source of numbers that answers from a script, then 0.
 struct Script {
 	std::vector<unsigned> answers;
@@ -145,8 +148,8 @@ TEST_CASE("the pick fields carry the team as the mapping table says")
 {
 	SfxtTeam team;
 	team.point = {7, 2, 4};
-	team.partner = {30, 1, 3};
-	team.gems = kGemsOff;
+	team.partner = {30, 1, 3, gems::Choice::Own2};
+	team.point.gems = gems::Choice::Preset1;
 	const Pick pick = ToPick(team);
 	CHECK(pick.fighter == 7);
 	CHECK(pick.costume == 2);
@@ -154,7 +157,8 @@ TEST_CASE("the pick fields carry the team as the mapping table says")
 	CHECK(pick.ultra == 30);
 	CHECK(pick.personalAction == 1);
 	CHECK(pick.winQuote == 3);
-	CHECK(pick.handicap == 0);
+	CHECK(pick.handicap == (static_cast<int>(gems::Choice::Preset1) | static_cast<int>(gems::Choice::Own2) << 4));
+	CHECK(FromPick(pick) == team);
 }
 
 TEST_CASE("every valid team of the roster round-trips through the pick")
@@ -193,12 +197,12 @@ TEST_CASE("every costume and colour of every fighter is valid, and the next one 
 	CHECK_FALSE(ValidFighter({roster::FighterCount(), 0, 0}));
 }
 
-TEST_CASE("a team with one fighter twice, or with gems, is not valid")
+TEST_CASE("a team with one fighter twice, or a gem choice the codec lacks, is not valid")
 {
 	CHECK_FALSE(ValidTeam(Team(4, 4)));
-	SfxtTeam gems = Team(4, 5);
-	gems.gems = 1;
-	CHECK_FALSE(ValidTeam(gems));
+	SfxtTeam unknown = Team(4, 5);
+	unknown.partner.gems = static_cast<gems::Choice>(gems::kChoices);
+	CHECK_FALSE(ValidTeam(unknown));
 	CHECK_FALSE(ValidTeam(Team(4, roster::FighterCount())));
 	CHECK_FALSE(ValidTeam(Team(-1, 5)));
 }
@@ -223,7 +227,10 @@ TEST_CASE("a pick with another edition or size, or numbers the game lacks, is no
 	pick.ultra = 255;
 	CHECK_FALSE(ValidPick(pick));
 	pick = good;
-	pick.handicap = 9;
+	pick.handicap = gems::kChoices; // the point's nibble names no choice
+	CHECK_FALSE(ValidPick(pick));
+	pick = good;
+	pick.handicap = 256;
 	CHECK_FALSE(ValidPick(pick));
 }
 
@@ -236,7 +243,7 @@ TEST_CASE("fitting a team repairs each part and leaves a valid team alone")
 
 	SfxtTeam bad = Team(999, -4);
 	bad.point.costume = 5;
-	bad.gems = 3;
+	bad.point.gems = static_cast<gems::Choice>(15);
 	CHECK(Fitted(bad) == Team(0, 1)); // unknown fighters become the first, the partner then differs
 
 	SfxtTeam looks = Team(3, 8);
@@ -311,7 +318,8 @@ TEST_CASE("a random team asks the source in a fixed order and is always valid")
 	const SfxtTeam team = RandomTeam(script.Source());
 	CHECK(team.point == SfxtFighter{4, 2, 3});
 	CHECK(team.partner == SfxtFighter{3, 1, 4});
-	CHECK(team.gems == kGemsOff);
+	CHECK(team.point.gems == gems::Choice::None);
+	CHECK(team.partner.gems == gems::Choice::None);
 	CHECK(script.bounds == std::vector<unsigned>{55, unsigned(roster::FighterAt(4)->costumes), unsigned(looks::kColourChoices), 54,
 		unsigned(roster::FighterAt(3)->costumes), unsigned(looks::kColourChoices)});
 
@@ -370,7 +378,7 @@ TEST_CASE("a team's palettes travel as twenty payload bytes beside the pick, poi
 	CHECK(payload[9] == 63);
 	CHECK(payload[10] == 9);
 	const Pick pick = ToPick(seat.team);
-	CHECK(ValidSeat(pick, payload));
+	CHECK(ValidSeat(pick, payload, kStandard));
 	CHECK(FromSeat(pick, payload) == seat);
 }
 
@@ -380,28 +388,28 @@ TEST_CASE("a seat is refused when its payload is not the team's palettes")
 	seat.team.point.colour = looks::CustomColour(1);
 	seat.palettes[0] = {4, 4, 4, 4, 4, 4, 4, 4, 4, 4};
 	const Pick pick = ToPick(seat.team);
-	CHECK(ValidSeat(pick, ToPayload(seat)));
-	CHECK_FALSE(ValidSeat(pick, sf4e::selection::SeatPayload{}));
+	CHECK(ValidSeat(pick, ToPayload(seat), kStandard));
+	CHECK_FALSE(ValidSeat(pick, sf4e::selection::SeatPayload{}, kStandard));
 	std::array<std::uint8_t, kPayloadBytes> bytes{};
 	sf4e::selection::SeatPayload short19;
 	short19.Assign(bytes.data(), kPayloadBytes - 1);
-	CHECK_FALSE(ValidSeat(pick, short19));
+	CHECK_FALSE(ValidSeat(pick, short19, kStandard));
 	bytes[3] = 64; // beyond the save's bound
 	sf4e::selection::SeatPayload high;
 	high.Assign(bytes.data(), bytes.size());
-	CHECK_FALSE(ValidSeat(pick, high));
+	CHECK_FALSE(ValidSeat(pick, high, kStandard));
 	bytes.fill(0);
 	bytes[12] = 5; // the partner wears its own colours: it carries no ids
 	sf4e::selection::SeatPayload stray;
 	stray.Assign(bytes.data(), bytes.size());
-	CHECK_FALSE(ValidSeat(pick, stray));
+	CHECK_FALSE(ValidSeat(pick, stray, kStandard));
 	// All zero is a valid custom colour too: a slot never edited is the costume's own colours.
 	bytes.fill(0);
 	sf4e::selection::SeatPayload zero;
 	zero.Assign(bytes.data(), bytes.size());
-	CHECK(ValidSeat(pick, zero));
+	CHECK(ValidSeat(pick, zero, kStandard));
 	// A pick the codec refuses is refused with any payload.
 	Pick twin = pick;
 	twin.ultra = twin.fighter;
-	CHECK_FALSE(ValidSeat(twin, zero));
+	CHECK_FALSE(ValidSeat(twin, zero, kStandard));
 }
