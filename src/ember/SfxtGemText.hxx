@@ -6,7 +6,7 @@
 // game text is in Ember: a gem whose words the files lack shows its number.
 //
 //   record field                     text
-//   nameKey                          gem.m4s: "Immense Power Lv.1" (the 2013 gems have none: "Gem 308")
+//   nameKey                          gem.m4s: "Immense Power Lv.1" (Challenge mode's gems have none: "Gem 308")
 //   kind, category                   gem_menu.m4s: "Boost Gem" and "Attack", or "Assist Gem"
 //   slots                            gem_menu.m4s's "Slots Used"
 //   condition {key, count}           gem_info.m4s with [NUMBER] = count: "Connect with 5 normal moves."

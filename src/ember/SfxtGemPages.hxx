@@ -85,7 +85,8 @@ std::string SavedLine(int set, const GemSet& saved);
 // How the set's last change went this visit, for the editor's header: nothing changed yet, stored, or refused.
 enum class SaveState { Untouched, Saved, Failed };
 
-// A gem as the list shows it, in the list's order (by category, then name and level, then the game's number): its words
+// A gem as the list shows it, in the list's order (by category, then name and level, then the game's number); the list
+// holds the gems the game's Gem Customize offers (gems::InGemMenu), not Challenge mode's. Its words
 // do not change while the game runs, so the screen builds the list once (Listed) and each frame only asks which gems the
 // set refuses and which the search finds (ListRows).
 struct ListedGem {

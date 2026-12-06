@@ -101,13 +101,15 @@ TEST_CASE("rows and cards name places and gems, and nothing else")
 	CHECK_FALSE(gempages::GemOfCard("gem-60000")); // no such gem
 }
 
-TEST_CASE("the list is Search, Empty, then every gem once, in the game's categories by name")
+TEST_CASE("the list is Search, Empty, then every gem the Gem Customize offers once, in the game's categories by name")
 {
 	const gempages::Editing editing{Ryu(), 0, 2};
 	const GemSet set = SetOf({kAssistThree, kBoostA});
 	const std::vector<gempages::ListedGem> listed = gempages::Listed(KeyWords());
 	const std::vector<MenuEntry> rows = gempages::ListRows(editing, set, listed, "", true);
-	REQUIRE(rows.size() == gems::All().size() + 2);
+	const auto offered = std::ranges::count_if(gems::All(), [](const gems::GemRecord& gem) { return gems::InGemMenu(gem); });
+	REQUIRE(rows.size() == static_cast<std::size_t>(offered) + 2);
+	CHECK_FALSE(gempages::ListedOf(listed, 327)); // Challenge mode's "Gem 327"
 	CHECK(rows[0].id == gempages::kSearchRow);
 	CHECK(rows[0].text);
 	CHECK(rows[1].id == gempages::kEmptyCard);

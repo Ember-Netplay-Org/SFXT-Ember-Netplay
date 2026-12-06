@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string_view>
 
 namespace sfxte::gems {
 
@@ -56,6 +57,11 @@ const SampleUnits* SamplesOf(const char* code)
 std::span<const GemRecord> All()
 {
 	return {kGemRecords, kGemCount};
+}
+
+bool InGemMenu(const GemRecord& gem)
+{
+	return !std::string_view(gem.nameKey).empty();
 }
 
 const GemRecord* Find(std::uint16_t id)
