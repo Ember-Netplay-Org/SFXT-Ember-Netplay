@@ -154,7 +154,6 @@ void FightEntry() {
 	fake.keyboardA.status = 0;
 
 	// The player typed: the fight's entry takes the keyboard that reads pressed (device 7), not the default keyboard.
-	CHECK_EQ(pads.FightDevice(Keyboard{}), 7);
 	g_writeCalls = 0;
 	MenuPads::FightAssignment given = pads.GiveFightDevice(Keyboard{});
 	CHECK(given.result == MenuPads::FightAssignment::Result::Assigned);
@@ -209,13 +208,64 @@ void ShiftedList() {
 	MenuPads pads;
 	pads.Install(&List, reinterpret_cast<GameAssign>(&FakeAssign));
 	pads.Sample(manager.Data());
-	CHECK_EQ(pads.FightDevice(Keyboard{}), 7);
+	g_writeCalls = 0;
+	MenuPads::FightAssignment given = pads.GiveFightDevice(Keyboard{});
+	CHECK(given.result == MenuPads::FightAssignment::Result::Assigned);
+	CHECK_EQ(*given.device, 7);
 	FakeObject extra;
 	MakeObject(extra, fake.directClass);
 	g_objects.insert(g_objects.begin() + 4, &extra);
 	pads.Sample(manager.Data());
 	CHECK_EQ(pads.Devices().Count(), 9);
-	CHECK_EQ(pads.FightDevice(Keyboard{}), 8);
+	given = pads.GiveFightDevice(Keyboard{});
+	CHECK(given.result == MenuPads::FightAssignment::Result::Assigned);
+	CHECK_EQ(*given.device, 8);
+	CHECK_EQ(*given.previous, 7);
+}
+
+void LatchedAcrossFrames() {
+	// The room's release comes between the menu's key press and the match's bind, and the next pad update need not have a
+	// key held. The keyboard stays the menu's device until a pad replaces it, so the bind re-applies it.
+	FakeDevices fake;
+	FakeManager manager;
+	manager.SetEntry(0, 0);
+	MenuPads pads;
+	pads.Install(&List, reinterpret_cast<GameAssign>(&FakeAssign));
+	g_writeCalls = 0;
+	pads.Sample(manager.Data()); // a key is held this frame
+	pads.RememberMenuDevice(Keyboard{});
+	MenuPads::FightAssignment given = pads.GiveFightDevice(Keyboard{});
+	CHECK(given.result == MenuPads::FightAssignment::Result::Assigned);
+	CHECK_EQ(*given.device, 7);
+
+	fake.keyboardA.pressed = 0;
+	pads.Sample(manager.Data()); // the next game frame: no key held
+	pads.ReleaseFightDevice();    // the room attaches and releases the entry
+	CHECK_EQ(manager.Entry(0), 0);
+
+	given = pads.GiveFightDevice(Keyboard{}); // the match's bind
+	CHECK(given.result == MenuPads::FightAssignment::Result::Assigned);
+	CHECK_EQ(*given.device, 7);
+	CHECK_EQ(manager.Entry(0), 7);
+	CHECK_EQ(g_writeCalls, 3);
+}
+
+void PadReplacesKeyboard() {
+	// The menu's device is a pad now: the keyboard the menu used before must not come back at the bind.
+	FakeDevices fake;
+	FakeManager manager;
+	manager.SetEntry(0, 0);
+	MenuPads pads;
+	pads.Install(&List, reinterpret_cast<GameAssign>(&FakeAssign));
+	pads.Sample(manager.Data());
+	pads.RememberMenuDevice(XInputPad{1});
+	pads.ReleaseFightDevice(); // nothing assigned yet: no write
+	g_writeCalls = 0;
+	fake.keyboardA.pressed = 0;
+	pads.Sample(manager.Data());
+	const MenuPads::FightAssignment given = pads.GiveFightDevice(Keyboard{});
+	CHECK(given.result == MenuPads::FightAssignment::Result::NoKeyboardPress);
+	CHECK_EQ(g_writeCalls, 0);
 }
 
 } // namespace
@@ -226,6 +276,8 @@ int main() {
 	FightEntry();
 	NoKeyboardPress();
 	ShiftedList();
+	LatchedAcrossFrames();
+	PadReplacesKeyboard();
 	std::puts("game devices: ok");
 	return 0;
 }

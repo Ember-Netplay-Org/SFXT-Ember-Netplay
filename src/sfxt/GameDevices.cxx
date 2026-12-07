@@ -1,8 +1,6 @@
 // The game's input devices and menu pads (GameDevices.hxx).
 #include "GameDevices.hxx"
 
-#include <algorithm>
-
 namespace sfxt::devices {
 
 namespace {
@@ -32,8 +30,9 @@ const char* ClassName(const void* object) {
 }
 
 // The game's pad-manager write, through the usercall the pad manager's assign uses (eax manager, ecx menu pad, stack
-// device, ret 4): the same call Ember made at fast boot.
-void WritePad(std::uintptr_t assign, void* manager, int entry, int device) {
+// device, ret 4): the same call Ember made at fast boot. False where the build has no x86 usercall to make: the write
+// then did not happen, and MenuPads never reports it as though it had.
+bool WritePad(std::uintptr_t assign, void* manager, int entry, int device) {
 #if defined(_MSC_VER) && defined(_M_IX86)
 	uintptr_t fn = assign;
 	__asm {
@@ -42,11 +41,13 @@ void WritePad(std::uintptr_t assign, void* manager, int entry, int device) {
 		mov ecx, entry
 		call dword ptr [fn]
 	}
+	return true;
 #else
 	(void)assign;
 	(void)manager;
 	(void)entry;
 	(void)device;
+	return false;
 #endif
 }
 
@@ -84,21 +85,10 @@ void DeviceList::Sample(DeviceListFn get) {
 	const std::size_t count = begin && end > begin ? static_cast<std::size_t>(end - begin) : 0;
 	devices_.resize(count);
 	for (std::size_t i = 0; i < count; ++i) {
-		Device device;
+		Device& device = devices_[i];
 		device.object = begin[i];
-		if (device.object) {
-			const auto known = std::find_if(known_.begin(), known_.end(),
-			                                [&](const Device& entry) { return entry.object == device.object; });
-			if (known != known_.end()) {
-				device.className = known->className;
-				device.keyboard = known->keyboard;
-			} else {
-				device.className = ClassName(device.object);
-				device.keyboard = KeyboardClass(device.className);
-				known_.push_back(device);
-			}
-		}
-		devices_[i] = device;
+		device.className = device.object ? ClassName(device.object) : "";
+		device.keyboard = KeyboardClass(device.className);
 	}
 }
 
@@ -116,14 +106,19 @@ void MenuPads::Install(DeviceListFn list, GameAssign assign) {
 void MenuPads::Sample(std::byte* manager) {
 	manager_ = manager;
 	devices_.Sample(list_);
-	pressedKeyboard_ = nullptr;
 	for (std::size_t i = 0; i < devices_.Count(); ++i) {
 		const Device& device = devices_.At(i);
 		if (device.keyboard && device.object && DevicePressed(device.object)) {
-			pressedKeyboard_ = device.object;
+			keyboard_ = device.object;
 			break;
 		}
 	}
+}
+
+void MenuPads::RememberMenuDevice(const MenuDevice& menu) {
+	// A pad is the menu's device now: the keyboard it replaced is no longer the player's and must not come back at the
+	// match's bind. The keyboard itself stays latched otherwise, across frames with no key held.
+	if (std::holds_alternative<XInputPad>(menu)) keyboard_ = nullptr;
 }
 
 std::optional<int> MenuPads::EntryDevice(int entry) const {
@@ -133,30 +128,26 @@ std::optional<int> MenuPads::EntryDevice(int entry) const {
 }
 
 std::optional<int> MenuPads::PressedKeyboard() const {
-	const std::optional<std::size_t> index = devices_.IndexOf(pressedKeyboard_);
+	const std::optional<std::size_t> index = devices_.IndexOf(keyboard_);
 	if (!index || !devices_.At(*index).keyboard) return std::nullopt;
 	return static_cast<int>(*index);
 }
 
-std::optional<int> MenuPads::FightDevice(const MenuDevice& menu) const {
-	if (std::holds_alternative<Keyboard>(menu)) {
-		const std::optional<int> device = PressedKeyboard();
-		if (!device || EntryDevice(kFightEntry) == device) return std::nullopt;
-		return device;
-	}
-	const int slot = std::get<XInputPad>(menu).slot;
-	if (slot < 0 || slot >= kEntries || EntryDevice(kFightEntry) == slot) return std::nullopt;
-	return slot;
-}
-
 MenuPads::FightAssignment MenuPads::GiveFightDevice(const MenuDevice& menu) {
-	const std::optional<int> device = FightDevice(menu);
-	if (!device) {
-		if (std::holds_alternative<Keyboard>(menu) && !PressedKeyboard())
-			return {FightAssignment::Result::NoKeyboardPress, EntryDevice(kFightEntry), std::nullopt};
-		return {FightAssignment::Result::AlreadyThere, EntryDevice(kFightEntry), std::nullopt};
-	}
+	// One decision: the keyboard remembered from the menu's last press (its current list index, resolved by identity) or
+	// the pad's list index; then one rule for what the entry already holds.
 	const std::optional<int> previous = EntryDevice(kFightEntry);
+	std::optional<int> device;
+	bool keyboard = false;
+	if (std::holds_alternative<Keyboard>(menu)) {
+		keyboard = true;
+		device = PressedKeyboard();
+	} else {
+		const int slot = std::get<XInputPad>(menu).slot;
+		if (slot >= 0 && slot < kEntries) device = slot;
+	}
+	if (!device) return {keyboard ? FightAssignment::Result::NoKeyboardPress : FightAssignment::Result::Unsupported, previous, std::nullopt};
+	if (previous == device) return {FightAssignment::Result::AlreadyThere, previous, std::nullopt};
 	if (!Assign(kFightEntry, *device)) return {FightAssignment::Result::Unsupported, previous, std::nullopt};
 	if (!replacing_) {
 		replacing_ = true;
@@ -166,18 +157,19 @@ MenuPads::FightAssignment MenuPads::GiveFightDevice(const MenuDevice& menu) {
 }
 
 void MenuPads::ReleaseFightDevice() {
+	// The keyboard is not forgotten here: the library releases the entry before the match and re-applies the menu's device
+	// at the bind, which is the keyboard the player just used.
 	if (!replacing_) return;
 	replacing_ = false;
 	const std::optional<int> previous = replaced_;
 	replaced_.reset();
 	if (previous) Assign(kFightEntry, *previous);
-	else if (manager_ && assign_) WritePad(assign_, manager_, kFightEntry, -1);
+	else Assign(kFightEntry, -1);
 }
 
 bool MenuPads::Assign(int entry, int device) {
 	if (!manager_ || !assign_ || entry < 0 || entry >= kEntries) return false;
-	WritePad(assign_, manager_, entry, device);
-	return true;
+	return WritePad(assign_, manager_, entry, device);
 }
 
 MenuPads& FightMenuPads() {
