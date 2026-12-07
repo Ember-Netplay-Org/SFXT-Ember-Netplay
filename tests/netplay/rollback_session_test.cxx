@@ -96,6 +96,17 @@ void PlaysInStep(int delay)
 
 	// A replay's frames (docs/design/EMBER_REPLAYS.md section 3).
 	CHECK_EQ(pair.inputs[0].size(), static_cast<std::size_t>(kFrames));
+	if (pair.inputs[0] != pair.inputs[1]) {
+		for (std::size_t at = 0; at < pair.inputs[0].size(); ++at) {
+			const sfxt::netplay::FrameInputs& a = pair.inputs[0][at];
+			const sfxt::netplay::FrameInputs& b = pair.inputs[1][at];
+			if (a == b) continue;
+			std::printf("first differing frame %zu: P1 views m0(pad %04x prompt %08x) m1(pad %04x prompt %08x); P2 views m0(pad %04x prompt %08x) m1(pad %04x prompt %08x)\n",
+				at, a.machine[0].pad[0], a.machine[0].prompt, a.machine[1].pad[0], a.machine[1].prompt,
+				b.machine[0].pad[0], b.machine[0].prompt, b.machine[1].pad[0], b.machine[1].prompt);
+			break;
+		}
+	}
 	CHECK(pair.inputs[0] == pair.inputs[1]);
 	MockBattle replayed;
 	std::size_t reached = 0;

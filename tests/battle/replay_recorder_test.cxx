@@ -128,15 +128,19 @@ TEST_CASE("a battle that restarts in place keeps one file, its results listing t
 	ReplayRecorder recorder;
 	REQUIRE(recorder.Begin(SampleHeader(), Into(file)));
 	FakeSession session(200);
-	session.Play(120);
-	recorder.Follow(session.history, session.checkpoints);
+	// Small chunks, as the sibling tests play them: every frame is rolled back to its real input, never a guess.
+	while (session.played < 120) {
+		session.Play(5, 3);
+		recorder.Follow(session.history, session.checkpoints);
+	}
 	const Result first{90, 87, 0, {0, 1}};
 	recorder.Result(first);
-	session.Play(80);
-	recorder.Follow(session.history, session.checkpoints);
+	while (session.played < 200) {
+		session.Play(5, session.played + 5 == 200 ? 0 : 3);
+		recorder.Follow(session.history, session.checkpoints);
+	}
 	const Result second{190, 187, 1, {1, 0}};
 	recorder.Result(second);
-	session.Play(0, 0); // every played frame is final before the end
 	recorder.Finish({EndKind::Finished, {}}, session.checkpoints);
 	const Replay replay = Read(file);
 	CHECK(replay.games.size() == 2);
