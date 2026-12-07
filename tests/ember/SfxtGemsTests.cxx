@@ -128,7 +128,8 @@ TEST_CASE("two units and the spare bits pack into twelve bytes and back; zeros a
 	const gems::UnitBlock block{{Unit({1, 19}), Unit({10, 204, 1})}, 0x2A};
 	const gems::PackedBlock bytes = gems::Pack(block);
 	CHECK(gems::Unpack(bytes) == block);
-	CHECK(bytes[11] >> 2 == 0x2A); // the spare field is the block's last six bits
+	const unsigned lastSix = bytes[11] >> 2u;
+	CHECK(lastSix == 0x2Au); // the spare field is the block's last six bits
 	const gems::PackedBlock zeros{};
 	CHECK(gems::Unpack(zeros) == gems::UnitBlock{});
 	CHECK(gems::Pack(gems::UnitBlock{}) == zeros);
