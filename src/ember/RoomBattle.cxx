@@ -97,7 +97,7 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 	netplay_.emplace(stack_->Game(), kGameFlow, &NetplayLine);
 	netplay_->SetPromptSource(&PromptBits);
 	// The WIN of a game that may go on in place is this battle's to hold (game/MenuFlow's UPDATE task). The game's own
-	// Restart needs its address row; without it the offer is off and every game leaves as it did before the feature.
+	// Restart needs its address row, which is the process's: the ask is answered here, before any battle is bound.
 	rematchAvailable_ = netplay_->RestartAvailable();
 	sfxt::game::SetResultHold(rematchAvailable_ ? &PromptHeld : nullptr);
 	if (!rematchAvailable_)
@@ -229,9 +229,10 @@ void RoomBattle::Poll() {
 		replay_.Result(*result);
 		NoteResult(*result);
 	}
-	// The battle's own Restart (the frame's prompt decision in GameBattle's Advance) is the next game's start, and the
-	// one owner of that event is the battle's count, not a menu reading.
-	if (heldResult_ && netplay_->GamesInPlace() != static_cast<int>(gamesInPlace_) && !ended_) ContinueInPlace();
+	// The battle's own Restart (the frame's prompt decision in GameBattle's Advance) is the next game's start, once the
+	// frame it was posted at is confirmed: the same rule as the result, so no rollback reports a game that did not start
+	// and each restart is heard once.
+	if (heldResult_ && !ended_ && battle.TakeRestart()) ContinueInPlace();
 	if (const std::optional<Ending> ending = battle.TakeEnding()) ended_ = ending;
 	// The room hears the end once the main menu is back (the shell opens over it then), or at once for a match whose
 	// Versus never started.
@@ -322,8 +323,9 @@ void RoomBattle::ReportResult(const sfxt::battle::BattleResult& result, bool con
 
 bool RoomBattle::Holding() const {
 	// A live session keeps the WIN: its frames decide the prompt. If the other machine goes, the battle leaves as it did
-	// before a rematch existed (the session alone never releases on its own). Game thread: MenuFlow's UPDATE task.
-	return heldResult_.has_value() && netplay_ && netplay_->Session().Live() && netplay_->Prompt().Holding();
+	// before a rematch existed (the session alone never releases on its own). A replay's WIN is the recording's too, and
+	// no room result stands behind it. Game thread: MenuFlow's UPDATE task.
+	return netplay_ && netplay_->HoldsWin(heldResult_.has_value());
 }
 
 unsigned RoomBattle::RematchChoices() const {

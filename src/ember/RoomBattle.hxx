@@ -103,8 +103,8 @@ public:
 	unsigned RematchChoices() const override;
 	unsigned RematchDeclines() const override { return 0; } // SFxT's input carries no decline bit
 	unsigned GamesPlayedInPlace() const override { return gamesInPlace_; }
-	// Over the WIN of a game that may go on in place (game/MenuFlow's UPDATE task): the result is held and the prompt has
-	// not ended. Game thread, as the UPDATE task and Poll are.
+	// Over the WIN of a game that may go on in place (game/MenuFlow's UPDATE task): a live session's prompt has not
+	// ended, over the result this room took or over a replay's own WIN. Game thread, as the UPDATE task and Poll are.
 	bool Holding() const;
 	ember::game::LinkSample Sample() const override;
 	int DisconnectCountdownMs() const override;
@@ -128,7 +128,8 @@ private:
 	void Close(const sfxt::battle::Ending& ending);
 	// A game's result was taken: held over its WIN when the room offers the next game in place, else the match's end.
 	void NoteResult(const sfxt::battle::BattleResult& result);
-	// The battle's own Restart went through and the next game started: the held result is a game of this match.
+	// The battle's own Restart went through and the next game started, once GGPO confirmed it: the held result is a game
+	// of this match.
 	void ContinueInPlace();
 	// A game's result, to the room (a fighter's) or the watcher's count of the games its stream shows.
 	void ReportResult(const sfxt::battle::BattleResult& result, bool continued);

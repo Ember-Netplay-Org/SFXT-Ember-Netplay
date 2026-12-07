@@ -147,10 +147,13 @@ public:
 	// result is taken (RoomBattle): whether the room offers the next one in place.
 	const netplay::RematchPrompt& Prompt() const { return prompt_; }
 	void OfferRematch(bool offered) { prompt_.Result(offered); }
-	// The games this battle played in place after their results: one more each time a game's Restart went in.
-	int GamesInPlace() const { return gamesInPlace_; }
-	// The game's address row for the Restart is present: the WIN may be held for it. Absent, the offer is off (logged once).
-	bool RestartAvailable() const { return system_ && addresses_->objects.systemMessage.Present(); }
+	// The game's address row for the Restart is present: the WIN may be held for it. The row belongs to this process's
+	// address table, not to a bound battle (a room asks it at install, before any battle has loaded). Absent, the offer
+	// is off (logged once) and the game's own Restart would be refused.
+	bool RestartAvailable() const { return addresses_ && addresses_->objects.systemMessage.Present(); }
+	// The frame a Restart was posted at, once GGPO confirms it (the result watch's rule): the game that came after the
+	// held result. Once per game; a load before the posting frame takes the decision back until the replay posts it again.
+	std::optional<int> TakeConfirmedRestart(int lastConfirmedInput);
 	// The battle reports its end now (System vf9): the WIN is up.
 	bool FinishedNow() const { return game::BattleFinished(system_); }
 
@@ -198,8 +201,8 @@ private:
 	mutable BattleImages images_;     // HashSlot (Local) keeps the parts of the save it hashes, for DescribeDifference
 	ResultWatch result_;
 	netplay::RematchPrompt prompt_;
-	int gamesInPlace_ = 0;   // the games that restarted in this battle
-	int restartFrame_ = -1;  // the frame of the latest Restart (the one a Load may have to undo)
+	int restartFrame_ = -1;    // the frame of the last Restart (the one a Load may have to undo), -1 none
+	bool restartTaken_ = false; // that Restart was reported (once): the room does not hear it again
 
 	void* system_ = nullptr;
 	std::array<Slot, kMaxSlots> slots_{};

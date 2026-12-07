@@ -276,8 +276,9 @@ void ItsBytesAreKeptWhenAsked() {
 }
 
 // A Rematch both chose over a finished battle posts the game's own Restart once, on the decision frame; a load that
-// restores a frame before it re-arms the latch, so the replay of the decision posts it again, and the battle counts each
-// game. The frame's prompt words are the whole decision (netplay/RematchPrompt.hxx).
+// restores a frame before it re-arms the latch, so the replay of the decision posts it again. The continuation is a
+// decided event on the result's rule: the room takes it only once the frame the Restart was posted at is confirmed, and
+// once per restart. The frame's prompt words are the whole decision (netplay/RematchPrompt.hxx).
 void TheRestartIsEdgeTriggeredAndSurvivesARollback() {
 	FakeSfxt b;
 	GameBattle& game = b.Game();
@@ -291,16 +292,41 @@ void TheRestartIsEdgeTriggeredAndSurvivesARollback() {
 	const sfxt::netplay::BattleFrame frame = sfxt::netplay::BattleInputs(inputs, game.InputsIgnored(), false);
 	game.Advance(frame, FramePass::Live);
 	CHECK_EQ(b.RestartPosts(), 1);
-	CHECK_EQ(game.GamesInPlace(), 1);
-	// The same two choices on the next frames: the edge holds, no second Restart.
+	// The same two choices on the next frames: the edge holds, no second Restart and no second continuation.
 	game.Advance(frame, FramePass::Live);
 	game.Advance(frame, FramePass::Live);
 	CHECK_EQ(b.RestartPosts(), 1);
-	// A rollback before the decision frame undoes the edge; the replay of the frame posts it again, as the first time.
+	// GGPO has not confirmed the posting frame yet; a load at or before it takes the decision back.
+	CHECK(!game.TakeConfirmedRestart(58));
 	CHECK(game.Load(0));
+	CHECK(!game.TakeConfirmedRestart(1000));
+	// The replay of the frame posts it again, as the first time: one continuation for one restart, once.
 	game.Advance(frame, FramePass::Live);
 	CHECK_EQ(b.RestartPosts(), 2);
-	CHECK_EQ(game.GamesInPlace(), 2);
+	CHECK(!game.TakeConfirmedRestart(58)); // the frame confirms one input before it (IsConfirmedCheckpoint)
+	CHECK_EQ(game.TakeConfirmedRestart(59), 60);
+	CHECK(!game.TakeConfirmedRestart(1000));
+}
+
+// A room's next match binds a new battle: the last one's prompt and its decided Restart are not the new match's, so its
+// first held result cannot be read as a continuation.
+void ANewBattleStartsWithNoPromptAndNoRestart() {
+	FakeSfxt b;
+	GameBattle& game = b.Game();
+	Bind(b);
+	for (int frame = 0; frame < 60; ++frame) Play(game, frame);
+	game.OfferRematch(true);
+	b.SetFinished(true);
+	FrameInputs inputs = Scripted(61);
+	for (sfxt::netplay::SfxtInput& machine : inputs.machine) machine.prompt = sf4e::rematch::ChoiceBit;
+	game.Advance(sfxt::netplay::BattleInputs(inputs, game.InputsIgnored(), false), FramePass::Live);
+	CHECK_EQ(game.TakeConfirmedRestart(1000), 60); // the first battle's continuation
+	std::string why;
+	CHECK(game.Bind(b.System(), kSeed, &why)); // the next match's battle, as the room's launch binds it
+	CHECK(!game.TakeConfirmedRestart(100000));
+	CHECK(!game.Prompt().Due());
+	CHECK(!game.Prompt().Holding());
+	game.Unbind();
 }
 
 } // namespace
@@ -315,6 +341,7 @@ int main() {
 	AForgottenExtraIsCaughtAndNamed();
 	ItsBytesAreKeptWhenAsked();
 	TheRestartIsEdgeTriggeredAndSurvivesARollback();
+	ANewBattleStartsWithNoPromptAndNoRestart();
 	std::puts("game_battle_test: ok");
 	return 0;
 }
