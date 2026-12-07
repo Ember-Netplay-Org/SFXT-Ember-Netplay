@@ -20,9 +20,9 @@
 //   edition                      always kEdition (SFxT has none)
 //   size                         always 0
 //   seat payload (32 bytes)      the point's ten palette ids, then the partner's (20 bytes);
-//                                then both gem units, packed (gems::Pack, 12 bytes), whose ten
-//                                nine-bit slots leave six bits: the point's voice and the
-//                                partner's in the first four (two each), the last two unused
+//                                then the gem block (gems::Pack, 12 bytes): both units, and
+//                                in its six spare bits the point's voice and the partner's
+//                                (two bits each, the point's lowest), the last two unused
 //
 // Fighters, costumes and colours count from 0 (SfxtRoster.hxx, SfxtLook.hxx). A
 // team is valid when both fighters, costumes and colours exist and the two
@@ -51,8 +51,8 @@ namespace sfxte::picks {
 
 // The pick's `edition`, the library's default.
 constexpr int kEdition = 14;
-// The seat payload's size: one byte for each palette id of the two fighters, then the packed gem units (whose spare bits
-// hold the two voices).
+// The seat payload's size: one byte for each palette id of the two fighters, then the gem block (the units, and the two
+// voices in its spare bits).
 constexpr std::size_t kPaletteBytes = 2 * looks::kClusters;
 constexpr std::size_t kPayloadBytes = kPaletteBytes + gems::kPackedBytes;
 
@@ -95,8 +95,7 @@ sf4e::selection::SeatPayload ToPayload(const SeatTeam& seat);
 // kPayloadBytes long gives ten 0 ids, no units and Default voices; ValidSeat refuses it.
 SeatTeam FromSeat(const sf4e::selection::Pick& pick, const sf4e::selection::SeatPayload& payload);
 // The gem units a seat's payload carries (point, partner); none for a payload that is not kPayloadBytes long or whose
-// units do not unpack. The payload's spare bits (the voices) are ignored. What another member's board shows of the seat
-// (room::Member::seatPayload).
+// gem block does not unpack. What another member's board shows of the seat (room::Member::seatPayload).
 std::optional<gems::TeamUnits> UnitsIn(const sf4e::selection::SeatPayload& payload);
 
 bool ValidFighter(const SfxtFighter& fighter);

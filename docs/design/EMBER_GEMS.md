@@ -90,7 +90,8 @@ than the menu's backdrop so the game's art behind does not compete with the word
 - The pick carries each fighter's choice; the seat's payload carries both units as ids (12 bytes, `gems::Pack`), so
   every machine launches the same ids without anyone's save. `picks::ValidSeat` checks the payload under the table's
   rule at every boundary (member's send, the room's authority, each participant's entry). The same 12 bytes' six spare
-  bits, after the ten nine-bit slots, carry the two fighters' voices (SfxtPick; the payload's 32 bytes are full).
+  bits, after the ten nine-bit slots, are the block's `spare` field (`gems::UnitBlock`, packed and unpacked with the
+  units); SfxtPick keeps the two fighters' voices there (the payload's 32 bytes are full).
 - The launch writes each fighter's unit into chara info +0x50 (five u16 slots, 0xFFFF empty).
 
 ## 4. The shared library change, and why

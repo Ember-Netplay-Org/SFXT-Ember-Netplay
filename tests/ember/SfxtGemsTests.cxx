@@ -123,18 +123,19 @@ TEST_CASE("the table's rule says which choices a fighter may carry")
 	CHECK(static_cast<int>(Rule::Standard) == 0); // a table that never set it plays Standard
 }
 
-TEST_CASE("two units pack into twelve bytes and back; zeros are no gems; bytes Pack never writes are refused")
+TEST_CASE("two units and the spare bits pack into twelve bytes and back; zeros are no gems; a place past the table is refused")
 {
-	const gems::TeamUnits units{Unit({1, 19}), Unit({10, 204, 1})};
-	const gems::PackedUnits bytes = gems::Pack(units);
-	CHECK(gems::Unpack(bytes) == units);
-	const gems::PackedUnits zeros{};
-	CHECK(gems::Unpack(zeros) == gems::kNoUnits);
-	CHECK(gems::Pack(gems::kNoUnits) == zeros);
-	gems::PackedUnits stray = bytes;
-	stray[11] |= 0x80; // past the tenth slot
-	CHECK_FALSE(gems::Unpack(stray));
-	gems::PackedUnits past{};
+	const gems::UnitBlock block{{Unit({1, 19}), Unit({10, 204, 1})}, 0x2A};
+	const gems::PackedBlock bytes = gems::Pack(block);
+	CHECK(gems::Unpack(bytes) == block);
+	CHECK(bytes[11] >> 2 == 0x2A); // the spare field is the block's last six bits
+	const gems::PackedBlock zeros{};
+	CHECK(gems::Unpack(zeros) == gems::UnitBlock{});
+	CHECK(gems::Pack(gems::UnitBlock{}) == zeros);
+	gems::PackedBlock spare = bytes;
+	spare[11] ^= 0x80; // the spare field's last bit: the units stay as they were
+	CHECK(gems::Unpack(spare) == gems::UnitBlock{block.units, 0x0A});
+	gems::PackedBlock past{};
 	past[0] = 0xFF;
 	past[1] = 0x01; // place 511 - 1: past the table
 	CHECK_FALSE(gems::Unpack(past));

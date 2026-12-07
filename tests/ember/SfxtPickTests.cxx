@@ -406,6 +406,28 @@ TEST_CASE("a team's voices travel in the payload's gem block, point first, and 3
 	CHECK(read.units == seat.units);
 }
 
+TEST_CASE("a seat's payload is the same bytes on every copy: the palettes, the units' slots, the voices after them")
+{
+	// Replays and the other member's copy read these bytes: the layout may never move.
+	SeatTeam seat{Team(4, 9), {}};
+	seat.palettes[0] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+	seat.palettes[1] = {63, 63, 63, 63, 63, 63, 63, 63, 63, 63};
+	seat.units[0] = {1, gems::kNoGem, gems::kNoGem, gems::kNoGem, gems::kNoGem};   // gem 1: place 0, slot 0 holds 1
+	seat.units[1] = {gems::kNoGem, gems::kNoGem, gems::kNoGem, gems::kNoGem, 559}; // gem 559: place 261, slot 9 holds 262
+	seat.voices = {sfxt::game::Voice::Japanese, sfxt::game::Voice::English};
+	const sf4e::selection::SeatPayload payload = ToPayload(seat);
+	const std::array<std::uint8_t, kPayloadBytes> expected{
+		0, 1, 2, 3, 4, 5, 6, 7, 8, 9,              // the point's palette
+		63, 63, 63, 63, 63, 63, 63, 63, 63, 63,    // the partner's
+		0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0,           // bits 0-8: slot 0 = 1
+		0x0C,                                      // bits 80-87: slot 9 (bits 81-89) = 262 = 0x106, its bits 1 and 2
+		0x26};                                     // bits 88-95: slot 9's bit 8; voices at 90 (Japanese 1), 92 (English 2)
+	REQUIRE(payload.size() == kPayloadBytes);
+	for (std::size_t i = 0; i < kPayloadBytes; ++i) CHECK_MESSAGE(payload[i] == expected[i], "byte ", i);
+	CHECK(FromSeat(ToPick(seat.team), payload) == seat);
+	CHECK(UnitsIn(payload) == seat.units);
+}
+
 TEST_CASE("a seat is refused when its payload is not the team's palettes")
 {
 	SeatTeam seat{Team(4, 9), {}};

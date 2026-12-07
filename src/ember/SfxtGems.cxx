@@ -1,6 +1,7 @@
 #include "ember/SfxtGems.hxx"
 
 #include <algorithm>
+#include <cassert>
 #include <cstring>
 #include <string_view>
 
@@ -33,9 +34,10 @@ static_assert(IdsAscend(), "SfxtGemData.inc lists the gems in id order");
 constexpr std::size_t kGemCount = std::size(kGemRecords);
 // Nine bits per slot: 0 for an empty slot (so payload bytes of zeros carry no gems), else the gem's place in the table + 1.
 constexpr unsigned kSlotBits = 9;
-static_assert(2 * kUnitSlots * kSlotBits == kSpareBit, "the spare region starts after the slots");
+// The spare field's first bit: after the point's and the partner's five slots.
+constexpr unsigned kSpareBit = 2 * kUnitSlots * kSlotBits;
+static_assert(kSpareBit + kSpareBits == 8 * kPackedBytes, "ten slots and the spare field fill the packed bytes");
 static_assert(kGemCount < (1u << kSlotBits), "every gem's place + 1 fits a slot");
-static_assert(2 * kUnitSlots * kSlotBits <= 8 * kPackedBytes, "ten slots fit the packed bytes");
 
 std::optional<std::size_t> PlaceOf(std::uint16_t id)
 {
@@ -180,39 +182,45 @@ Choice Allowed(Rule rule, Choice choice)
 	return Allows(rule, choice) ? choice : Choice::None;
 }
 
-PackedUnits Pack(const TeamUnits& units)
+PackedBlock Pack(const UnitBlock& block)
 {
-	PackedUnits bytes{};
+	assert(block.spare >> kSpareBits == 0 && "the spare field has kSpareBits bits");
+	PackedBlock bytes{};
 	unsigned bit = 0;
-	for (const Unit& unit : units) {
+	const auto put = [&bytes, &bit](unsigned value, unsigned bits) {
+		for (unsigned b = 0; b < bits; ++b, ++bit)
+			if (value >> b & 1u) bytes[bit / 8] |= static_cast<std::uint8_t>(1u << (bit % 8));
+	};
+	for (const Unit& unit : block.units) {
 		for (const std::uint16_t id : unit) {
 			const std::optional<std::size_t> place = id == kNoGem ? std::nullopt : PlaceOf(id);
-			const unsigned value = place ? static_cast<unsigned>(*place) + 1 : 0;
-			for (unsigned b = 0; b < kSlotBits; ++b, ++bit)
-				if (value >> b & 1u) bytes[bit / 8] |= static_cast<std::uint8_t>(1u << (bit % 8));
+			put(place ? static_cast<unsigned>(*place) + 1 : 0, kSlotBits);
 		}
 	}
+	put(block.spare, static_cast<unsigned>(kSpareBits));
 	return bytes;
 }
 
-std::optional<TeamUnits> Unpack(std::span<const std::uint8_t> bytes)
+std::optional<UnitBlock> Unpack(std::span<const std::uint8_t> bytes)
 {
 	if (bytes.size() != kPackedBytes) return std::nullopt;
-	TeamUnits units = kNoUnits;
+	UnitBlock block;
 	unsigned bit = 0;
-	for (Unit& unit : units) {
+	const auto take = [&bytes, &bit](unsigned bits) {
+		unsigned value = 0;
+		for (unsigned b = 0; b < bits; ++b, ++bit) value |= static_cast<unsigned>(bytes[bit / 8] >> (bit % 8) & 1u) << b;
+		return value;
+	};
+	for (Unit& unit : block.units) {
 		for (std::uint16_t& id : unit) {
-			unsigned value = 0;
-			for (unsigned b = 0; b < kSlotBits; ++b, ++bit)
-				value |= static_cast<unsigned>(bytes[bit / 8] >> (bit % 8) & 1u) << b;
+			const unsigned value = take(kSlotBits);
 			if (value == 0) continue;
 			if (value > kGemCount) return std::nullopt;
 			id = kGemRecords[value - 1].id;
 		}
 	}
-	for (; bit < 8 * kPackedBytes; ++bit)
-		if (bytes[bit / 8] >> (bit % 8) & 1u) return std::nullopt;
-	return units;
+	block.spare = static_cast<std::uint8_t>(take(static_cast<unsigned>(kSpareBits)));
+	return block;
 }
 
 } // namespace sfxte::gems

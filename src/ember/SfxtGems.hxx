@@ -153,17 +153,20 @@ bool Allows(Rule rule, Choice choice);
 // The choice a table's rule turns `choice` into: itself where allowed, else None.
 Choice Allowed(Rule rule, Choice choice);
 
-// The two units as a seat's payload carries them: ten slots of nine bits each (0 for an empty slot, else the gem's
-// place in All() + 1, so bytes of zeros carry no gems), least significant bit first, the point's five slots then the
-// partner's. The slots use the block's first 90 bits; the last six are spare: Pack writes them zero and Unpack refuses
-// bytes with one set. A caller that puts its own use there (SfxtPick's voices) clears them before Unpack.
+// The two units as a seat's payload carries them, in a block of twelve bytes: ten slots of nine bits each (0 for an empty
+// slot, else the gem's place in All() + 1, so bytes of zeros carry no gems), least significant bit first, the point's
+// five slots then the partner's. The slots use the block's first 90 bits; the last six are the block's spare field,
+// which the block's user gives a meaning (SfxtPick: the two voices), bit 0 of `spare` in the block's bit 90.
 constexpr std::size_t kPackedBytes = 12;
-constexpr std::size_t kSpareBit = 2 * kUnitSlots * 9;            // 90: after the point's and the partner's five slots
-constexpr std::size_t kSpareBits = 8 * kPackedBytes - kSpareBit; // 6
-using PackedUnits = std::array<std::uint8_t, kPackedBytes>;
-PackedUnits Pack(const TeamUnits& units);
-// The units packed bytes hold; none for bytes Pack could not have written (a place past the table, bits past the
-// tenth slot set).
-std::optional<TeamUnits> Unpack(std::span<const std::uint8_t> bytes);
+constexpr std::size_t kSpareBits = 8 * kPackedBytes - 2 * kUnitSlots * 9; // 6
+struct UnitBlock {
+	TeamUnits units = kNoUnits;
+	std::uint8_t spare = 0; // kSpareBits bits
+	friend bool operator==(const UnitBlock&, const UnitBlock&) = default;
+};
+using PackedBlock = std::array<std::uint8_t, kPackedBytes>;
+PackedBlock Pack(const UnitBlock& block);
+// The block packed bytes hold; none for bytes Pack could not have written (a slot naming a place past the table).
+std::optional<UnitBlock> Unpack(std::span<const std::uint8_t> bytes);
 
 } // namespace sfxte::gems
