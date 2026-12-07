@@ -178,10 +178,9 @@ const char* ReadResult(std::string_view payload, Replay* replay)
 		!reader.Signed(&result.roundsWon[0]) || !reader.Signed(&result.roundsWon[1]) || reader.Left() || result.winnerSide < -1 ||
 		result.winnerSide > 1)
 		return "a result record that does not read";
-	// One per game, in the order the games ended, each within the frames written before it.
+	// One per game, in the order the games ended.
 	const int after = replay->games.empty() ? -1 : replay->games.back().stateFrame;
-	if (result.stateFrame <= after || static_cast<std::size_t>(result.stateFrame) > replay->frames.size())
-		return "a result out of order or past the frames";
+	if (result.stateFrame <= after) return "a result out of order";
 	replay->games.push_back(result);
 	return nullptr;
 }

@@ -93,6 +93,7 @@ FakeProcess::FakeProcess() : driver_(std::make_unique<Driver>()) {
 	a_.objects.matchDirector = match;
 	a_.objects.timeDirector = time;
 	a_.objects.soundActor = sound;
+	a_.objects.systemMessage = system;
 	a_.flow.fightScene = fightScene;
 	a_.rng.emRandom = vtables_.Add({nullptr});
 	a_.rng.emRandomSingleton = Global{vtables_.Add({nullptr}).va}; // a word of the fake image: the singleton's seed
