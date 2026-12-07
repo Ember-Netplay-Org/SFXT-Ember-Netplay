@@ -246,6 +246,7 @@ void ARollbackThatTakesASoundBackStopsIt() {
 // the parked and lets the released play out.
 void ThePlayingOutListHoldsTheReleasedAndTheParked() {
 	FakeActor actor;
+	actor.lengths = {600}; // a hit that ends by itself: released, it plays out (one without a length is kept and stopped)
 	SoundStubs sounds(actor);
 	const SoundStubState before = sounds.State();
 	{
