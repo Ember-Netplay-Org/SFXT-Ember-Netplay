@@ -241,10 +241,12 @@ TEST_CASE("what is not a replay this build reads is refused")
 		const std::size_t voice = json.find("\"voice\":", point);
 		REQUIRE(voice != std::string::npos);
 		REQUIRE(json[voice - 1] == ',');
+		// The JSON's keys are sorted, so the first voice is side 1's partner's ("partner" before "point").
 		json.erase(voice - 1, 10); // the comma, "voice": and its one-digit value
 		Header header;
 		CHECK(HeaderFromJson(json, &header));
-		CHECK(header.launch.teams[0].point.voice == sfxt::game::Voice::Default);
+		CHECK(header.launch.teams[0].partner.voice == sfxt::game::Voice::Default);
+		CHECK(header.launch.teams[0].point.voice == sfxt::game::Voice::Japanese);
 	}
 	SUBCASE("a fighter's voice the game does not have is refused")
 	{
