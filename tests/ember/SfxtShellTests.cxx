@@ -20,6 +20,8 @@
 #include "netplay/AccountRoutes.hxx"
 #include "common/RandomPool.hxx" // resolveStage takes one
 #include "netplay/SettingsStore.hxx"
+#include "ui/GameMenu.hxx"
+#include "ui/MenuRows.hxx"
 #include "ui/NameMarks.hxx"
 
 #include <algorithm>
@@ -57,6 +59,24 @@ picks::SfxtTeam Team(int point, int partner)
 }
 
 } // namespace
+
+// The Gems rule's last choice is the interface's word Off, so a row that guessed a switch from its value would flip
+// forward from Off, where there is no further choice, and stay there (HouseWD, 2026-12-07). The row carries the rule's
+// choices, so it is a choice row on every choice and each can be picked again.
+TEST_CASE("the Gems rule row is a list of its choices, Off included, never a switch")
+{
+	const ember::GameRule* rule = ember::Catalog().gameRule;
+	REQUIRE(rule != nullptr);
+	REQUIRE(rule->choiceCount == 3);
+	CHECK(std::string(rule->choices[2]) == sf4e::loc::T("common.off"));
+	for (std::uint8_t choice = 0; choice < rule->choiceCount; ++choice) {
+		const sf4e::ui::MenuEntry row = sf4e::ui::GameRuleRow(*rule, choice, true, "");
+		CHECK(row.choices.size() == 3);
+		CHECK(row.chosen == "#" + std::to_string(choice));
+		CHECK_FALSE(sf4e::ui::MenuValueIsToggle(row));
+	}
+	CHECK(sf4e::ui::MenuValueIsToggle(sf4e::ui::Value("wired", "Wired players only", sf4e::loc::T("common.off"), "")));
+}
 
 TEST_CASE("the catalog is usable and holds the whole roster")
 {
