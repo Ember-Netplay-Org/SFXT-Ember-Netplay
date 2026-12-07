@@ -469,8 +469,8 @@ private:
 		if (timer_.Late(180) && GetTickCount64() > readyNotBeforeMs_ + 180000) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
 	}
 
-	// Over a WIN held for the post-match prompt (a table with Instant rematch), Rematch with the same pick, once per game,
-	// as a player presses it there: both copies' choices go on in place. A game that went on in place counts as a match.
+	// Over a WIN held for the post-match prompt (a table with Instant rematch), Rematch with the same pick once the prompt
+	// is up (the WIN screen), once per game, as a player presses it there: both copies' choices go on in place. A game that went on in place counts as a match.
 	void RematchOverHeldWin(const Snapshot& now) {
 		const RoomBattle& battle = RoomBattles();
 		if (battle.GamesPlayedInPlace() > inPlace_) {
@@ -478,7 +478,7 @@ private:
 			++played_;
 			sfxt::Log("dev room: match %d of %d live (in place)", played_, plan_.matches);
 		}
-		if (!battle.ResultHeld() || played_ >= plan_.matches || rematchSentFor_ == played_) return;
+		if (!battle.ResultHeld() || !battle.ResultScreenShown() || played_ >= plan_.matches || rematchSentFor_ == played_) return;
 		rematchSentFor_ = played_;
 		commands::Ready ready;
 		ready.generation = now.session.generation;
