@@ -1323,7 +1323,13 @@ and keeps driving the battle (neutral input) until `BattleGone`.
   row, or drops the peer, the other machine has left first and the outro plays on alone (its frames read no input).
 - **This machine's pad** is the director's slot 0 as the game reads it on every machine (the launch gives slot 0 the
   first device); GGPO hands it to the side the machine plays. `PadSource` (lab builds: `SFXT_NETPLAY_BOT`, LabBot)
-  replaces it for the R3 runs.
+  replaces it for the R3 runs. The library's `Input::AssignToSide` at match binding points menu pad entry 0 at the
+  player's device (`SfxtInput::AssignToSide`, the resolution in `src/sfxt/GameDevices`): the device that last moved
+  Ember's menu by navigation (`MenuNavigation`: menu keys against the pad's menu buttons, typing not counted), else the
+  selected pad. The module remembers the keyboard the game read a press on across frames without one, and adopting a pad
+  forgets it; the room's `ReleaseFromSide` restores the entry and the bind re-applies the remembered device. With no
+  keyboard press to name, the entry stays as it is and the match plays on. Fast boot's boot-time pick gave the entry a
+  pad, and the launch skips the game's title press that would have named the player's device.
 - **`battle/BattleStack`** composes the battle hooks and GameBattle once per process as the lab does (the lab keeps its
   own composition for now). **`game/FrameLimiter`** is the frame end's one owner for every battle owner (the overlay's
   fallback draw first); it has no `LimiterSleepMs` (the game layer may not include the library's pacing header): the

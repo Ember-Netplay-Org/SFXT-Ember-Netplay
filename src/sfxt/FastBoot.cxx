@@ -1,10 +1,10 @@
 #include "FastBoot.hxx"
 
 #include "../game/CodeWrite.hxx"
+#include "GameDevices.hxx"
 
 #include <windows.h>
 
-#include <cctype>
 #include <cstring>
 
 namespace sfxt::fastboot {
@@ -78,17 +78,14 @@ int PickPad(const int (&devices)[4]) {
 }
 
 int PickDevice(const std::vector<Device>& devices) {
-	auto has = [](std::string name, const char* part) {
-		for (char& c : name) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-		return name.find(part) != std::string::npos;
-	};
 	for (size_t i = 0; i < devices.size(); ++i) {
 		if (devices[i].connected && devices[i].pressedLast) return static_cast<int>(i);
 	}
 	int first = -1;
 	for (size_t i = 0; i < devices.size(); ++i) {
 		if (!devices[i].connected) continue;
-		if (!has(devices[i].className, "keyboard") && !has(devices[i].className, "mouse")) return static_cast<int>(i);
+		if (!devices::KeyboardClass(devices[i].className.c_str()) && !devices::ClassNameHas(devices[i].className.c_str(), "mouse"))
+			return static_cast<int>(i);
 		if (first < 0) first = static_cast<int>(i);
 	}
 	return first;
