@@ -53,7 +53,7 @@ void Bind(FakeSfxt& b, int slots = 10) {
 
 // The live frame as a session plays it: the inputs shaped by whether the frame reads them.
 void Play(GameBattle& game, int frame) {
-	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), game.InputsIgnored(), sfxt::netplay::DecidedBy(Scripted(frame), frame)),
+	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), game.InputsIgnored(), sfxt::netplay::DecidedBy(Scripted(frame))),
 		FramePass::Live);
 }
 
@@ -128,7 +128,7 @@ void AFailedStepLatchesAndTheGameIsNeverCalledAgain() {
 	const int updates = b.updates;
 	CHECK(!game.Save(1, frame));
 	CHECK(!game.Load(1));
-	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), false, sfxt::netplay::DecidedBy(Scripted(frame), frame)), FramePass::Live);
+	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), false, sfxt::netplay::DecidedBy(Scripted(frame))), FramePass::Live);
 	game.AfterFrame();
 	CHECK(clock.steps.empty());
 	CHECK_EQ(b.updates, updates);

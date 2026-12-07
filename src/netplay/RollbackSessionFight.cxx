@@ -169,6 +169,7 @@ public:
 		int frame = -1;
 		return ggpo_get_last_confirmed_frame(Ggpo(), &frame) == GGPO_OK ? frame : -1;
 	}
+	bool InputsIn(int frame) const override { return LastConfirmed() >= frame; }
 	std::optional<Rift> ReadRift() const override
 	{
 		GGPONetworkStats stats{};

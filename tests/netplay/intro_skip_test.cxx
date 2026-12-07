@@ -1,140 +1,91 @@
-// The intro's skip as netplay decides it (src/netplay/IntroSkipPrompt.hxx, game/battle/IntroSkip): both playing
-// machines must ask, each ask is stamped with the frame it was made on, the decision waits kIntroSkipConfirmLag frames
-// past every ask, and the prompt bits never reach the game's pads. The wait is what makes a decision safe on frames the
-// game ignores: a predicted prompt is a copy of the machine's last real input, which carries its real stamp, and GGPO's
-// prediction window bounds how stale that copy can be, so both machines decide alike.
+// The intro's skip as netplay decides it (src/netplay/IntroSkipPrompt.hxx, ConfirmedPrompts.hxx, game/battle/IntroSkip):
+// both playing machines must ask, a frame carrying this machine's ask plays on confirmed inputs only, and the prompt
+// bits never reach the game's pads. On a frame the game ignores the other machine's word may be any stale guess of
+// GGPO's; the two rules leave no frame where that guess decides.
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
-#include "netplay/IntroSkipPrompt.hxx"
+#include "netplay/ConfirmedPrompts.hxx"
 
-#include <algorithm>
-#include <array>
 #include <cstdint>
-#include <utility>
 
 using sfxt::netplay::BattleFrame;
 using sfxt::netplay::BattleInputs;
 using sfxt::netplay::DecidedBy;
 using sfxt::netplay::FrameInputs;
-using sfxt::netplay::IntroSkipAsked;
 using sfxt::netplay::IntroSkipDecision;
-using sfxt::netplay::kIntroSkipConfirmLag;
 using sfxt::netplay::kPromptSkipIntro;
-using sfxt::netplay::SkipIntroPrompt;
-using sfxt::netplay::SkipIntroStamp;
+using sfxt::netplay::SentPrompts;
 
 namespace {
 
-// One machine's view of a frame: its own prompt and the other's (real or predicted).
-struct View {
-	std::uint32_t p1 = 0, p2 = 0;
-};
-
-FrameInputs Synced(const View& view, std::uint16_t pad = 0)
+FrameInputs Synced(std::uint32_t p1, std::uint32_t p2, std::uint16_t pad = 0)
 {
 	FrameInputs inputs;
 	inputs.machine[0].pad[0] = pad;
 	inputs.machine[1].pad[0] = pad;
-	inputs.machine[0].prompt = view.p1;
-	inputs.machine[1].prompt = view.p2;
+	inputs.machine[0].prompt = p1;
+	inputs.machine[1].prompt = p2;
 	return inputs;
 }
 
-// What a machine holds on `frame` in a two-machine session over a link whose peer is kWindow frames behind at worst: its
-// own ask is real from its ask frame; the peer's is its last received input, so the peer's real ask from
-// `ask + kWindow` on and nothing before it.
-constexpr int kWindow = 8; // GGPO_MAX_PREDICTION_FRAMES (ggponet.h), tied to the wait by RollbackSession.cxx
-
-int OwnAt(int askFrame, int frame) { return frame >= askFrame ? static_cast<int>(SkipIntroPrompt(static_cast<std::uint32_t>(askFrame))) : 0; }
-int PeerAt(int askFrame, int frame)
-{
-	return frame - kWindow >= askFrame ? static_cast<int>(SkipIntroPrompt(static_cast<std::uint32_t>(askFrame))) : 0;
-}
+std::uint32_t Ask(bool asked) { return asked ? kPromptSkipIntro : 0; }
 
 } // namespace
 
-TEST_CASE("an ask carries the frame it was made on")
-{
-	const std::uint32_t prompt = SkipIntroPrompt(1234);
-	CHECK((prompt & kPromptSkipIntro) != 0);
-	CHECK_EQ(SkipIntroStamp(prompt), 1234);
-	// The stamp's bits clear of the library's rematch bits.
-	CHECK_EQ(prompt & 0x20000000u, 0u);
-	CHECK_EQ(prompt & 0x40000000u, 0u);
-}
-
 TEST_CASE("the intro's skip needs both machines' ask")
 {
-	CHECK(IntroSkipAsked(Synced({SkipIntroPrompt(5), SkipIntroPrompt(8)})));
-	CHECK_FALSE(IntroSkipAsked(Synced({SkipIntroPrompt(5), 0})));
-	CHECK_FALSE(IntroSkipAsked(Synced({0, SkipIntroPrompt(8)})));
+	CHECK(IntroSkipDecision(Synced(kPromptSkipIntro, kPromptSkipIntro)));
+	CHECK_FALSE(IntroSkipDecision(Synced(kPromptSkipIntro, 0)));
+	CHECK_FALSE(IntroSkipDecision(Synced(0, kPromptSkipIntro)));
+	CHECK_FALSE(IntroSkipDecision(Synced(0, 0)));
+	// The ask's bit clear of the library's rematch bits.
+	CHECK_EQ(kPromptSkipIntro & 0x60000000u, 0u);
 }
 
-TEST_CASE("both asks on different frames decide exactly kIntroSkipConfirmLag past each")
+TEST_CASE("a frame this machine asks on plays on confirmed inputs; one it does not ask on never waits")
 {
-	// P1 asked at 5, P2 at 8: the younger ask is P2's, so frame 17 is not enough and 18 is.
-	const View real{SkipIntroPrompt(5), SkipIntroPrompt(8)};
-	CHECK_FALSE(IntroSkipDecision(Synced(real), 8 + kIntroSkipConfirmLag - 1));
-	CHECK(IntroSkipDecision(Synced(real), 8 + kIntroSkipConfirmLag));
-	// Before P2's ask arrived, P1's view holds a prediction of P2 with no ask: no skip.
-	const View beforeSecondAsk{SkipIntroPrompt(5), 0};
-	for (int frame = 0; frame < 8 + kIntroSkipConfirmLag; ++frame) CHECK_FALSE(IntroSkipDecision(Synced(beforeSecondAsk), frame));
+	SentPrompts sent;
+	sent.Sent(12, kPromptSkipIntro | 0x10u); // played on frame 12 (added on 10 at delay 2)
+	sent.Sent(13, 0x10u);                     // another bit: no decision reads it
+	CHECK(sent.Deciding(12));
+	CHECK_FALSE(sent.Deciding(13));
+	CHECK_FALSE(sent.Deciding(11)); // nothing sent for it: the delay's first frames
+	CHECK_FALSE(sent.Deciding(12 + 16)); // a frame the ring has not reached reads none, not frame 12's word
 }
 
-TEST_CASE("both machines decide alike on every frame across GGPO's prediction window")
+TEST_CASE("both machines decide alike whatever GGPO guessed for an unconfirmed frame")
 {
-	const std::array<std::pair<int, int>, 3> asks{{{5, 8}, {3, 60}, {0, 0}}};
-	for (const auto& [askA, askB] : asks) {
-		const int later = (std::max)(askA, askB);
-		for (int frame = 0; frame <= later + kIntroSkipConfirmLag + 2 * kWindow; ++frame) {
-			// P1's machine: its own ask real, P2's real or its last received input; P2's machine the mirror image.
-			const FrameInputs fromP1 = Synced({static_cast<std::uint32_t>(OwnAt(askA, frame)),
-			                                   static_cast<std::uint32_t>(PeerAt(askB, frame))});
-			const FrameInputs fromP2 = Synced({static_cast<std::uint32_t>(PeerAt(askA, frame)),
-			                                   static_cast<std::uint32_t>(OwnAt(askB, frame))});
-			CHECK_EQ(IntroSkipDecision(fromP1, frame), IntroSkipDecision(fromP2, frame));
-			if (frame < later + kIntroSkipConfirmLag) CHECK_FALSE(IntroSkipDecision(fromP1, frame));
-			else CHECK(IntroSkipDecision(fromP1, frame));
+	// Each machine's own ask, the other's real word and whatever stale word GGPO hands for it: a machine whose own word
+	// asks plays the frame on confirmed inputs (the real word); one whose word does not may read any guess.
+	for (int a = 0; a < 2; ++a) {
+		for (int b = 0; b < 2; ++b) {
+			for (int guessOfB = 0; guessOfB < 2; ++guessOfB) {
+				for (int guessOfA = 0; guessOfA < 2; ++guessOfA) {
+					const std::uint32_t seenByA = a ? Ask(b) : Ask(guessOfB);
+					const std::uint32_t seenByB = b ? Ask(a) : Ask(guessOfA);
+					const bool onA = IntroSkipDecision(Synced(Ask(a), seenByA));
+					const bool onB = IntroSkipDecision(Synced(seenByB, Ask(b)));
+					CHECK_EQ(onA, onB);
+					CHECK_EQ(onA, a && b);
+				}
+			}
 		}
 	}
 }
 
-TEST_CASE("one player's ask leaves the intro playing")
-{
-	const View one{SkipIntroPrompt(5), 0};
-	for (int frame = 0; frame < 200; ++frame) CHECK_FALSE(IntroSkipDecision(Synced(one), frame));
-}
-
-TEST_CASE("the stamp's arithmetic wraps at 16 bits")
-{
-	// Asked at 65530 and 65533; frame 65543 is 10 past the later ask (65543 & 0xFFFF = 7).
-	const View asks{SkipIntroPrompt(65530), SkipIntroPrompt(65533)};
-	CHECK_FALSE(IntroSkipDecision(Synced(asks), 65542));
-	CHECK(IntroSkipDecision(Synced(asks), 65543));
-	CHECK(IntroSkipDecision(Synced(asks), 7));
-}
-
-TEST_CASE("asks on both sides of the stamp's wrap wait for the younger one")
-{
-	// Asked at 65535 and 2 (65538 wrapped): the younger ask is 2, so frame 12 is its tenth, and 11 is not.
-	const View asks{SkipIntroPrompt(65535), SkipIntroPrompt(65538)};
-	CHECK_FALSE(IntroSkipDecision(Synced(asks), 65547));
-	CHECK(IntroSkipDecision(Synced(asks), 65548));
-}
-
 TEST_CASE("the prompt bits never reach the game's pads, and an ignored frame's pads are zero")
 {
-	const FrameInputs synced = Synced({SkipIntroPrompt(5), SkipIntroPrompt(8)}, 0x0010);
-	const BattleFrame played = BattleInputs(synced, true, DecidedBy(synced, 8 + kIntroSkipConfirmLag));
+	const FrameInputs synced = Synced(kPromptSkipIntro, kPromptSkipIntro, 0x0010);
+	const BattleFrame played = BattleInputs(synced, true, DecidedBy(synced));
 	CHECK(played.decisions.introSkip);
 	for (const sfxt::netplay::SfxtInput& machine : played.inputs.machine) {
 		CHECK_EQ(machine.prompt, 0u);
 		CHECK_EQ(machine.pad[0], 0);
 	}
-	const FrameInputs asking = Synced({SkipIntroPrompt(5), 0}, 0x0010);
-	const BattleFrame fighting = BattleInputs(asking, false, DecidedBy(asking, 30));
+	const FrameInputs asking = Synced(kPromptSkipIntro, 0, 0x0010);
+	const BattleFrame fighting = BattleInputs(asking, false, DecidedBy(asking));
 	CHECK_FALSE(fighting.decisions.introSkip);
 	for (const sfxt::netplay::SfxtInput& machine : fighting.inputs.machine) {
 		CHECK_EQ(machine.prompt, 0u);

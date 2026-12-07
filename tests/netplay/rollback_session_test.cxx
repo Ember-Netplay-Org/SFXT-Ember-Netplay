@@ -222,28 +222,32 @@ void LosesThePeer()
 	}
 }
 
-// Both players ask for the intro's skip, at frames 5 and 8: the two battles skip it from the same frame, the later ask
-// plus the wait (netplay/IntroSkipPrompt.hxx), through the session's stamped prompt.
+// Both players ask for the intro's skip, at frames 5 and 8, over a link slower than the input delay: each machine runs
+// ahead of the other's inputs through the whole intro, so GGPO's guess of the other's prompt never ends there by itself
+// (netplay/ConfirmedPrompts.hxx). The two battles still skip it from the same frame, the one the later ask is played on.
 void SkipsTheIntroTogether()
 {
-	SessionPair pair(kCleanLink, 2, 2);
+	constexpr int kDelay = 2;
+	SessionPair pair(kCleanLink, kDelay, kDelay);
 	pair.Synchronize();
 	CHECK(pair.RunTo(5, std::chrono::seconds(10)));
-	pair.sessions[0].WantIntroSkip(5);
-	CHECK(pair.RunTo(8, std::chrono::seconds(10)));
-	pair.sessions[1].WantIntroSkip(8);
+	pair.sessions[0].WantIntroSkip();
 	constexpr int kLater = 8;
-	CHECK(pair.RunTo(kLater + kIntroSkipConfirmLag + 30, std::chrono::seconds(20)));
+	CHECK(pair.RunTo(kLater, std::chrono::seconds(10)));
+	pair.sessions[1].WantIntroSkip();
+	CHECK(pair.RunTo(kLater + 30, std::chrono::seconds(20)));
 	CHECK(!pair.sessions[0].Failed() && !pair.sessions[1].Failed());
 	const int first[2] = {pair.games[0].FirstIntroSkipFrame(), pair.games[1].FirstIntroSkipFrame()};
-	CHECK(first[0] >= 0);
+	CHECK_EQ(first[0], kLater + kDelay);
 	CHECK_EQ(first[0], first[1]);
-	CHECK(first[0] >= kLater + kIntroSkipConfirmLag);
 	CHECK_EQ(pair.games[0].IntroSkips(), pair.games[1].IntroSkips());
 	CHECK_EQ(pair.games[0].InputViolations(), 0);
 	CHECK_EQ(pair.games[1].InputViolations(), 0);
-	std::printf("intro: both asked (5, 8); skipped from frame %d on both, %d frames played with it\n", first[0],
-		pair.games[0].IntroSkips());
+	CHECK(pair.Settle(kLater + 30));
+	CHECK(pair.checkpoints[0] == pair.checkpoints[1]);
+	CHECK(pair.inputs[0] == pair.inputs[1]);
+	std::printf("intro: both asked (5, 8); skipped from frame %d on both, %d frames played with it, %llu held\n", first[0],
+		pair.games[0].IntroSkips(), static_cast<unsigned long long>(pair.sessions[0].GetStats().stalls));
 }
 
 // GGPO's synctest backend replays 3 frames every frame and compares the
