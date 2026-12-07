@@ -25,10 +25,17 @@ struct FakeObject {
 	int pressed = 0;
 };
 
+// MSVC's x86 RTTI type descriptor: the type_info vtable, a spare word, then the decorated name itself (inline, at +8).
+struct FakeTypeDescriptor {
+	void* vftable;
+	void* spare;
+	char name[64];
+};
+
 struct FakeClass {
-	void* typeDescriptor[3]; // the class name pointer sits at byte +8
+	FakeTypeDescriptor typeDescriptor;
 	void* locator[4];        // byte +12 points at the type descriptor
-	void* vtable[10];        // slot 0 is the word before the vtable pointer (the locator)
+	void* vtable[11];        // [0] is the word before the vtable pointer (the locator); slot n is [n + 1]
 };
 
 int __fastcall FakeStatus(void* self, void*) { return static_cast<FakeObject*>(self)->status; }
@@ -36,11 +43,11 @@ std::uint32_t __fastcall FakePressed(void* self, void*) { return static_cast<std
 
 void MakeClass(FakeClass& type, const char* name) {
 	std::memset(&type, 0, sizeof type);
-	type.typeDescriptor[2] = const_cast<char*>(name);
-	type.locator[3] = type.typeDescriptor;
+	std::strncpy(type.typeDescriptor.name, name, sizeof type.typeDescriptor.name - 1);
+	type.locator[3] = &type.typeDescriptor;
 	type.vtable[0] = type.locator;
-	type.vtable[7] = reinterpret_cast<void*>(&FakeStatus);
-	type.vtable[9] = reinterpret_cast<void*>(&FakePressed);
+	type.vtable[1 + 7] = reinterpret_cast<void*>(&FakeStatus);
+	type.vtable[1 + 9] = reinterpret_cast<void*>(&FakePressed);
 }
 
 void MakeObject(FakeObject& object, FakeClass& type, int status = 0, int pressed = 0) {
@@ -148,7 +155,7 @@ void FightEntry() {
 	CHECK_EQ(pads.Devices().Count(), 8);
 	CHECK(pads.Devices().At(5).keyboard && pads.Devices().At(7).keyboard);
 	CHECK(!pads.Devices().At(0).keyboard);
-	CHECK(DeviceConnected(&fake.pad0) && !DeviceConnected(&fake.keyboardA));
+	CHECK(DeviceConnected(&fake.pad0) && DeviceConnected(&fake.keyboardA)); // status 0: readable
 	fake.keyboardA.status = -1;
 	CHECK(!DeviceConnected(&fake.keyboardA));
 	fake.keyboardA.status = 0;
