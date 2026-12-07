@@ -55,8 +55,11 @@
 // push-out above ignored that, so a loop, which never ends, became the oldest stub of its category and was pushed out; its
 // real sound was released, the game's later Stop of its handle reached nothing, and it played on. Now HoldsItsPlayer is the one
 // rule: a full category pushes out the oldest stub the Actor could take, and when there is none the Play fails (handle 0), as
-// the Actor's does; PlayOverEnded uses the same rule. A released sound whose stub had no length cannot end by itself, so it is
-// never let go of unstopped (KeepNewestReleased) and EndNetplay stops it. And a Stop reaches the real sound wherever it is: a
+// the Actor's does; PlayOverEnded uses the same rule. That is the picker's "never a held player" half only: its other half
+// (a busy player is taken only when its priority is not above the new one's) stays with the real Actor's Play in Sync, as
+// before. A released sound whose stub had no length (a loop of priority 0 or more, or a cue the backend could not read)
+// cannot end by itself, so it stays listed (at most kEndlessKept; past that the oldest is stopped, as the Actor would steal
+// its player) and EndNetplay stops it. And a Stop reaches the real sound wherever it is: a
 // stub already gone (pushed out, ended) records the stop by its handle, and Sync applies every stop to the real, parked and
 // released sounds that follow that handle. This changes stub handles and Play answers, which both machines of a room keep in
 // step: a build with it cannot play against one without it.
@@ -461,6 +464,8 @@ public:
 	void Restore(const SoundStubState& state) { state_ = state; }
 
 	// A new battle: nothing carries over.
+	// A new battle: every list is forgotten without a stop. A battle's sounds are stopped by its EndNetplay; a Stop here
+	// could reach an Actor that went with the battle before (freed).
 	void Reset() {
 		state_ = {};
 		real_sounds_.clear();
@@ -507,30 +512,41 @@ private:
 	template <class Match> std::vector<PlayingOut>::iterator FindPlayingOut(PlayingOut::Why why, Match match) {
 		return std::find_if(playingOut_.begin(), playingOut_.end(), [&](const PlayingOut& p) { return p.why == why && match(p.sound); });
 	}
-	// Stops the real sound that matches, wherever it is: started, parked or released.
+	// Stops every real sound that matches, wherever it is: started, parked or released. Every one: a rollback can leave a
+	// sound of a timeline it took back under the same stub handle as the live one.
 	template <class Match> void StopFollower(Match match) {
-		auto real = std::find_if(real_sounds_.begin(), real_sounds_.end(), match);
-		if (real != real_sounds_.end()) {
-			real_.Stop(real->args.actor, real->handle);
-			real_sounds_.erase(real);
-			++counts_.stopped;
-			return;
-		}
-		auto held = std::find_if(playingOut_.begin(), playingOut_.end(), [&](const PlayingOut& p) { return match(p.sound); });
-		if (held == playingOut_.end()) return;
-		real_.Stop(held->sound.args.actor, held->sound.handle);
-		playingOut_.erase(held);
-		++counts_.stopped;
+		for (auto real = real_sounds_.begin(); real != real_sounds_.end();)
+			if (match(*real)) {
+				real_.Stop(real->args.actor, real->handle);
+				real = real_sounds_.erase(real);
+				++counts_.stopped;
+			} else ++real;
+		for (auto held = playingOut_.begin(); held != playingOut_.end();)
+			if (match(held->sound)) {
+				real_.Stop(held->sound.args.actor, held->sound.handle);
+				held = playingOut_.erase(held);
+				++counts_.stopped;
+			} else ++held;
 	}
-	// The released that end by themselves beyond the newest kReleasedKept are let go (they play out, unlisted); one that
-	// never ends is not.
+	// The released that end by themselves beyond the newest kReleasedKept are let go (they play out, unlisted); those that
+	// never end beyond the newest kEndlessKept are stopped, the oldest first (the Actor would have stolen their players).
 	void KeepNewestReleased() {
-		const auto endsItself = [](const PlayingOut& p) { return p.why == PlayingOut::Why::Released && p.ends == PlayingOut::Ends::Itself; };
-		size_t released = static_cast<size_t>(std::count_if(playingOut_.begin(), playingOut_.end(), endsItself));
-		for (auto p = playingOut_.begin(); released > kReleasedKept && p != playingOut_.end();)
-			if (endsItself(*p)) {
+		const auto released = [](PlayingOut::Ends ends) {
+			return [ends](const PlayingOut& p) { return p.why == PlayingOut::Why::Released && p.ends == ends; };
+		};
+		LetGoOldest(released(PlayingOut::Ends::Itself), kReleasedKept, false);
+		LetGoOldest(released(PlayingOut::Ends::Never), kEndlessKept, true);
+	}
+	template <class Which> void LetGoOldest(Which which, size_t kept, bool stop) {
+		size_t listed = static_cast<size_t>(std::count_if(playingOut_.begin(), playingOut_.end(), which));
+		for (auto p = playingOut_.begin(); listed > kept && p != playingOut_.end();)
+			if (which(*p)) {
+				if (stop) {
+					real_.Stop(p->sound.args.actor, p->sound.handle);
+					++counts_.stopped;
+				}
 				p = playingOut_.erase(p);
-				--released;
+				--listed;
 			} else ++p;
 	}
 	std::vector<Sound>::const_iterator FindStub(void* actor, uint32_t handle) const {
@@ -597,6 +613,7 @@ private:
 		uint32_t from = 0, to = 0;
 	} swap_;
 	static constexpr size_t kReleasedKept = 32;
+	static constexpr size_t kEndlessKept = 16;
 	static constexpr uint32_t kTailTicks = 30; // PlayOverEnded: how long after its stub's end a real sound may still play
 	Counts counts_;
 	std::vector<bool> kept_, matched_; // Sync's scratch

@@ -222,6 +222,21 @@ void EndingTheNetplayStopsAnEndlessReleasedSound() {
 	CHECK(sim.sounds.PlayingOutSounds().empty());
 }
 
+// Past kEndlessKept (16) the oldest endless released sound is stopped, as the Actor would steal its player: the list of
+// sounds that never end stays bounded.
+void TheOldestEndlessReleasedPastTheCapIsStopped() {
+	Sim sim;
+	std::vector<uint32_t> reals;
+	for (int i = 0; i < 18; ++i) {
+		sim.play(kEndless, 1); // each pushes out the one before it
+		sim.sounds.Sync();
+		reals.push_back(sim.sounds.RealSounds().at(0).handle);
+	}
+	// 17 released (every one but the newest, which still follows its stub): the oldest went over the cap.
+	CHECK((sim.actor.stops == std::vector<uint32_t>{reals[0]}));
+	CHECK_EQ(Released(sim.sounds).size(), size_t{16});
+}
+
 } // namespace
 
 int main() {
@@ -233,5 +248,6 @@ int main() {
 	ARollbackThatStopsAReleasedSoundsStubStopsIt();
 	AnEndlessReleasedSoundIsNeverLetGo();
 	EndingTheNetplayStopsAnEndlessReleasedSound();
+	TheOldestEndlessReleasedPastTheCapIsStopped();
 	return 0;
 }
