@@ -11,15 +11,15 @@
 //                      EffectsBefore (the frame's late-stamped Vfx objects kept), RestoreMementos (inside a HudUndo::Rewind to
 //                      the slot's frame), RestoreExtras, RestoreFlow, RestoreStream, RestoreSound,
 //                      RestoreEffects (last: after the containers' restore killed what was born after the frame)
-//   Advance            Update: SimFrame::Run, one call of the game's update
+//   Advance            Update: SimFrame::Run, one call of the game's update (under the frame's intro-skip decision)
 //   AfterFrame         AfterFrame: once per outer frame, the sounds catch up
 // A load never reads the spawn clock again: the extras put it back (E1). Any failing step latches a typed failure; from
 // then on no call reaches the game (Save and Load answer false, Advance does nothing) and the session aborts. Effects and
 // sounds never fail a step: they are presentation, their results are counted and logged.
 //
-// Ownership: the modules that hold hooks (PadIo, BattleSound, HudUndo, BattleEffects, BattlePatches) and the engine
-// calls live for the process and are lent here; the graft (BattleExtras, FlowState), the step (SimFrame), the hash and
-// the slot records are this object's, sized at Bind and kept across battles. No allocation per frame. Game thread only
+// Ownership: the modules that hold hooks (PadIo, BattleSound, HudUndo, BattleEffects, BattlePatches, IntroSkip) and the
+// engine calls live for the process and are lent here; the graft (BattleExtras, FlowState), the step (SimFrame), the hash
+// and the slot records are this object's, sized at Bind and kept across battles. No allocation per frame. Game thread only
 // (asserted in debug builds).
 
 #include <array>
@@ -42,6 +42,7 @@
 #include "game/battle/FlowState.hxx"
 #include "game/battle/GameplayHash.hxx"
 #include "game/battle/HudUndo.hxx"
+#include "game/battle/IntroSkip.hxx"
 #include "game/battle/MementoStore.hxx"
 #include "game/battle/PadIo.hxx"
 #include "game/battle/RollbackWindow.hxx"
@@ -82,6 +83,7 @@ struct GameModules {
 	game::HudUndo& hud;
 	game::BattleEffects& effects;
 	game::BattlePatches& patches;
+	game::IntroSkip& introSkip;
 };
 
 class GameBattle final : public netplay::BattleGame {
@@ -144,7 +146,7 @@ public:
 	bool PrepareSlots(int slots, std::string* why) override;
 	bool Save(int slot, int frame) override;
 	bool Load(int slot) override;
-	void Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) override;
+	void Advance(const netplay::BattleFrame& frame, netplay::FramePass pass) override;
 	bool InputsIgnored() const override;
 	bool Loadable() const override;
 	std::uint64_t HashSlot(int slot, netplay::HashScope scope) const override;

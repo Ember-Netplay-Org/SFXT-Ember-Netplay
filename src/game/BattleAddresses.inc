@@ -124,6 +124,12 @@ CODE(flow, sceneEnter, 0x832390, 0x82D1A0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 
 // The Fight scene's vftable (FlowState::InFight; the sidecar matched its RTTI name): IDA, the type descriptor's complete
 // object locator in both databases (package B2).
 VTABLE(flow, fightScene, 0xE3E4AC, 0xE3947C, ".?AVFight@Main@Flow@Battle@SFTK@XG@@")
+// The intro demo's "is the skip button pressed" check (game/battle/IntroSkip): thiscall on the demo step, the match
+// director through the step's own getter (Steam 0xB973B0, Community 0xB92790; the corpus, both builds' bodies the same
+// but for addresses). It runs only while the time state's +0x1F4 holds bit 0x10, returns 1 when the time state's +0x20
+// is set, else asks the game's skip query (S 0xB96B60 / C 0xB91F40) with Start (0x4000) — the raw pad manager, which is
+// why Start's mask in MenuFlow keeps the game's own skip from ever firing in an Ember battle.
+CODE(flow, introSkip, 0xB973B0, 0xB92790, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 56 57 A1 ??")
 
 // Components: the fighter ActionComponent getter is in kBuilds. Community 0x481290, not 0x47EE50 (which the decompile
 // corpus's call-graph match pairs with S 0x47E910): the two getters differ only by their type key, and the fighter's

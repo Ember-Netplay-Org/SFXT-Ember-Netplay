@@ -12,8 +12,9 @@
 // The records, in order:
 //   Header       exactly one, first: UTF-8 JSON (ReplayHeader.cxx), written as the launch is armed
 //   Session      at most one, before any frame: this copy's side, its delay, the room's names for both sides
-//   Frames       u32 first frame, u32 runs, each run u16 frames alike and their four pad words (P1's two, P2's two);
-//                the first record starts at frame 0 and each goes on where the one before ended
+//   Frames       u32 first frame, u32 runs, each run u16 frames alike and, per machine (P1's, P2's), its two pad
+//                words and its prompt word (the library's rematch bits and the intro's ask with its frame); the first
+//                record starts at frame 0 and each goes on where the one before ended
 //   Checkpoints  u32 n, then n of i32 frame, u64 hash: in frame order, each at most the frames recorded before it
 //   Result       at most one: the result's frame and confirmed input, the winner and the rounds
 //   End          at most one, last: how the match ended (EndKind) and why
@@ -39,7 +40,9 @@
 namespace sfxt::replay {
 
 constexpr char kMagic[8] = {'S', 'F', 'X', 'T', 'R', 'E', 'P', 'L'};
-constexpr std::uint32_t kFormat = 1;
+// Format 2 (SFxT Ember Beta 18): a frame keeps its prompt word too. A replay needs the intro-skip requests to reach
+// the same skip decision it was recorded on; a format-1 file (from before the intro could be skipped) is not read.
+constexpr std::uint32_t kFormat = 2;
 constexpr const wchar_t* kExtension = L".sfxtreplay";
 
 // Limits on what a file may hold: two million frames are over nine hours at 60 a second; a record is at most a batch
@@ -107,7 +110,7 @@ struct End {
 struct Replay {
 	Header header;
 	std::optional<Session> session;
-	std::vector<netplay::FrameInputs> frames; // from frame 0: the inputs the game got (no prompt bits)
+	std::vector<netplay::FrameInputs> frames; // from frame 0: each frame's synced inputs (pads and prompt bits)
 	std::vector<netplay::Checkpoint> checkpoints;
 	std::optional<Result> result;
 	std::optional<End> end;
@@ -127,7 +130,7 @@ std::optional<std::string> Unplayable(const Replay& replay, const Copy& here);
 std::string EncodeStart(const Header& header);
 // One record each.
 std::string EncodeSession(const Session& session);
-// `frames` from frame `first` (the game's inputs: their prompt bits are not kept).
+// `frames` from frame `first` (each frame's synced inputs: pads and prompt bits).
 std::string EncodeFrames(int first, std::span<const netplay::FrameInputs> frames);
 std::string EncodeCheckpoints(std::span<const netplay::Checkpoint> checkpoints);
 std::string EncodeResult(const Result& result);

@@ -10,7 +10,7 @@
 //   e <frame> <L|P> <part>#<ordinal>=<hash> ...           (SFXT_LAB_FRAMES=2 only)
 //
 // `frame` is the state frame (GGPO's: the state before input `frame`); `pads` the pads the update before it was fed, as
-// the battle read them (GameInputs: zero on an ignored frame), every machine's pad[0] in hex, comma-separated, or `-` for
+// the battle read them (BattleInputs: zero on an ignored frame), every machine's pad[0] in hex, comma-separated, or `-` for
 // frame 0; `ignored` whether the frame starting from this state ignores the inputs; `stream` the sim RNG stream after
 // the update (hex), `clock` the frame key's spawn clock (the save's key hi, decimal); `local` and `peers` the two scopes'
 // hashes (GameBattle::HashSlot). A `p` line lists every part the hash folds in, in the order first met: a memento ring

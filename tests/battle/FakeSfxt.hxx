@@ -37,6 +37,7 @@
 #include "game/battle/BattleSound.hxx"
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/HudUndo.hxx"
+#include "game/battle/IntroSkip.hxx"
 
 namespace sfxt_test {
 
@@ -246,6 +247,7 @@ private:
 	HudUndo hud_;
 	BattleEffects effects_;
 	BattlePatches patches_;
+	IntroSkip introSkip_;
 	std::unique_ptr<sfxt::battle::GameBattle> game_;
 	friend class FakeProcess;
 };

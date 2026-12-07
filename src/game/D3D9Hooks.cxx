@@ -32,6 +32,8 @@ ChainPresentFn s_chainPresent;
 IDirect3DDevice9* s_device;  // the game's newest device, a reference held: the frame end presents through it
 void* s_presentEntry;        // d3d9's Present as found, before the detour: its first bytes say who hooks it now
 unsigned s_presents;         // the device's Present calls through the hook
+HWND s_window;               // the game's window: the focus window the overlay draws in, or the device window
+unsigned s_resets;           // Reset calls on the game's devices, for the still-lost line
 
 template <class... Args> void Note(const char* format, Args... args)
 {
@@ -53,25 +55,44 @@ void Commit(HookSet& hooks, const char* step)
 	if (const HookResult result = hooks.Commit(); !result) Note("overlay: hooking %s FAILED (%s)", step, Describe(result).c_str());
 }
 
-void NoVSync(D3DPRESENT_PARAMETERS* params)
+// While Present keeps failing: one line every 5 s with the state that tells a device that stays lost while the game
+// keeps running (H2 of notes/sfxt/field/triage-blackscreen-2026-12-06.md) from a game thread that stopped writing (H3):
+// the cooperative level, the game window's state, and how many Resets the game made since the last line.
+void NoteStillLost(HRESULT result)
 {
-	if (!params || params->PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE) return;
-	Note("overlay: vsync off (present interval was %lx)", params->PresentationInterval);
-	params->PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+	static ULONGLONG lastLine;  // 0: nothing has failed since Present last worked
+	static unsigned resetsAtLine;
+	if (result == D3D_OK) {
+		lastLine = 0;
+		return;
+	}
+	const ULONGLONG now = GetTickCount64();
+	if (lastLine && now - lastLine < 5000) return;
+	const HRESULT cooperative = s_device ? s_device->TestCooperativeLevel() : E_FAIL;
+	const bool iconic = s_window && IsIconic(s_window) != 0;
+	const bool foreground = s_window && GetForegroundWindow() == s_window;
+	const bool topmost = s_window && (GetWindowLongPtrW(s_window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+	Note("overlay: still lost: Present 0x%08lx, TestCooperativeLevel 0x%08lx, iconic %d, foreground %d, topmost %d, "
+		"%u resets since the last line", static_cast<unsigned long>(result), static_cast<unsigned long>(cooperative),
+		iconic ? 1 : 0, foreground ? 1 : 0, topmost ? 1 : 0, s_resets - resetsAtLine);
+	lastLine = now;
+	resetsAtLine = s_resets;
 }
 
 // A Present's result when it differs from the last one's: a lost device and its return, for a black screen's log.
 HRESULT Presented(HRESULT result)
 {
 	static HRESULT last = D3D_OK;
-	if (result == last) return result;
-	last = result;
-	const char* what = result == D3D_OK               ? "the frames show again"
-		: result == D3DERR_DEVICELOST                ? "the device is lost: the game must reset it"
-		: result == D3DERR_DEVICEREMOVED             ? "the device is gone"
-		: result == D3DERR_DRIVERINTERNALERROR       ? "the driver failed"
-		                                             : "not shown";
-	Note("overlay: Present returned 0x%08lx: %s", static_cast<unsigned long>(result), what);
+	if (result != last) {
+		last = result;
+		const char* what = result == D3D_OK               ? "the frames show again"
+			: result == D3DERR_DEVICELOST                ? "the device is lost: the game must reset it"
+			: result == D3DERR_DEVICEREMOVED             ? "the device is gone"
+			: result == D3DERR_DRIVERINTERNALERROR       ? "the driver failed"
+			                                             : "not shown";
+		Note("overlay: Present returned 0x%08lx: %s", static_cast<unsigned long>(result), what);
+	}
+	NoteStillLost(result);
 	return result;
 }
 
@@ -103,8 +124,9 @@ HRESULT STDMETHODCALLTYPE ChainPresentHook(IDirect3DSwapChain9* chain, const REC
 HRESULT STDMETHODCALLTYPE ResetHook(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params)
 {
 	if (s_frames.beforeReset) s_frames.beforeReset(device);
-	NoVSync(params);
+	if (params && s_frames.presentParameters) s_frames.presentParameters(params);
 	const HRESULT result = s_reset(device, params);
+	++s_resets;
 	if (params)
 		Note("overlay: device reset to %ux%u %s: 0x%08lx", params->BackBufferWidth, params->BackBufferHeight,
 			params->Windowed ? "windowed" : "full screen", static_cast<unsigned long>(result));
@@ -133,7 +155,7 @@ void HookDevice(IDirect3DDevice9* device)
 HRESULT STDMETHODCALLTYPE CreateDeviceHook(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND window, DWORD flags,
 	D3DPRESENT_PARAMETERS* params, IDirect3DDevice9** device)
 {
-	NoVSync(params);
+	if (params && s_frames.presentParameters) s_frames.presentParameters(params);
 	const HRESULT result = s_createDevice(d3d, adapter, type, window, flags, params, device);
 	if (FAILED(result)) return result;
 	if (s_device) s_device->Release();
@@ -147,7 +169,8 @@ HRESULT STDMETHODCALLTYPE CreateDeviceHook(IDirect3D9* d3d, UINT adapter, D3DDEV
 			static_cast<int>(params->SwapEffect), d3d9);
 	}
 	// The focus window takes the input; a device made without one draws on its device window.
-	if (s_frames.created) s_frames.created(*device, window ? window : params ? params->hDeviceWindow : nullptr);
+	s_window = window ? window : params ? params->hDeviceWindow : nullptr;
+	if (s_frames.created) s_frames.created(*device, s_window);
 	return result;
 }
 
