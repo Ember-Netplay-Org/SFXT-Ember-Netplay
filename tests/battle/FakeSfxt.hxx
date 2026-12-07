@@ -37,7 +37,7 @@
 #include "game/battle/BattleSound.hxx"
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/HudUndo.hxx"
-#include "game/battle/IntroSkip.hxx"
+#include "game/battle/DemoSkips.hxx"
 
 namespace sfxt_test {
 
@@ -182,8 +182,9 @@ public:
 	int Update();
 	// What the pad manager holds for each slot: readPads copies it into the director.
 	std::array<std::uint32_t, 4> hardware{};
-	// The battle's end (System vf9) the fake reports, and the Restart messages its vf10 has taken.
-	void SetFinished(bool finished) { system_.system.Set<std::uint32_t>(FakeSystem::kFinished, finished ? 1u : 0u); }
+	// The flow asks for the WIN screen, as the game's does once a match is over; and the Restart messages System vf10 has
+	// taken.
+	void AskForTheWin() { Request("MatchResultDemo"); }
 	int RestartPosts() const { return static_cast<int>(system_.system.Get<std::uint32_t>(FakeSystem::kRestarts)); }
 
 	// GameBattle's log lines.
@@ -251,7 +252,7 @@ private:
 	HudUndo hud_;
 	BattleEffects effects_;
 	BattlePatches patches_;
-	IntroSkip introSkip_;
+	DemoSkips demoSkips_;
 	std::unique_ptr<sfxt::battle::GameBattle> game_;
 	friend class FakeProcess;
 };

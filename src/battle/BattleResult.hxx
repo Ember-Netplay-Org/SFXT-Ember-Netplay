@@ -40,6 +40,9 @@ public:
 		return result;
 	}
 
+	// A save on the timeline held has counted the match.
+	bool Decided() const { return decided_.has_value(); }
+
 	// The round of the match the counters `now` are in: 1 for the first, one more for each round won since the battle
 	// began; nothing before the battle's start or without counters.
 	std::optional<int> Round(std::optional<game::TeamResults> now) const {

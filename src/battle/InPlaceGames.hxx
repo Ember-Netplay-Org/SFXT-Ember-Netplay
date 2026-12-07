@@ -10,11 +10,12 @@
 // frame is final), oldest first and each once, so no rollback can report a game that was not played or did not start,
 // and both machines take the same events.
 //
-// Beside the stream, what the timeline shows now: the rematch prompt's decision over the WIN (netplay/RematchPrompt), the
-// Restart this WIN posted (once per WIN: the latch clears on the first frame the battle is no longer finished, or with a
-// load at or before the posting frame), and the game's WIN (or DRAW) screen (the flow asked for MatchResultDemo or
-// MatchDrawDemo since the battle or its last game in place began; the room's post-match prompt opens with it). Game
-// thread only; no allocation per frame (an event is a few in a battle).
+// Beside the stream, what the timeline shows now: the rematch prompt's decision over the WIN (netplay/RematchPrompt) and
+// the game's WIN (or DRAW) screen: the flow asked for MatchResultDemo or MatchDrawDemo over a counted result since the
+// battle or its last Restart began (the room's post-match prompt opens with it). A Rematch both chose posts the Restart
+// while the WIN is up, which takes the WIN down: one Restart per WIN. A load at or before the posting frame puts the WIN
+// back, so the replay of that frame posts it again. Game thread only; no allocation per frame (an event is a few in a
+// battle).
 
 #include <optional>
 #include <variant>
@@ -47,22 +48,24 @@ public:
 	void Loaded(int frame);
 
 	// A frame's rematch decision (made from its prompt words, or carried by a replay) and the fighters who chose Rematch,
-	// before its update, over a battle that has reported its end (`finished`) or not. True when the frame posts the
-	// Restart: both chose Rematch over a finished game whose WIN has not posted one.
-	bool RestartDue(sf4e::rematch::Win decided, unsigned choices, bool finished);
+	// before its update. True when the frame posts the Restart: both chose Rematch while the WIN is up (the WIN, not the
+	// battle's end after the outro: the next game starts at once, as SF4's does).
+	bool RestartDue(sf4e::rematch::Win decided, unsigned choices);
 	// The Restart went to the System before frame `frame`'s update: the next game counts from `teams`.
 	void Restarted(int frame, std::optional<game::TeamResults> teams);
 	// The game refused the Restart: the prompt runs every WIN of the battle from now on.
 	void RestartRefused() { prompt_.Refuse(); }
 	// A frame was played and the battle now holds frame `held`; `resultScreenAsked`: the flow asks for the WIN or DRAW
-	// screen.
+	// screen. The WIN goes up over a counted result only, so the frames after a Restart, on which the flow may still ask
+	// for the last game's WIN, do not raise it again.
 	void Played(int held, bool resultScreenAsked);
 
 	// The oldest event not taken yet, once its frame is confirmed by GGPO's last confirmed input; each once, in order.
 	std::optional<GameEvent> TakeConfirmed(int lastConfirmedInput);
 
 	const netplay::RematchPrompt& Prompt() const { return prompt_; }
-	bool ResultScreenUp() const { return resultScreenFrame_ >= 0; }
+	// The WIN (or DRAW) screen of the game on the timeline is up: asked for after the last Restart, until the next one.
+	bool ResultScreenUp() const;
 	// The round of the game the counters `teams` are in (ResultWatch::Round).
 	std::optional<int> Round(std::optional<game::TeamResults> teams) const { return result_.Round(teams); }
 
@@ -70,8 +73,8 @@ private:
 	ResultWatch result_;             // the game on the timeline: its counters' start and its decided result
 	netplay::RematchPrompt prompt_;
 	std::vector<GameEvent> decided_; // decided on the timeline and not taken yet, in frame order
-	int restartPosted_ = -1;         // the frame this WIN's Restart was posted at, -1 none
-	int resultScreenFrame_ = -1;     // the frame the WIN or DRAW screen was asked for in this game, -1 not yet
+	int restartPosted_ = -1;         // the frame the last Restart was posted at, -1 none
+	int resultScreenFrame_ = -1;     // the frame the last WIN or DRAW screen was asked for, -1 none
 };
 
 } // namespace sfxt::battle

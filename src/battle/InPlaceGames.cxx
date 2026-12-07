@@ -43,11 +43,11 @@ void InPlaceGames::Loaded(int frame) {
 	if (resultScreenFrame_ > frame) resultScreenFrame_ = -1;
 }
 
-bool InPlaceGames::RestartDue(sf4e::rematch::Win decided, unsigned choices, bool finished) {
+bool InPlaceGames::RestartDue(sf4e::rematch::Win decided, unsigned choices) {
 	const sf4e::rematch::Win win = prompt_.Frame(decided, choices);
-	// The next game runs: its own WIN posts its own Restart.
-	if (!finished) restartPosted_ = -1;
-	return finished && restartPosted_ < 0 && win == sf4e::rematch::Win::End;
+	// The WIN is the prompt's: a Rematch both chose goes on from it at once, as SF4's does, without waiting out the WIN
+	// and the outro. Its Restart takes the WIN down, so each WIN posts one.
+	return ResultScreenUp() && win == sf4e::rematch::Win::End;
 }
 
 void InPlaceGames::Restarted(int frame, std::optional<game::TeamResults> teams) {
@@ -55,12 +55,16 @@ void InPlaceGames::Restarted(int frame, std::optional<game::TeamResults> teams) 
 	// match at the same table does.
 	result_.Begin(teams);
 	restartPosted_ = frame;
-	resultScreenFrame_ = -1;
 	decided_.push_back(GameRestarted{frame});
 }
 
+bool InPlaceGames::ResultScreenUp() const {
+	return resultScreenFrame_ > restartPosted_;
+}
+
 void InPlaceGames::Played(int held, bool resultScreenAsked) {
-	if (resultScreenFrame_ < 0 && resultScreenAsked) resultScreenFrame_ = held;
+	// A WIN is over a counted result: the flow may still ask for the last game's WIN on the frames after its Restart.
+	if (!ResultScreenUp() && resultScreenAsked && result_.Decided()) resultScreenFrame_ = held;
 }
 
 std::optional<GameEvent> InPlaceGames::TakeConfirmed(int lastConfirmedInput) {

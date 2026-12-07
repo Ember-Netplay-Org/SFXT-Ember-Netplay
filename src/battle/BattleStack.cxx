@@ -56,7 +56,7 @@ bool BattleStack::Hook(netplay::LogSink log, game::BattlePatches::MatchStarted m
 	hud_.InstallInto(hooks_, a);
 	effects_.InstallInto(hooks_, a);
 	const bool camera = patches_.InstallInto(hooks_, a);
-	introSkip_.InstallInto(hooks_, a);
+	demoSkips_.InstallInto(hooks_, a);
 	patches_.SetMatchStarted(matchStarted);
 	const game::HookResult hooked = hooks_.Commit();
 	if (!hooked) {
@@ -67,7 +67,7 @@ bool BattleStack::Hook(netplay::LogSink log, game::BattlePatches::MatchStarted m
 	netplay::Logf(log, "battle: %zu hooks verified and committed in one transaction%s", hooks_.Size(),
 	              camera ? "" : "; R25 site not found: battles keep the game's projectile camera clamp");
 	engine_.emplace(a);
-	game_.emplace(a, GameModules{*engine_, pads_, sound_, hud_, effects_, patches_, introSkip_}, std::move(log));
+	game_.emplace(a, GameModules{*engine_, pads_, sound_, hud_, effects_, patches_, demoSkips_}, std::move(log));
 	return true;
 }
 

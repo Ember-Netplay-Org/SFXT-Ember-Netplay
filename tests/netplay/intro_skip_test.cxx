@@ -1,4 +1,4 @@
-// The intro's skip as netplay decides it (src/netplay/IntroSkipPrompt.hxx, ConfirmedPrompts.hxx, game/battle/IntroSkip):
+// The intro's skip as netplay decides it (src/netplay/IntroSkipPrompt.hxx, ConfirmedPrompts.hxx, game/battle/DemoSkips):
 // both playing machines must ask, a frame carrying this machine's ask plays on confirmed inputs only, and the prompt
 // bits never reach the game's pads. On a frame the game ignores the other machine's word may be any stale guess of
 // GGPO's; the two rules leave no frame where that guess decides.

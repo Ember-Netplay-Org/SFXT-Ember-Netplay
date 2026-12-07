@@ -100,8 +100,8 @@ public:
 	bool ResultHeld() const override { return heldResult_.has_value(); }
 	// From the game's WIN (or DRAW) screen until the next game starts in place or the battle closes. SFxT's battle reports
 	// its end (System vf9) only after the WIN and the outro, on the frame it leaves, so the prompt opens with the WIN
-	// screen instead: its asking time runs while the WIN and the outro play, and a Rematch both chose is decided by the
-	// frame the battle ends on, where GameBattle posts the Restart.
+	// screen instead: its asking time runs while the WIN and the outro play, and a Rematch both chose posts the Restart
+	// on its decision frame (GameBattle), as SF4's goes on from its WIN.
 	bool ResultScreenShown() const override { return netplay_ && netplay_->ResultScreenUp(); }
 	sf4e::room::MatchResult GameResult() const override { return gameResult_; }
 	unsigned RematchChoices() const override;

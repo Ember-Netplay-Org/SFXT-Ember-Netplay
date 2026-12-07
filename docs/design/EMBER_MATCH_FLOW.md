@@ -176,8 +176,10 @@ as before.
    the battle's Restart. SFxT's battle reports its end (System vf9) only after the WIN pose and the outro, on the frame
    it leaves, so `ResultScreenShown` is true from the WIN (or DRAW) screen (the flow's MatchResultDemo or MatchDrawDemo
    request, `InPlaceGames::ResultScreenUp`) until the next game starts: the prompt's asking time runs while the WIN and the
-   outro play, and a Rematch both chose is decided by the frame the battle ends on (the first lab pair, 2026-12-07, with
-   the prompt tied to vf9: the bits began on the frame the battle left, so it never went on). After the Restart is
+   outro play, and a Rematch both chose posts the Restart on its decision frame, over the WIN, as SF4's goes on from
+   its WIN (the first lab pair, 2026-12-07, with the prompt tied to vf9: the bits began on the frame the battle left,
+   so it never went on; Beta 18 then posted the Restart only at vf9, so a Rematch both chose still waited out the WIN
+   and the outro, 20 s or more, Kate's and Discord's 12-07 testing). After the Restart is
    confirmed, `NetplayBattle` runs again, so the next game's result is taken as the first one's was. The bits are part of the GGPO input, so both machines read the same ones on the same frame;
    `GameInputs` keeps them out of what the game sees.
 3. **The decision is the frame's, from both machines' real words.** The WIN's frames are ones the battle ignores, where
@@ -188,9 +190,13 @@ as before.
    (`netplay/ConfirmedPrompts.hxx`, the intro skip's rule; EMBER_ROLLBACK_CORE.md 4.6). Neither the room's offer nor its
    taken result reaches the decision: both are wall-clock events that come on different frames on the two machines, and
    they act only through the bits each machine's runtime sends (none without a held result). When the decision is `End`
-   and the battle reports its end, `game/VersusRematch` posts the game's own "Restart" **before that frame's update**, so the MatchRestart Request belongs to the frame: the same on
+   over the WIN (`InPlaceGames::RestartDue`: the WIN over a counted result, which the Restart takes down, so one per
+   WIN), `game/VersusRematch` posts the game's own "Restart" **before that frame's update**, so the MatchRestart Request belongs to the frame: the same on
    both machines and in a rollback's replay of it (no latch that a rollback could leave behind). The next game's result
-   counters begin again (`InPlaceGames::Restarted`).
+   counters begin again (`InPlaceGames::Restarted`). No press of one machine's ends the WIN's scenes either: the outro's
+   own skip check asks LK (the win quote's confirm, the button the prompt is answered with), which Ember's Start mask
+   does not cover, so on frames GGPO plays `game/battle/DemoSkips` answers it "not pressed" (Beta 18's field desyncs,
+   EMBER-196, 2026-12-07: one machine's LK ended its outro alone).
 4. **The WIN is held, not cut.** `RoomBattle` holds a result the room offers a next game for
    (`RematchInPlaceOffered`) and is the `game::ResultHold` of MenuFlow's UPDATE task: while the prompt holds, the task
    opens no result menu and writes no Terminal, so the game stays on its WIN. The hold is the frames' decision alone

@@ -1,6 +1,6 @@
 // The games one battle plays in place (src/battle/InPlaceGames.hxx): the result, then the Restart that starts the next
 // game, then that game's result, as one stream taken in order once each frame is confirmed; a load takes back what a
-// later frame decided; the Restart is posted once per WIN; the WIN screen is the timeline's.
+// later frame decided; the Restart is posted from the WIN, once per WIN; the WIN is over a counted result and is the timeline's.
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "battle/InPlaceGames.hxx"
@@ -52,10 +52,13 @@ TEST_CASE("a game's result, its Restart and the next game's result are taken in 
 	CHECK_FALSE(games.TakeConfirmed(1000)); // once
 
 	// Both chose Rematch over the finished game: one Restart, at frame 300.
-	CHECK_FALSE(games.RestartDue(rematch::Win::End, 3, false)); // the game still runs: no WIN to go on from
-	CHECK(games.RestartDue(rematch::Win::End, 3, true));
+	CHECK_FALSE(games.RestartDue(rematch::Win::End, 3)); // no WIN yet: nothing to go on from
+	games.Played(250, true); // the WIN over the counted result
+	CHECK(games.RestartDue(rematch::Win::End, 3));
 	games.Restarted(300, Counters(1, 1));
-	CHECK_FALSE(games.RestartDue(rematch::Win::End, 3, true)); // the edge: posted once per WIN
+	CHECK_FALSE(games.RestartDue(rematch::Win::End, 3)); // the Restart took the WIN down: posted once per WIN
+	games.Played(301, true); // the flow may still ask for the old WIN after the Restart: it does not come back
+	CHECK_FALSE(games.RestartDue(rematch::Win::End, 3));
 	games.Saved(400, Counters(2, 1)); // the next game, P1 again 2-0
 	CHECK_FALSE(games.TakeConfirmed(298));
 	CHECK(games.TakeConfirmed(1000) == GameEvent{GameRestarted{300}});
@@ -78,31 +81,37 @@ TEST_CASE("a load takes back what a later frame decided, and the replay decides 
 	games.Saved(120, Counters(1));
 	REQUIRE(ResultIn(games.TakeConfirmed(119)));
 
-	CHECK(games.RestartDue(rematch::Win::End, 3, true));
+	games.Played(200, true);
+	CHECK(games.RestartDue(rematch::Win::End, 3));
 	games.Restarted(300, Counters(1));
 	games.Loaded(300); // the state before the posting frame's update: the Restart is undone
 	CHECK_FALSE(games.TakeConfirmed(1000));
-	CHECK(games.RestartDue(rematch::Win::End, 3, true)); // its replay posts it again
+	CHECK(games.RestartDue(rematch::Win::End, 3)); // its replay posts it again
 	games.Restarted(300, Counters(1));
 	games.Loaded(301); // after it: kept
 	CHECK(games.TakeConfirmed(299) == GameEvent{GameRestarted{300}});
 	CHECK_FALSE(games.TakeConfirmed(1000));
 }
 
-TEST_CASE("each game of a battle posts its own Restart; a refused one runs every WIN after it")
+TEST_CASE("each game of a battle posts its own Restart from its own WIN; a refused one runs every WIN after it")
 {
 	InPlaceGames games;
 	games.Begin(Counters(0));
-	CHECK(games.RestartDue(rematch::Win::End, 3, true));
+	games.Saved(120, Counters(1));
+	games.Played(200, true);
+	CHECK(games.RestartDue(rematch::Win::End, 3));
 	games.Restarted(300, Counters(1));
-	CHECK_FALSE(games.RestartDue(rematch::Win::End, 3, false)); // the next game runs: the latch clears
-	CHECK(games.RestartDue(rematch::Win::End, 3, true));
-	CHECK_FALSE(games.RestartDue(rematch::Win::Hold, 1, true));
+	CHECK_FALSE(games.RestartDue(rematch::Win::End, 3)); // no WIN
+	games.Played(310, true);
+	CHECK_FALSE(games.RestartDue(rematch::Win::End, 3)); // game 2 has no counted result yet
+	games.Saved(400, Counters(2));
+	games.Played(500, true);
+	CHECK(games.RestartDue(rematch::Win::End, 3)); // game 2's own WIN
+	CHECK_FALSE(games.RestartDue(rematch::Win::Hold, 1));
 	CHECK(games.Prompt().Holding());
 	CHECK_EQ(games.Prompt().Choices(), 1u);
 	games.RestartRefused();
-	CHECK_FALSE(games.RestartDue(rematch::Win::End, 3, false));
-	CHECK_FALSE(games.RestartDue(rematch::Win::End, 3, true));
+	CHECK_FALSE(games.RestartDue(rematch::Win::End, 3));
 	CHECK_FALSE(games.Prompt().Holding());
 }
 
@@ -110,6 +119,9 @@ TEST_CASE("the WIN screen is up from the frame it is asked for until the next ga
 {
 	InPlaceGames games;
 	games.Begin(Counters(0));
+	games.Played(5, true);
+	CHECK_FALSE(games.ResultScreenUp()); // no counted result: no WIN
+	games.Saved(150, Counters(1));
 	games.Played(10, false);
 	CHECK_FALSE(games.ResultScreenUp());
 	games.Played(200, true);
@@ -120,7 +132,7 @@ TEST_CASE("the WIN screen is up from the frame it is asked for until the next ga
 	games.Loaded(199);
 	CHECK_FALSE(games.ResultScreenUp());
 	games.Played(200, true);
-	CHECK(games.RestartDue(rematch::Win::End, 3, true));
+	CHECK(games.RestartDue(rematch::Win::End, 3));
 	games.Restarted(300, Counters(1));
 	CHECK_FALSE(games.ResultScreenUp()); // the next game has not shown its own
 }
@@ -130,12 +142,15 @@ TEST_CASE("a new battle starts with nothing decided, no prompt and no Restart")
 	InPlaceGames games;
 	games.Begin(Counters(0));
 	games.Saved(120, Counters(1));
-	CHECK(games.RestartDue(rematch::Win::End, 3, true));
+	games.Played(200, true);
+	CHECK(games.RestartDue(rematch::Win::End, 3));
 	games.Restarted(300, Counters(1));
 	games.Played(301, true);
 	games.Begin(Counters(1));
 	CHECK_FALSE(games.TakeConfirmed(100000));
 	CHECK_FALSE(games.ResultScreenUp());
 	CHECK_FALSE(games.Prompt().Holding());
-	CHECK(games.RestartDue(rematch::Win::End, 3, true)); // its own first WIN posts its own
+	games.Saved(120, Counters(2));
+	games.Played(200, true);
+	CHECK(games.RestartDue(rematch::Win::End, 3)); // its own first WIN posts its own
 }

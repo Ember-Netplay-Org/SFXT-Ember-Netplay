@@ -17,7 +17,7 @@
 // then on no call reaches the game (Save and Load answer false, Advance does nothing) and the session aborts. Effects and
 // sounds never fail a step: they are presentation, their results are counted and logged.
 //
-// Ownership: the modules that hold hooks (PadIo, BattleSound, HudUndo, BattleEffects, BattlePatches, IntroSkip) and the
+// Ownership: the modules that hold hooks (PadIo, BattleSound, HudUndo, BattleEffects, BattlePatches, DemoSkips) and the
 // engine calls live for the process and are lent here; the graft (BattleExtras, FlowState), the step (SimFrame), the hash
 // and the slot records are this object's, sized at Bind and kept across battles. No allocation per frame. Game thread only
 // (asserted in debug builds).
@@ -42,7 +42,7 @@
 #include "game/battle/FlowState.hxx"
 #include "game/battle/GameplayHash.hxx"
 #include "game/battle/HudUndo.hxx"
-#include "game/battle/IntroSkip.hxx"
+#include "game/battle/DemoSkips.hxx"
 #include "game/battle/MementoStore.hxx"
 #include "game/battle/PadIo.hxx"
 #include "game/battle/RollbackWindow.hxx"
@@ -83,7 +83,7 @@ struct GameModules {
 	game::HudUndo& hud;
 	game::BattleEffects& effects;
 	game::BattlePatches& patches;
-	game::IntroSkip& introSkip;
+	game::DemoSkips& demoSkips;
 };
 
 class GameBattle final : public netplay::BattleGame {

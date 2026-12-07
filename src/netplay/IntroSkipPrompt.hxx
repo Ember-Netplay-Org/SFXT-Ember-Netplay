@@ -1,6 +1,6 @@
 #pragma once
 
-// The intro's skip as netplay carries and decides it (game/battle/IntroSkip answers the game's own intro skip check
+// The intro's skip as netplay carries and decides it (game/battle/DemoSkips answers the game's own intro skip check
 // from the frame's decision; docs/design/EMBER_ROLLBACK_CORE.md section 4.6). Ember's battles mask Start on every pad
 // (a pause on one machine alone desynchronises netplay), so this machine's player's ask travels in its frame input's
 // prompt word instead of the pad, and the intro skips only when both players asked.

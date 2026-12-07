@@ -195,7 +195,7 @@ FakeSfxt::FakeSfxt() {
 	Battles().push_back(this);
 	game_ = std::make_unique<sfxt::battle::GameBattle>(
 		process.Addresses(),
-		sfxt::battle::GameModules{engine_, process.Pads(), battleSound_, hud_, effects_, patches_, introSkip_},
+		sfxt::battle::GameModules{engine_, process.Pads(), battleSound_, hud_, effects_, patches_, demoSkips_},
 		[this](std::string_view line) { log.emplace_back(line); }, image);
 }
 
