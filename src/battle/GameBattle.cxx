@@ -304,7 +304,7 @@ bool GameBattle::Load(int slotIndex) {
 	// A rollback that restores a frame before the one a Restart was posted at undoes that Restart's edge: the frame is
 	// played again and posts it again, exactly as it first did. The prompt's own latch is game state's shadow, so a
 	// restore before the decision must clear it.
-	if (prompt_.Restarted() && restartFrame_ >= 0 && held_ < restartFrame_) prompt_.ClearRestart();
+	if (prompt_.Restarted() && restartFrame_ >= 0 && held_ <= restartFrame_) prompt_.ClearRestart();
 	++counts_.loads;
 	return true;
 }
