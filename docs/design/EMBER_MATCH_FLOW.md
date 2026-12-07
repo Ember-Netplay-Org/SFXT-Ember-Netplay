@@ -173,10 +173,11 @@ as before.
    `NetplayFacade::LocalRematchPromptBits()` to each frame's `SfxtInput.prompt` (the app's PadIo is its own pad path); the
    library asks the adapter for the WIN (`ResultHeld`, `ResultScreenShown`), so the bits run from the result's WIN until
    the battle's Restart. SFxT's battle reports its end (System vf9) only after the WIN pose and the outro, on the frame
-   it leaves, so `ResultScreenShown` is true from the taken result (just after the KO) until the next game starts: the
-   prompt's asking time runs while the WIN plays, and a Rematch both chose is decided by the frame the battle ends on
-   (the first lab pair, 2026-12-07, with the prompt tied to vf9: the bits began on the frame the battle left, so it
-   never went on). The bits are part of the GGPO input, so both machines read the same ones on the same frame;
+   it leaves, so `ResultScreenShown` is true from the WIN (or DRAW) screen (the flow's MatchResultDemo or MatchDrawDemo
+   request, `GameBattle::ResultScreenUp`) until the next game starts: the prompt's asking time runs while the WIN and the
+   outro play, and a Rematch both chose is decided by the frame the battle ends on (the first lab pair, 2026-12-07, with
+   the prompt tied to vf9: the bits began on the frame the battle left, so it never went on). After the Restart is
+   confirmed, `NetplayBattle` runs again, so the next game's result is taken as the first one's was. The bits are part of the GGPO input, so both machines read the same ones on the same frame;
    `GameInputs` keeps them out of what the game sees.
 3. **The decision is the frame's, from both machines' real words.** The WIN's frames are ones the battle ignores, where
    GGPO's guess of the other machine's word can stay stale for the whole WIN, so SFxT does not use the library's

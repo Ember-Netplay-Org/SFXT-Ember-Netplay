@@ -40,6 +40,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "battle/BattleResult.hxx"
@@ -133,7 +134,9 @@ public:
 	const netplay::RematchPrompt& Prompt() const { return game_.Prompt(); }
 	// The battle's own Restart, once GGPO has confirmed the frame it was posted at: the game that came after the held
 	// result, reported once (game/GameBattle's TakeConfirmedRestart, the result watch's rule). The room's continuation.
-	std::optional<int> TakeRestart() { return session_.Live() ? game_.TakeConfirmedRestart(session_.LastConfirmedFrame()) : std::nullopt; }
+	std::optional<int> TakeRestart() { return std::exchange(restart_, std::nullopt); }
+	// The game's WIN (or DRAW) screen is up over this game's result (GameBattle::ResultScreenUp).
+	bool ResultScreenUp() const { return game_.ResultScreenUp(); }
 	// The game's Restart address row is present: the WIN may be held for the prompt.
 	bool RestartAvailable() const { return game_.RestartAvailable(); }
 	// Whether the WIN is held for the prompt now (game/MenuFlow's UPDATE task, through ember/RoomBattle): a live session
@@ -207,6 +210,7 @@ private:
 	bool fought_ = false;                    // a frame that reads the players' inputs has been played (X4's line)
 	int stalledAfterResult_ = 0;             // updates in a row GGPO held after the result
 	std::optional<BattleResult> result_;     // taken, not yet handed over
+	std::optional<int> restart_;             // the confirmed frame a game went on in place at, not yet handed over
 	std::optional<Ending> ending_;           // not yet handed over
 	std::vector<netplay::Checkpoint> checkpoints_;
 	int nextPaceLine_ = 0;

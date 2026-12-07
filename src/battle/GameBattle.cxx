@@ -152,6 +152,7 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	prompt_ = netplay::RematchPrompt{};
 	restartFrame_ = -1;
 	restartTaken_ = false;
+	resultScreenFrame_ = -1;
 	sim_.StartBattle(seed);
 	modules_.sound.BeginBattle();
 	modules_.hud.BeginBattle();
@@ -319,6 +320,7 @@ bool GameBattle::Load(int slotIndex) {
 		restartFrame_ = -1;
 		prompt_.ClearRestart();
 	}
+	if (resultScreenFrame_ > held_) resultScreenFrame_ = -1;
 	++counts_.loads;
 	return true;
 }
@@ -347,6 +349,7 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
 	++held_;
 	++counts_.frames;
+	if (resultScreenFrame_ < 0 && (flow_.Requested("MatchResultDemo") || flow_.Requested("MatchDrawDemo"))) resultScreenFrame_ = held_;
 }
 
 void GameBattle::RestartInPlace() {
@@ -361,6 +364,7 @@ void GameBattle::RestartInPlace() {
 	// match at the same table does.
 	result_.Begin(ReadTeamResults(extras_.TimeState()));
 	prompt_.NoteRestart();
+	resultScreenFrame_ = -1;
 	restartFrame_ = held_;
 	restartTaken_ = false;
 	netplay::Logf(log_, "game: rematch in place, the next game starts at frame %d", held_);

@@ -152,6 +152,9 @@ public:
 	// The frame a Restart was posted at, once GGPO confirms it (the result watch's rule): the game that came after the
 	// held result. Once per game; a load before the posting frame takes the decision back until the replay posts it again.
 	std::optional<int> TakeConfirmedRestart(int lastConfirmedInput);
+	// The game's WIN (or DRAW) screen has come up since the battle or its last game in place began: the flow asked for
+	// MatchResultDemo or MatchDrawDemo. The room's post-match prompt opens with it.
+	bool ResultScreenUp() const { return resultScreenFrame_ >= 0; }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override;
@@ -199,6 +202,7 @@ private:
 	netplay::RematchPrompt prompt_;
 	int restartFrame_ = -1;    // the frame of the last Restart (the one a Load may have to undo), -1 none
 	bool restartTaken_ = false; // that Restart was reported (once): the room does not hear it again
+	int resultScreenFrame_ = -1; // the frame the WIN or DRAW screen was asked for in this game, -1 not yet
 
 	void* system_ = nullptr;
 	std::array<Slot, kMaxSlots> slots_{};

@@ -144,7 +144,6 @@ ember::game::Battle::Entry RoomBattle::Enter() {
 	}
 	netplay_->Arm(room->seed);
 	heldResult_.reset();
-	resultShown_ = false;
 	gamesInPlace_ = 0;
 	launched_ = std::get<sfxt::game::BattleLaunch>(launch);
 	replay_.Begin(*room, *launched_, stack_->Game().BuildId());
@@ -288,7 +287,6 @@ void RoomBattle::DropNextBattle() {
 
 void RoomBattle::NoteResult(const sfxt::battle::BattleResult& result) {
 	gameResult_ = RoomResultOf(result);
-	resultShown_ = true;
 	// A watcher's battle goes on where its fighters do: the prompt's decision is their stream's, and any game that ends
 	// may go on in place with them. A fighter's result is held only where the room offers the next game; the held result
 	// is what lets this machine's runtime send its prompt bits (the decision reads nothing else of it).
@@ -307,7 +305,6 @@ void RoomBattle::ContinueInPlace() {
 	// The room hears this game now, as a game of the running match; a watcher counts what its stream showed.
 	ReportResult(result, true);
 	heldResult_.reset();
-	resultShown_ = false;
 	// One file is the battle: its frames carry the restart, and its result records name every game it played.
 	sfxt::Log("rematch: the next game starts in place (game %u)", gamesInPlace_ + 1);
 }

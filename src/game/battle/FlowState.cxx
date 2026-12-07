@@ -75,6 +75,12 @@ bool FlowState::InFight() const {
 	return scene && BattleSystem::VtableOf(scene) == fightScene_;
 }
 
+bool FlowState::Requested(std::string_view scene) const {
+	if (!machine_) return false;
+	const RequestText text = TextOf(machine_ + kRequest);
+	return std::string_view(text.chars.data(), std::min<std::size_t>(text.size, kTextMax)) == scene;
+}
+
 bool FlowState::RoundRunning() const {
 	return (Read<std::uint32_t>(match_ + kRoundFlags) & kRoundRunning) != 0;
 }

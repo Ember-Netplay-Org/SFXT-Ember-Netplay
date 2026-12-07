@@ -15,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 #include "game/battle/BattleObjects.hxx"
@@ -45,6 +46,8 @@ public:
 	bool InFight() const;
 	// The Match director's round clock runs (+0x9C bit 16: set from the round's first counted frame to its end).
 	bool RoundRunning() const;
+	// The scene the machine was last asked for is `scene` (its request's text, as "MatchResultDemo"); false unbound.
+	bool Requested(std::string_view scene) const;
 
 	void Save(int slot);
 	// Before the mementos: the slot must be a Fight frame; puts the machine back into Fight if a KO left it.
