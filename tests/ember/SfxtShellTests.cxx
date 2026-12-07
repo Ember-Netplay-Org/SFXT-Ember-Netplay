@@ -75,7 +75,9 @@ TEST_CASE("the Gems rule row is a list of its choices, Off included, never a swi
 		CHECK(row.chosen == "#" + std::to_string(choice));
 		CHECK_FALSE(sf4e::ui::MenuValueIsToggle(row));
 	}
-	CHECK(sf4e::ui::MenuValueIsToggle(sf4e::ui::Value("wired", "Wired players only", sf4e::loc::T("common.off"), "")));
+	// A switch is one because its builder says so, not because its value reads Off.
+	CHECK(sf4e::ui::MenuValueIsToggle(sf4e::ui::Switch("wired", "Wired players only", false, "")));
+	CHECK_FALSE(sf4e::ui::MenuValueIsToggle(sf4e::ui::Value("max-ping", "Max ping", sf4e::loc::T("common.off"), "")));
 }
 
 TEST_CASE("the catalog is usable and holds the whole roster")
