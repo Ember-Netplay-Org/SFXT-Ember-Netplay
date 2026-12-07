@@ -5,6 +5,7 @@
 #include "game/DisplayPolicy.hxx"
 #include "netplay/PlayerPreferences.hxx"
 #include "netplay/PlayerPreferencesRead.hxx"
+#include "netplay/SettingsStore.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include <string>

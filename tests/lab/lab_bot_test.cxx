@@ -40,7 +40,7 @@ int Holding(const std::vector<std::array<std::uint16_t, 2>>& pads, int slot, std
 
 constexpr BotProfile kAll[] = {BotProfile::Standard, BotProfile::Fireballs, BotProfile::Supers, BotProfile::CrossArts,
                                BotProfile::Pandora,  BotProfile::Assault,   BotProfile::Tags,   BotProfile::Throws,
-                               BotProfile::Corner,   BotProfile::Idle,      BotProfile::Mirror};
+                               BotProfile::Corner,   BotProfile::Idle,      BotProfile::Taunt,  BotProfile::Mirror};
 
 void TheSameSeedPlaysTheSameBattle() {
 	for (const BotProfile profile : kAll) {
@@ -131,6 +131,8 @@ void EachProfilePlaysWhatItIsFor() {
 	CHECK(Holding(Play(BotProfile::Tags, 4), 0, pad::kTag) >= 2 * kFrames / 60);
 	// Throws: LP+LK far more often than in the standard mix.
 	CHECK(Holding(Play(BotProfile::Throws, 4), 0, pad::kLP | pad::kLK) > 2 * Holding(Play(BotProfile::Standard, 4), 0, pad::kLP | pad::kLK));
+	// Taunt: HP+HK about every second, and nothing else holds both.
+	CHECK(Holding(Play(BotProfile::Taunt, 4), 0, pad::kHP | pad::kHK) >= kFrames / 60);
 	// Corner: side 1 holds right (back, from the right) and never presses a button; side 0 mostly walks right.
 	const auto corner = Play(BotProfile::Corner, 4);
 	CHECK(Holding(corner, 1, pad::kRight) == kFrames);

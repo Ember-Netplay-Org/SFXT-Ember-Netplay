@@ -53,7 +53,7 @@ bool ReadBot(std::string_view value, LabOptions& o, std::string* why) {
 	const std::vector<std::string_view> f = Fields(value);
 	const std::optional<BotProfile> profile = f.empty() ? std::nullopt : ParseBotProfile(f[0]);
 	if (!profile)
-		return Fail(why, "SFXT_LAB_BOT: standard, fireballs, supers, crossarts, pandora, assault, tags, throws, corner or idle");
+		return Fail(why, "SFXT_LAB_BOT: standard, fireballs, supers, crossarts, pandora, assault, tags, throws, corner, idle, taunt or mirror");
 	o.bot = *profile;
 	if (f.size() > 1 && !Number(f[1], o.botSeed)) return Fail(why, "SFXT_LAB_BOT: the seed is a number");
 	return true;

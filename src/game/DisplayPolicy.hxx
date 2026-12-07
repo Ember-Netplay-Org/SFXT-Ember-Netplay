@@ -22,13 +22,13 @@ public:
 	// and is a window now: the caller lays that window over its monitor once it has been made or reset. The size and
 	// every other field stay the game's (its buffer, multisampling and swap effect): only the windowed flag, the
 	// refresh rate and the present interval change.
-	bool Apply(D3DPRESENT_PARAMETERS& params);
+	bool Apply(D3DPRESENT_PARAMETERS& params) const;
 
 private:
 	bool borderless_;
 };
 
-inline bool DisplayPolicy::Apply(D3DPRESENT_PARAMETERS& params)
+inline bool DisplayPolicy::Apply(D3DPRESENT_PARAMETERS& params) const
 {
 	const bool becameWindow = borderless_ && !params.Windowed;
 	if (becameWindow) {
