@@ -72,6 +72,7 @@
 
 #include "BattleGame.hxx"
 #include "CheckpointLog.hxx"
+#include "ConfirmedPrompts.hxx"
 #include "InputHistory.hxx"
 #include "NetplayLog.hxx"
 #include "SavePool.hxx"
@@ -199,11 +200,11 @@ public:
 	// until the next Start.
 	const InputHistory& Inputs() const { return run_.inputs; }
 
-	// This machine's player asked for the fight's intro's skip on `frame` (a Start press the menu pads' update saw before
-	// Start left them): the session stamps the request into its prompt bits until ResetIntroSkip (the fight begins, or a
-	// new battle is armed). The intro skips on the first frame both machines' asks decide (IntroSkipPrompt.hxx).
-	void WantIntroSkip(int frame) { run_.introSkipAskedFrame = frame; }
-	void ResetIntroSkip() { run_.introSkipAskedFrame = -1; }
+	// This machine's player asked for the fight's intro's skip (a Start press the menu pads' update saw before Start left
+	// them): the session sends the request in its prompt bits until ResetIntroSkip (the fight begins, or a new battle is
+	// armed). The intro skips on the first frame both machines' asks are in (IntroSkipPrompt.hxx).
+	void WantIntroSkip() { run_.introSkipAsked = true; }
+	void ResetIntroSkip() { run_.introSkipAsked = false; }
 	const Stats& GetStats() const { return run_.stats; }
 
 	// The seat the last Start took; kept after Close until the next Start.
@@ -247,6 +248,12 @@ private:
 	void AdvanceFromRollback();
 	void Event(const GGPOEvent& info);
 
+	// The inputs of the frame a step plays: a peer's backend synchronises them, a replay has the frame as recorded.
+	struct FrameSource {
+		FrameInputs synced;
+		const FrameRecord* record = nullptr;
+	};
+
 	// The seat's part of the session (see the header comment). A role holds its
 	// own state and reaches the session it was made for through the frame
 	// machinery below; it lives from the Start that made it until the next
@@ -267,7 +274,7 @@ private:
 		// A live frame's parts: before its inputs are read, its inputs (nothing: go on; else the result that ends the
 		// step), and after the game played frame `frame` (the backend's advance, and any save it does not make).
 		virtual std::optional<StepResult> Begin(const SfxtInput& local) = 0;
-		virtual std::optional<StepResult> Inputs(FrameInputs& synced) = 0;
+		virtual std::optional<StepResult> Inputs(FrameSource& source) = 0;
 		virtual std::optional<StepResult> End(int frame) = 0;
 		// Tells the backend whether the game ignores this frame's inputs; a backend that never predicts needs no word.
 		virtual void TellInputsIgnored(bool) {}
@@ -278,6 +285,9 @@ private:
 		virtual bool TakeEvent(const GGPOEvent&) { return false; }
 		// The last frame whose inputs are final, or -1.
 		virtual int LastConfirmed() const = 0;
+		// Whether every machine's input for `frame` has come; a role whose inputs are all its own, or never predicted, has
+		// them.
+		virtual bool InputsIn(int) const { return true; }
 		// GGPO saved `frame` into `slot`: its checkpoint hashed when one is due (the synctest: GGPO's checksum).
 		virtual void Saved(int slot, int frame, int* checksum);
 		// Why GGPO may not load a save in this role; null: it may.
@@ -311,6 +321,10 @@ private:
 	std::optional<StepResult> AdvanceLive(const SfxtInput& local);
 	// One frame on the synchronised inputs, live or replayed.
 	void PlayFrame(const FrameInputs& synced, FramePass pass);
+	// One frame as a replay recorded it: the game gets exactly the frame that was played.
+	void PlayRecorded(const FrameRecord& record, FramePass pass);
+	// What every pass shares: the frame recorded as played, then handed to the game.
+	void PlayResolved(const BattleFrame& played, FramePass pass);
 	// The save of each frame a role that never rolls back plays, which no GGPO
 	// backend makes for it: state `frame` into the slots in turn, its checkpoint
 	// hashed when one is due (RollbackSessionCallbacks.cxx).
@@ -360,7 +374,9 @@ private:
 		Stats stats;
 		Window window;
 		FrameInputs lastInputs{};
-		int introSkipAskedFrame = -1; // the frame this machine's player asked on, -1 none, until the fight begins
+		bool introSkipAsked = false; // this machine's player asked, until the fight begins
+		SentPrompts sent;            // this machine's prompt words by the frame they play on (ConfirmedPrompts.hxx)
+		int heldFrame = -1;          // the frame whose input is sent and which waits for the other machine's
 		Failure failure = Failure::None;
 		std::string failureReason;
 		int disconnectTimeoutMs = 0; // the open interruption's, 0 when none

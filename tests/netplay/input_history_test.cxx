@@ -1,6 +1,6 @@
-// InputHistory (src/netplay): a frame's inputs are final only once played and confirmed, a rollback's new play of a frame
+// InputHistory (src/netplay): a frame as it was played is final only once confirmed, a rollback's new play of a frame
 // replaces the old one until then, a final frame never changes, and a reader that falls more than the ring behind reads
-// null rather than another frame's inputs.
+// null rather than another frame's record.
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
@@ -8,16 +8,17 @@
 #include "netplay/InputHistory.hxx"
 
 using sfxt::netplay::FrameInputs;
+using sfxt::netplay::FrameRecord;
 using sfxt::netplay::InputHistory;
 
 namespace {
 
-FrameInputs Pads(std::uint16_t p1, std::uint16_t p2)
+FrameRecord Pads(std::uint16_t p1, std::uint16_t p2)
 {
-	FrameInputs inputs;
-	inputs.machine[0].pad[0] = p1;
-	inputs.machine[1].pad[0] = p2;
-	return inputs;
+	FrameRecord frame;
+	frame.inputs.machine[0].pad[0] = p1;
+	frame.inputs.machine[1].pad[0] = p2;
+	return frame;
 }
 
 } // namespace
@@ -85,8 +86,8 @@ TEST_CASE("a frame the ring has dropped reads null")
 	history.Confirm(frames);
 	CHECK(history.At(9) == nullptr);
 	REQUIRE(history.At(10) != nullptr);
-	CHECK(history.At(10)->machine[0].pad[0] == 10);
-	CHECK(history.At(frames - 1)->machine[0].pad[0] == frames - 1);
+	CHECK(history.At(10)->inputs.machine[0].pad[0] == 10);
+	CHECK(history.At(frames - 1)->inputs.machine[0].pad[0] == frames - 1);
 }
 
 TEST_CASE("a rollback deeper than the ring is refused, not written over a newer frame")
@@ -97,5 +98,5 @@ TEST_CASE("a rollback deeper than the ring is refused, not written over a newer 
 	history.Played(5, Pads(0xEEEE, 0)); // the ring's slot 5 holds frame kFrames + 5 now
 	CHECK(history.Refused() == 1);
 	history.Confirm(frames);
-	CHECK(history.At(InputHistory::kFrames + 5)->machine[0].pad[0] == InputHistory::kFrames + 5);
+	CHECK(history.At(InputHistory::kFrames + 5)->inputs.machine[0].pad[0] == InputHistory::kFrames + 5);
 }

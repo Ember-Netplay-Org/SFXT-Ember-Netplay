@@ -1,7 +1,7 @@
 // RollbackSession: the replay's role (RollbackSession.hxx, "Seats and roles"; docs/design/EMBER_REPLAYS.md, "Playback").
-// A replay file holds every frame's synchronised inputs of a match, as both fighters made them final (the pads and the
-// prompt word, which decides the intro's skip); played on the same launch and seed, they take the battle through the
-// same states. There is no GGPO and no peer: the session
+// A replay file holds every frame of a match as both fighters made it final: the pads the game got and the frame's
+// decisions (the intro's skip); played on the same launch and seed, they take the battle
+// through the same states. There is no GGPO and no peer: the session
 // runs from its start, plays one recorded frame per step, never predicts and never loads. It saves every frame as the
 // watcher does (frame 0 before the first input, then each frame after the one before it), so the game's presentation
 // keeps a fighter's regime and the checkpoints are hashed from those saves, comparable with the file's own. After the
@@ -35,11 +35,11 @@ public:
 		if (s_.run_.timeline.Held() < 0 && !s_.SaveForward(0)) return StepResult::Failed;
 		return std::nullopt;
 	}
-	std::optional<StepResult> Inputs(FrameInputs& synced) override
+	std::optional<StepResult> Inputs(FrameSource& source) override
 	{
 		const std::size_t frame = static_cast<std::size_t>(s_.Frame());
 		if (frame >= seat_.frames.size()) return StepResult::Ended;
-		synced = seat_.frames[frame];
+		source.record = &seat_.frames[frame];
 		return std::nullopt;
 	}
 	std::optional<StepResult> End(int frame) override

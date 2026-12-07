@@ -24,10 +24,10 @@ A room match is fully decided by:
 
 - the **Versus launch** both copies made from the room's match (`game::BattleLaunch`: both teams with costume, colour
   file, palette ids and gems, the stage and its floors, rounds, round time, the BGM rule) and the room's **seed** in it;
-- the **inputs** of every frame as the machines synchronised them (`netplay::SfxtInput`: the pads, and a prompt word
-  carrying the library's rematch bits and the intro's ask with the frame it was made on). The prompt words are part of
-  the file: the intro's skip is decided from them (`netplay/IntroSkipPrompt.hxx`), and a playback that dropped them would
-  play the intro unskipped and part from the recorded checkpoints;
+- the **frame** of every frame as the machines played it (`netplay::FrameRecord`): the pads the game got (zeros on a
+  frame whose inputs it ignores) and the frame's decisions, the intro's skip (`netplay/IntroSkipPrompt.hxx`). The decisions are part of the file, not the prompt words they were
+  made from: a frame the battle ignores is never rolled back, so a word one machine holds there can be GGPO's guess of
+  the other's input, while the decisions are the same on both;
 - the build that played them: the exe build, the game data (patch, voices, sim, guests) and the forced Setting fields, all
   of which the room's build id names (`ReadBuildId`), and the rollback state's layout (`GameBattle::BuildId`).
 
@@ -54,7 +54,7 @@ records      u8 kind, u32 n, n bytes of payload, u32 CRC-32 of kind, n and paylo
 |---|---|---|
 | Header (1) | one, first | UTF-8 JSON (`ReplayHeader.cxx`): product, version, build id, exe, game data fingerprint, battle layout, start time, each side's point and partner (roster numbers, for the list's portraits), the room's stage choice and gem rule, and the launch with its seed |
 | Session (2) | at most one, before any frame | this copy's side, its input delay, the room's name for each side |
-| Frames (3) | any, in order | u32 first frame, u32 runs, each run: u16 frames alike and, per machine (P1's, P2's), its two pad words and its u32 prompt word. The first starts at frame 0, each goes on where the one before ended |
+| Frames (3) | any, in order | u32 first frame, u32 runs, each run: u16 frames alike, per machine (P1's, P2's) its two pad words, then u8 decisions (bit 0 the intro's skip, the other bits clear). The first starts at frame 0, each goes on where the one before ended |
 | Checkpoints (4) | any | u32 n, n of (i32 state frame, u64 peers' hash), in frame order, none past the frames recorded before it |
 | Result (5) | at most one | the result's state frame and confirmed input, the winner (-1 a draw), the rounds won |
 | End (6) | at most one, last | how the match ended (`Finished`, `Failed`, `Left`, `Cut`) and why |
@@ -84,9 +84,9 @@ as runs it is a few tens of kilobytes.
 
 `src/netplay/InputHistory` (game-agnostic, in `RollbackSession`'s run):
 
-- `RollbackSession::PlayFrame`, the one path every live and replayed frame takes, notes the frame's synchronised inputs
-  (both machines' `SfxtInput`: pads and prompt word) under its GGPO frame number (`Frame()`); a rollback's new play of a
-  frame replaces the old one.
+- `RollbackSession::PlayFrame`, the one path every live and replayed frame takes, notes the frame as the game got it
+  (`FrameRecord`: the pads and the intro-skip decision) under its GGPO frame number (`Frame()`); a
+  rollback's new play of a frame replaces the old one. A replay's `PlayRecorded` notes the frame it read from the file.
 - `RollbackSession::AfterGgpoCalls` confirms the role's `LastConfirmed() + 1` beside the checkpoints, while the session
   is live: a frame is final once played and every machine's input for it is in, which is only known between GGPO calls
   (inside one, a rollback may still play a confirmed frame again), the rule `CheckpointLog` follows.
@@ -97,7 +97,7 @@ as runs it is a few tens of kilobytes.
   closes.
 
 That is the whole hook in the core: no mode, no recorder, no file there. The two-session test (`delay0`, `delay2`) now
-also checks that both machines make the same inputs final for every frame and that those inputs alone play a fresh
+also checks that both machines make the same frame final for every frame and that those frames alone play a fresh
 battle through every confirmed checkpoint.
 
 `src/battle/ReplayRecorder` writes one recording to a sink:
@@ -259,7 +259,7 @@ taken once and only for the session it was asked under. `SfxtNetplayBattle_repla
 
 | Module | Owns | Thread |
 |---|---|---|
-| `src/netplay/InputHistory` | the inputs each frame was played on, final once confirmed, in a ring | game |
+| `src/netplay/InputHistory` | the frames each as it was played, final once confirmed, in a ring | game |
 | `src/netplay/RollbackSession` | notes every played frame (`PlayFrame`), confirms between GGPO calls (`AfterGgpoCalls`), `Inputs()`; the replay's role plays a file's frames (`RollbackSessionReplay.cxx`) | game |
 | `src/netplay/SessionSeat` | the typed seat (`ReplaySeat` among them) and why one cannot start | pure |
 | `src/battle/ReplayFile`, `ReplayHeader` | the format: records, their order, the JSON header, `Decode`, `EndedEarly` | pure |

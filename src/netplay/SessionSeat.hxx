@@ -55,7 +55,7 @@ struct SyncTestSeat {
 };
 
 struct ReplaySeat {
-	std::vector<FrameInputs> frames; // each frame's synchronised inputs from frame 0 (a replay file's); at least one
+	std::vector<FrameRecord> frames; // each frame as it was played, from frame 0 (a replay file's); at least one
 };
 
 using Seat = std::variant<FighterSeat, WatcherSeat, SyncTestSeat, ReplaySeat>;

@@ -39,13 +39,14 @@ public:
 		Gate().OnFrameAccepted();
 		return std::nullopt;
 	}
-	std::optional<RollbackSession::StepResult> Inputs(FrameInputs& synced) override
+	std::optional<RollbackSession::StepResult> Inputs(FrameSource& source) override
 	{
 		int disconnectFlags = 0;
 		GGPOErrorCode result;
 		{
 			diag::ScopedTimer timer(diag::OP_SYNC_INPUT);
-			result = ggpo_synchronize_input(Ggpo(), synced.machine.data(), static_cast<int>(sizeof(synced.machine)), &disconnectFlags);
+			result = ggpo_synchronize_input(Ggpo(), source.synced.machine.data(), static_cast<int>(sizeof(source.synced.machine)),
+				&disconnectFlags);
 		}
 		return Refusal(result, "synchronize_input", diag::CALL_SYNC_INPUT);
 	}
@@ -168,6 +169,7 @@ public:
 		int frame = -1;
 		return ggpo_get_last_confirmed_frame(Ggpo(), &frame) == GGPO_OK ? frame : -1;
 	}
+	bool InputsIn(int frame) const override { return LastConfirmed() >= frame; }
 	std::optional<Rift> ReadRift() const override
 	{
 		GGPONetworkStats stats{};

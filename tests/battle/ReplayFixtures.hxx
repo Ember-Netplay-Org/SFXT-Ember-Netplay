@@ -84,21 +84,18 @@ inline void CheckSameHeader(const Header& a, const Header& b)
 	CHECK(a.launch.bgm == b.launch.bgm);
 }
 
-// `count` frames as a match's look: held pads (runs), changes, both machines, and P1's second pad word now and then.
-inline std::vector<netplay::FrameInputs> SampleFrames(int count)
+// `count` frames as a match's look: held pads (runs), changes, both machines, P1's second pad word now and then, and
+// the intro's skip for a stretch: a change in a decision splits a run too.
+inline std::vector<netplay::FrameRecord> SampleFrames(int count)
 {
-	std::vector<netplay::FrameInputs> frames(static_cast<std::size_t>(count));
+	std::vector<netplay::FrameRecord> frames(static_cast<std::size_t>(count));
 	for (int frame = 0; frame < count; ++frame) {
-		netplay::FrameInputs& inputs = frames[static_cast<std::size_t>(frame)];
+		netplay::FrameRecord& record = frames[static_cast<std::size_t>(frame)];
 		if (frame < 45) continue; // the intro: inputs ignored, zero
-		inputs.machine[0].pad[0] = static_cast<std::uint16_t>((frame / 7) % 5 == 0 ? 0 : 0x0100u << ((frame / 7) % 4));
-		inputs.machine[0].pad[1] = static_cast<std::uint16_t>(frame % 97 == 0 ? 0x8000u : 0);
-		inputs.machine[1].pad[0] = static_cast<std::uint16_t>((frame / 11) % 3 == 0 ? 0x0004u : 0x0008u | 0x0200u);
-		// The intro's ask on both machines for a stretch (stamped with its first frame), and P2's rematch bit later: a
-		// replay keeps prompt bits, and a change in one splits a run.
-		const std::uint32_t intro = frame >= 60 && frame < 80 ? netplay::SkipIntroPrompt(60) : 0;
-		inputs.machine[0].prompt = intro;
-		inputs.machine[1].prompt = intro | (frame >= 100 && frame < 140 ? 0x20000000u : 0);
+		record.inputs.machine[0].pad[0] = static_cast<std::uint16_t>((frame / 7) % 5 == 0 ? 0 : 0x0100u << ((frame / 7) % 4));
+		record.inputs.machine[0].pad[1] = static_cast<std::uint16_t>(frame % 97 == 0 ? 0x8000u : 0);
+		record.inputs.machine[1].pad[0] = static_cast<std::uint16_t>((frame / 11) % 3 == 0 ? 0x0004u : 0x0008u | 0x0200u);
+		record.decisions.introSkip = frame >= 70 && frame < 80;
 	}
 	return frames;
 }
