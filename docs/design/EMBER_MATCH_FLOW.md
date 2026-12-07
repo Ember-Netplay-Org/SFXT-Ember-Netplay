@@ -174,7 +174,7 @@ as before.
    library asks the adapter for the WIN (`ResultHeld`, `ResultScreenShown`), so the bits run from the result's WIN until
    the battle's Restart. SFxT's battle reports its end (System vf9) only after the WIN pose and the outro, on the frame
    it leaves, so `ResultScreenShown` is true from the WIN (or DRAW) screen (the flow's MatchResultDemo or MatchDrawDemo
-   request, `GameBattle::ResultScreenUp`) until the next game starts: the prompt's asking time runs while the WIN and the
+   request, `InPlaceGames::ResultScreenUp`) until the next game starts: the prompt's asking time runs while the WIN and the
    outro play, and a Rematch both chose is decided by the frame the battle ends on (the first lab pair, 2026-12-07, with
    the prompt tied to vf9: the bits began on the frame the battle left, so it never went on). After the Restart is
    confirmed, `NetplayBattle` runs again, so the next game's result is taken as the first one's was. The bits are part of the GGPO input, so both machines read the same ones on the same frame;
@@ -189,7 +189,7 @@ as before.
    they act only through the bits each machine's runtime sends (none without a held result). When the decision is `End`
    and the battle reports its end, `game/VersusRematch` posts the game's own "Restart" **before that frame's update**, so the MatchRestart Request belongs to the frame: the same on
    both machines and in a rollback's replay of it (no latch that a rollback could leave behind). The next game's result
-   counters begin again (`ResultWatch::Begin`).
+   counters begin again (`InPlaceGames::Restarted`).
 4. **The WIN is held, not cut.** `RoomBattle` holds a result the room offers a next game for
    (`RematchInPlaceOffered`) and is the `game::ResultHold` of MenuFlow's UPDATE task: while the prompt holds, the task
    opens no result menu and writes no Terminal, so the game stays on its WIN. The hold is the frames' decision alone
@@ -199,10 +199,13 @@ as before.
    first frame the battle is no longer finished, so each game of a battle posts its own.
 5. **The room hears it right.** The held result goes to the runtime with `NotifyRuntimeMatchResult(..., continued=true,
    game=n)` once the next game starts, and with `continued=false` at the match's end; `GamesPlayedInPlace` counts them,
-   and `RematchChoices` are the prompt's last frame. The continuation is a decided event on the result's rule:
-   `GameBattle` keeps the Restart's frame (reset by `Bind`, taken back by a `Load` that restores at or before it) and
-   `RoomBattle` takes it only once `Session().LastConfirmedFrame()` confirms it, once per restart. So a rollback cannot
-   report a game that did not start, and a new room match starts with no continuation of the last one. A watcher's
+   and `RematchChoices` are the prompt's last frame. A battle's games are one ordered stream of events
+   (`battle/InPlaceGames`): a game's result, then its Restart, then the next game's result, each decided on the timeline
+   (a save counts the result, the frame's decision posts the Restart), taken back by a `Load` to before it, and taken
+   once `Session().LastConfirmedFrame()` confirms its frame, oldest first and once each. `GameBattle` owns it (`Bind`
+   starts it clean), `NetplayBattle` forwards it (`TakeEvent`; its phase is Finished after a result and Running after a
+   Restart, so the next game's result is taken too) and `RoomBattle` consumes it in order. So a rollback cannot report a
+   game that did not start, and a new room match starts with no continuation of the last one. A watcher's
    battle restarts from the stream's bits and counts each game it saw end (`NotifyRuntimeWatchedGame`).
 6. **One replay file per battle.** The recording runs through the restart: the frames keep the decisions they played (replay format
    3), so a playback reaches the same choice and posts the same Restart at the same frame. A playback's WIN is the recording's to
@@ -216,10 +219,10 @@ as before.
 ### What is not verified
 
 The Restart's Request is expected to be taken by the same frame's System update (the post is synchronous and the
-RequestStrategy is serviced in that update). The post is edge-triggered once per game (`RematchPrompt::Restarted`, undone
+RequestStrategy is serviced in that update). The post is edge-triggered once per game (`InPlaceGames::RestartDue`, undone
 by a load that restores at or before the posting frame), so a lab run's logs should show one "the next game starts at
 frame" line per game; a pair that never went on shows none. The edge, its rollback and the confirmed continuation are
-covered by the fake battle's tests, the install-time availability and a replay's held WIN by the NetplayBattle ones, a
+covered by the fake battle's tests and `InPlaceGames`' own, the install-time availability and a replay's held WIN by the NetplayBattle ones, a
 battle's several games by the replay recorder's, and the two machines' decision over a link slower than the input delay by
 `SfxtNetplayRollbackSessionRematch`. Holding the WIN on confirmed inputs plays it in lockstep: on a link whose one-way
 time is well over the input delay the WIN's prompt frames run slower than real time.

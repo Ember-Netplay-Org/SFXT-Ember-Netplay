@@ -1,0 +1,74 @@
+#include "battle/InPlaceGames.hxx"
+
+#include <algorithm>
+
+#include "ConfirmedCheckpoint.hxx"
+
+namespace sfxt::battle {
+namespace {
+
+// The frame that confirms an event: a result's counting save, the frame a Restart was posted before.
+int FrameOf(const GameEvent& event) {
+	if (const auto* result = std::get_if<BattleResult>(&event)) return result->stateFrame;
+	return std::get<GameRestarted>(event).frame;
+}
+
+// Whether a load back to `frame` takes the event back: a result a later save counted, a Restart posted at or after it
+// (the load restores the state before the posting frame's update, whose replay posts it again).
+bool TakenBack(const GameEvent& event, int frame) {
+	if (const auto* result = std::get_if<BattleResult>(&event)) return result->stateFrame > frame;
+	return std::get<GameRestarted>(event).frame >= frame;
+}
+
+} // namespace
+
+void InPlaceGames::Begin(std::optional<game::TeamResults> teams) {
+	result_.Begin(teams);
+	prompt_ = netplay::RematchPrompt{};
+	decided_.clear();
+	restartPosted_ = -1;
+	resultScreenFrame_ = -1;
+}
+
+void InPlaceGames::Saved(int frame, std::optional<game::TeamResults> teams) {
+	if (const std::optional<BattleResult> result = result_.Saved(frame, teams)) decided_.push_back(*result);
+}
+
+void InPlaceGames::Loaded(int frame) {
+	result_.Loaded(frame);
+	std::erase_if(decided_, [frame](const GameEvent& event) { return TakenBack(event, frame); });
+	// The Restart's latch is the game state's shadow: a load that restores the state before the posting frame's update
+	// lets the replay of that frame post it again, exactly as it first did.
+	if (restartPosted_ >= frame) restartPosted_ = -1;
+	if (resultScreenFrame_ > frame) resultScreenFrame_ = -1;
+}
+
+bool InPlaceGames::RestartDue(sf4e::rematch::Win decided, unsigned choices, bool finished) {
+	const sf4e::rematch::Win win = prompt_.Frame(decided, choices);
+	// The next game runs: its own WIN posts its own Restart.
+	if (!finished) restartPosted_ = -1;
+	return finished && restartPosted_ < 0 && win == sf4e::rematch::Win::End;
+}
+
+void InPlaceGames::Restarted(int frame, std::optional<game::TeamResults> teams) {
+	// The game counts the next game's result from the counters this one left: the result watch begins again, as a new
+	// match at the same table does.
+	result_.Begin(teams);
+	restartPosted_ = frame;
+	resultScreenFrame_ = -1;
+	decided_.push_back(GameRestarted{frame});
+}
+
+void InPlaceGames::Played(int held, bool resultScreenAsked) {
+	if (resultScreenFrame_ < 0 && resultScreenAsked) resultScreenFrame_ = held;
+}
+
+std::optional<GameEvent> InPlaceGames::TakeConfirmed(int lastConfirmedInput) {
+	if (decided_.empty() || !sf4e::statehash::IsConfirmedCheckpoint(FrameOf(decided_.front()), lastConfirmedInput)) return std::nullopt;
+	GameEvent event = decided_.front();
+	decided_.erase(decided_.begin());
+	if (auto* result = std::get_if<BattleResult>(&event)) result->confirmedInput = lastConfirmedInput;
+	return event;
+}
+
+} // namespace sfxt::battle

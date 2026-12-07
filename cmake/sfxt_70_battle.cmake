@@ -1,5 +1,5 @@
 # SFxT's rollback (src/battle, docs/design/EMBER_ROLLBACK_CORE.md section 4.1; package B4): GameBattle, the BattleGame
-# seam over the game, and what it keeps beside it (the result watch, the synctest's images). Its only link edges are the
+# seam over the game, and what it keeps beside it (the games played in place, the synctest's images). Its only link edges are the
 # two layers it sits on, sfxt_game and sfxt_netplay; their usage requirements give it src/ (game/ and netplay/) and the
 # library's src/common, and nothing else of the library: an include of ui/, session/ or sf4e/ fails to compile here.
 # Later packages (NetplayBattle) add their files with
@@ -8,6 +8,7 @@
 set(SFXT_BATTLE_DIR "${SFXT_ROOT}/src/battle")
 add_library(sfxt_battle STATIC
     "${SFXT_BATTLE_DIR}/GameBattle.cxx"
+    "${SFXT_BATTLE_DIR}/InPlaceGames.cxx"
     "${SFXT_BATTLE_DIR}/BattleImages.cxx")
 target_link_libraries(sfxt_battle PUBLIC sfxt_game sfxt_netplay)
 target_compile_features(sfxt_battle PUBLIC cxx_std_20)

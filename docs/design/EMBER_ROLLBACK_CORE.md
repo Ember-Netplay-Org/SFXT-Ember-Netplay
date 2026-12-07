@@ -1229,9 +1229,11 @@ and keeps driving the battle (neutral input) until `BattleGone`.
   window's count) because the session prepares its slots after the bind; `PrepareSlots(n)` then only checks `n` and sizes the
   sound slots and the images. Bind begins the modules' battles and `BattlePatches::BeginNetplayBattle(seed)`; Unbind ends
   them with one `game:` and one `effects:` end line. `ReadLocalPad(slot)` is `PadIo::ReadLocal`; `PadsFor` maps GGPO player
-  p to director slot p. The result is `TakeConfirmedResult(lastConfirmedInput)` (`battle/BattleResult.hxx`, `ResultWatch`):
-  decided by the first saved frame whose teams count the match (TeamResults, +0x44 over the battle's start), taken once
-  `IsConfirmedCheckpoint` holds, undone by a load to before it; taking it releases the held save (R39). The winner is the
+  p to director slot p. The result is the first event of `TakeConfirmedEvent(lastConfirmedInput)` (`battle/InPlaceGames`,
+  over `battle/BattleResult.hxx`'s `ResultWatch`): decided by the first saved frame whose teams count the match
+  (TeamResults, +0x44 over the battle's start), taken once `IsConfirmedCheckpoint` holds, undone by a load to before it;
+  taking it releases the held save (R39). A game played on in place adds its Restart and the next game's result to the
+  same stream (EMBER_MATCH_FLOW.md "Rematch in place"). The winner is the
   side with more rounds won since the battle began (+0x50; the "wins" word +0x48 is not used: unverified).
 - **One replaying state, owned by `SimFrame`** and handed to the modules (no static probe): `BattleSound::SetReplaying`
   from a load until the next live frame, `BattleEffects::UpdateScope(frame, replaying)` per
@@ -1321,7 +1323,7 @@ and keeps driving the battle (neutral input) until `BattleGone`.
 - **`NetplayBattle` reports, the room asks.** No `BattleCallbacks`: the battle owns no library call. `ember/RoomBattle`
   arms it (`Arm(seed)`), hands it this copy's seat (`netplay::Seat`: side, delay, the link to the other fighter) in
   `OnSessionSynced` (`StartSession`), and each outer tick reads its typed `Phase()` (Idle, Armed, Loaded,
-  Synchronizing, Running, Finished, Alone), `TakeResult()` and `TakeEnding()` (Finished, Failed, Left, NotPlayed, and
+  Synchronizing, Running, Finished, Alone), `TakeEvent()` (a game's result, the Restart of a game played on in place) and `TakeEnding()` (Finished, Failed, Left, NotPlayed, and
   whether a session started), which it turns into the runtime's events. The match flow (`TakeLaunchedBattle`,
   `RequestLeaveBattle`) is a `MatchFlow` of two function pointers, the game's in the product and a test's in
   `tests/battle/netplay_battle_test.cxx`. `MatchPlan` is just the seed: the ports and the side exist only once every

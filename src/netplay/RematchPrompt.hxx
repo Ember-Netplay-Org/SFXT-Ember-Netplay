@@ -55,12 +55,6 @@ public:
 	// The prompt holds the WIN: its last wait does not run out and the battle does not leave.
 	bool Holding() const { return decision_ != rematch::Win::Run; }
 
-	// Whether this WIN's Restart has been posted: the edge, so it is sent once, not on every frame the two words still
-	// carry the choice. Cleared on the first frame the battle is no longer finished (the next game runs) and by a Load
-	// that restores a frame at or before the one that posted it (GameBattle).
-	bool Restarted() const { return restarted_; }
-	void NoteRestart() { restarted_ = true; }
-	void ClearRestart() { restarted_ = false; }
 	// The game refused the Restart (its message table is absent): a hold could never end, so the prompt decides Run for
 	// the rest of the battle, on both machines alike (the same exe refuses on the same frame).
 	void Refuse() { refused_ = true; }
@@ -68,7 +62,6 @@ public:
 private:
 	rematch::Win decision_ = rematch::Win::Run;
 	unsigned choices_ = 0;
-	bool restarted_ = false;
 	bool refused_ = false;
 };
 

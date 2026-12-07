@@ -80,7 +80,10 @@ struct Pair {
 		for (int side = 0; side < 2; ++side) {
 			sessions[side].Poll();
 			while (const std::optional<Checkpoint> taken = sessions[side].TakeConfirmedCheckpoint()) checkpoints[side].push_back(*taken);
-			if (!results[side]) results[side] = battles[side].Game().TakeConfirmedResult(sessions[side].LastConfirmedFrame());
+			// One game, no prompt words: the battle's only event is its result.
+			if (results[side]) continue;
+			if (const std::optional<sfxt::battle::GameEvent> event = battles[side].Game().TakeConfirmedEvent(sessions[side].LastConfirmedFrame()))
+				results[side] = std::get<BattleResult>(*event);
 		}
 	}
 

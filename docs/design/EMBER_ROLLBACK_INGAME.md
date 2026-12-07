@@ -80,7 +80,7 @@ The battle's `effects:` end line must show `held 0 reclaim-overflow 0` between b
 - R19: `seed written`. If it reads `not written`, MatchStart ran before `Bind`: call `BeginNetplayBattle` at arm time
   (package A3) and run again; until then the two machines' fighter seeds differ.
 - R39: in a full match, `save held` and the game's save starting after `game: result final at frame N` (the lab calls
-  `game.TakeConfirmedResult(tester.Frame() - 1)` after each step: in one process every input is confirmed).
+  `game.TakeConfirmedEvent(tester.Frame() - 1)` after each step: in one process every input is confirmed).
 
 Report each step's numbers in `notes/sfxt/STATUS.md` and the open questions answered in EMBER_ROLLBACK_CORE.md section 9.
 

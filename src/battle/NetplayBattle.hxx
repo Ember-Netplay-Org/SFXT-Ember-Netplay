@@ -14,11 +14,13 @@
 //   Synchronizing  the session started; the battle is held until GGPO runs, then steps
 //   Running        each update is one RollbackSession::Step on this machine's pad; the pacer samples after it; at the
 //                  frame's end (BeforeLimiter) the session is polled. After every GGPO call: confirmed checkpoints are
-//                  logged ("checkpoint: <frame> <hash>") and kept, and the result is taken once its frame is confirmed
-//   Finished       the result is taken; the outro (frames whose inputs the game ignores) steps on until the battle
+//                  logged ("checkpoint: <frame> <hash>") and kept, and the game's events (GameBattle::TakeConfirmedEvent)
+//                  are taken once their frames are confirmed
+//   Finished       the last event taken is a game's result; the outro (frames whose inputs the game ignores) steps on until the battle
 //                  leaves by itself. If the other machine goes now (its battle left first: GGPO holds this one for
 //                  half a second, or drops the peer), the session closes and the battle runs the game's own update
-//                  alone: the frames left read no input, so both machines play them alike
+//                  alone: the frames left read no input, so both machines play them alike. The battle's own Restart
+//                  (the next game in place) taken after it is Running again, so the next game's result is taken too
 //   Alone          no session: the battle runs the game's own update until it is gone; when it is to leave early (Leave,
 //                  a failure before the result) the match flow is asked to leave every update
 // The System's destructor (BattleGone) ends the match: Idle again, with its Ending to take.
@@ -37,15 +39,16 @@
 // GGPO player p is director slot p).
 
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "battle/BattleResult.hxx"
 #include "battle/FrameTimes.hxx"
 #include "battle/GameBattle.hxx"
+#include "battle/InPlaceGames.hxx"
 #include "battle/SaveWatch.hxx"
 #include "game/BattleDriver.hxx"
 #include "game/FrameLimiter.hxx"
@@ -62,7 +65,7 @@ const char* Name(BattlePhase phase);
 // How an armed match ended.
 struct Ending {
 	enum class Kind {
-		Finished,  // its result was taken
+		Finished,  // the last game event taken was a result
 		Failed,    // its session failed before the result (Session().GetFailure() says why)
 		Left,      // it was left before its result (Leave, or the battle went by itself)
 		NotPlayed, // disarmed or left before its battle came
@@ -132,9 +135,9 @@ public:
 	void SetPromptSource(PromptSource source) { promptSource_ = source; }
 	// The frame's prompt decision, as game/GameBattle keeps it.
 	const netplay::RematchPrompt& Prompt() const { return game_.Prompt(); }
-	// The battle's own Restart, once GGPO has confirmed the frame it was posted at: the game that came after the held
-	// result, reported once (game/GameBattle's TakeConfirmedRestart, the result watch's rule). The room's continuation.
-	std::optional<int> TakeRestart() { return std::exchange(restart_, std::nullopt); }
+	// The battle's game events, once each and in order, on the update they were taken (GameBattle::TakeConfirmedEvent:
+	// a game's result once its frame is confirmed, then the Restart that starts the next game in place, and so on).
+	std::optional<GameEvent> TakeEvent();
 	// The game's WIN (or DRAW) screen is up over this game's result (GameBattle::ResultScreenUp).
 	bool ResultScreenUp() const { return game_.ResultScreenUp(); }
 	// The game's Restart address row is present: the WIN may be held for the prompt.
@@ -155,8 +158,6 @@ public:
 	BattlePhase Phase() const { return phase_; }
 	const netplay::RollbackSession& Session() const { return session_; }
 	const netplay::FramePacer& Pacer() const { return pacer_; }
-	// The battle's result, once, on the update it was taken.
-	std::optional<BattleResult> TakeResult();
 	// How the match ended, once, after its battle is gone (or it was dropped).
 	std::optional<Ending> TakeEnding();
 	// This battle's confirmed checkpoints so far, in frame order (the desync check's and the log's).
@@ -176,8 +177,11 @@ public:
 private:
 	void Begin(void* system);
 	int Step();
-	// After each GGPO call: checkpoints, the result, a failure, the other machine gone after the result.
+	// After each GGPO call: checkpoints, the game's events, a failure, the other machine gone after the result.
 	void AfterGgpoCalls();
+	// A game event taken: kept for the room, and the phase it leaves the battle in (Finished after a result, Running
+	// after the Restart).
+	void Follow(const GameEvent& event);
 	// The battle goes on without a session (Alone); with `leave`, it is asked to leave every update.
 	void GoAlone(std::optional<game::LeaveReason> leave, const char* why);
 	void End(Ending::Kind kind);
@@ -209,8 +213,7 @@ private:
 	bool localFighter_ = false; // this machine has a fighter in the match (a watcher or a replay has none)
 	bool fought_ = false;                    // a frame that reads the players' inputs has been played (X4's line)
 	int stalledAfterResult_ = 0;             // updates in a row GGPO held after the result
-	std::optional<BattleResult> result_;     // taken, not yet handed over
-	std::optional<int> restart_;             // the confirmed frame a game went on in place at, not yet handed over
+	std::deque<GameEvent> events_;           // taken from the game, not yet handed over
 	std::optional<Ending> ending_;           // not yet handed over
 	std::vector<netplay::Checkpoint> checkpoints_;
 	int nextPaceLine_ = 0;

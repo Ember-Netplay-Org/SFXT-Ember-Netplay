@@ -16,9 +16,12 @@
 #include "test_support.hxx"
 
 using namespace sfxt_test;
+using sfxt::battle::BattleResult;
 using sfxt::battle::BattleStep;
 using sfxt::battle::GameBattle;
+using sfxt::battle::GameEvent;
 using sfxt::battle::GameFailure;
+using sfxt::battle::GameRestarted;
 using sfxt::netplay::FrameInputs;
 using sfxt::netplay::FramePass;
 using sfxt::netplay::SyncTester;
@@ -177,21 +180,22 @@ void TheResultIsTakenOnlyFromAConfirmedFrame() {
 		CHECK(frame < 4000);
 	}
 	const int decided = frame;
-	CHECK(!game.TakeConfirmedResult(decided - 2)); // input decided - 1 may still change
+	CHECK(!game.TakeConfirmedEvent(decided - 2)); // input decided - 1 may still change
 	CHECK(game.Load((decided - 3) % 10));
-	CHECK(!game.TakeConfirmedResult(decided + 100)); // the load took the decision back
+	CHECK(!game.TakeConfirmedEvent(decided + 100)); // the load took the decision back
 	for (frame = decided - 3; frame < decided;) {
 		Play(game, frame++);
 		CHECK(game.Save(frame % 10, frame));
 	}
-	const std::optional<sfxt::battle::BattleResult> result = game.TakeConfirmedResult(decided - 1);
-	CHECK(result.has_value());
+	const std::optional<GameEvent> event = game.TakeConfirmedEvent(decided - 1);
+	const BattleResult* result = event ? std::get_if<BattleResult>(&*event) : nullptr;
+	CHECK(result != nullptr);
 	CHECK_EQ(result->stateFrame, decided);
 	CHECK_EQ(result->roundsWon[0], b.RoundsWon(0));
 	CHECK_EQ(result->roundsWon[1], b.RoundsWon(1));
 	CHECK_EQ(result->winnerSide, b.RoundsWon(0) > b.RoundsWon(1) ? 0 : 1);
 	CHECK(result->roundsWon[result->winnerSide] == 2);
-	CHECK(!game.TakeConfirmedResult(decided + 100)); // once
+	CHECK(!game.TakeConfirmedEvent(decided + 100)); // once
 	std::printf("result: frame %d, rounds %d-%d\n", decided, result->roundsWon[0], result->roundsWon[1]);
 	game.Unbind();
 }
@@ -299,15 +303,15 @@ void TheRestartIsEdgeTriggeredAndSurvivesARollback() {
 	game.Advance(frame, FramePass::Live);
 	CHECK_EQ(b.RestartPosts(), 1);
 	// GGPO has not confirmed the posting frame yet; a load at or before it takes the decision back.
-	CHECK(!game.TakeConfirmedRestart(58));
+	CHECK(!game.TakeConfirmedEvent(58));
 	CHECK(game.Load(0));
-	CHECK(!game.TakeConfirmedRestart(1000));
+	CHECK(!game.TakeConfirmedEvent(1000));
 	// The replay of the frame posts it again, as the first time: one continuation for one restart, once.
 	game.Advance(frame, FramePass::Live);
 	CHECK_EQ(b.RestartPosts(), 2);
-	CHECK(!game.TakeConfirmedRestart(58)); // the frame confirms one input before it (IsConfirmedCheckpoint)
-	CHECK_EQ(game.TakeConfirmedRestart(59), 60);
-	CHECK(!game.TakeConfirmedRestart(1000));
+	CHECK(!game.TakeConfirmedEvent(58)); // the frame confirms one input before it (IsConfirmedCheckpoint)
+	CHECK(game.TakeConfirmedEvent(59) == GameEvent{GameRestarted{60}});
+	CHECK(!game.TakeConfirmedEvent(1000));
 }
 
 // The next game runs in the same battle: its first unfinished frame clears the latch, so its own WIN's Rematch posts its
@@ -345,10 +349,10 @@ void ANewBattleStartsWithNoPromptAndNoRestart() {
 	FrameInputs inputs = Scripted(61);
 	for (sfxt::netplay::SfxtInput& machine : inputs.machine) machine.prompt = sf4e::rematch::ChoiceBit;
 	game.Advance(sfxt::netplay::BattleInputs(inputs, game.InputsIgnored(), sfxt::netplay::DecidedBy(inputs)), FramePass::Live);
-	CHECK_EQ(game.TakeConfirmedRestart(1000), 60); // the first battle's continuation
+	CHECK(game.TakeConfirmedEvent(1000) == GameEvent{GameRestarted{60}}); // the first battle's continuation
 	std::string why;
 	CHECK(game.Bind(b.System(), kSeed, &why)); // the next match's battle, as the room's launch binds it
-	CHECK(!game.TakeConfirmedRestart(100000));
+	CHECK(!game.TakeConfirmedEvent(100000));
 	CHECK(!game.Prompt().Holding());
 	game.Unbind();
 }

@@ -39,5 +39,10 @@ endforeach()
 sfxt_add_unit_test(NAME SfxtBattleRematchPrompt LABELS unit SOURCES rematch_prompt_test.cxx
     LIBS sfxt_battle doctest::doctest STD 20 TIMEOUT 15)
 
+# The games a battle plays in place: its result, the Restart and the next game's result as one stream, taken in order once
+# confirmed; a load takes back what a later frame decided; one Restart per WIN; the WIN screen.
+sfxt_add_unit_test(NAME SfxtBattleInPlaceGames LABELS unit SOURCES in_place_games_test.cxx
+    LIBS sfxt_battle doctest::doctest STD 20 TIMEOUT 15)
+
 # FrameTimes: the hitch lines that name a netplay frame's parts.
 sfxt_add_unit_test(NAME SfxtBattleFrameTimes LABELS unit SOURCES frame_times_test.cxx LIBS sfxt_battle_fake STD 20 TIMEOUT 15)

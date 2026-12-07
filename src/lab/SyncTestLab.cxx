@@ -238,11 +238,13 @@ int SyncTestLab::Frame() {
 	fightFrames_ += fight ? 1 : 0;
 	probe_->AfterFrame();
 	coverage_.Live(View(), fight);
+	// The synctest plays one game (no prompt words): its first event is its result.
 	if (!winner_)
-		if (const std::optional<battle::BattleResult> result = game_->TakeConfirmedResult(frame_ - 1)) {
-			winner_ = result->winnerSide;
-			Summary();
-		}
+		if (const std::optional<battle::GameEvent> event = game_->TakeConfirmedEvent(frame_ - 1))
+			if (const auto* result = std::get_if<battle::BattleResult>(&*event)) {
+				winner_ = result->winnerSide;
+				Summary();
+			}
 	const int result = game_->LastUpdateResult();
 	AfterFrame(clockBefore, MsSince(start));
 	return result;

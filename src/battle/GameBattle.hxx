@@ -30,7 +30,7 @@
 #include <thread>
 
 #include "battle/BattleImages.hxx"
-#include "battle/BattleResult.hxx"
+#include "battle/InPlaceGames.hxx"
 #include "battle/SaveWatch.hxx"
 #include "game/BattleAddresses.hxx"
 #include "game/BattleDriver.hxx"
@@ -45,11 +45,9 @@
 #include "game/battle/IntroSkip.hxx"
 #include "game/battle/MementoStore.hxx"
 #include "game/battle/PadIo.hxx"
-#include "game/VersusRematch.hxx"
 #include "game/battle/RollbackWindow.hxx"
 #include "game/battle/SimFrame.hxx"
 #include "netplay/BattleGame.hxx"
-#include "netplay/RematchPrompt.hxx"
 #include "netplay/NetplayLog.hxx"
 
 namespace sfxt::battle {
@@ -113,9 +111,10 @@ public:
 	// The battle's pads for a frame's inputs: GGPO player p plays director slot p (this slice: 1v1).
 	static game::SlotPads PadsFor(const netplay::FrameInputs& inputs);
 
-	// The match's result once the frame that decided it is confirmed (GGPO's last confirmed input), once. Taking it lets
-	// the game's held save start (R39).
-	std::optional<BattleResult> TakeConfirmedResult(int lastConfirmedInput);
+	// The battle's next game event once GGPO's last confirmed input confirms its frame (InPlaceGames): a game's result
+	// (taking it lets the game's held save start, R39), then the Restart that starts the next game in place, and so on,
+	// in order and each once.
+	std::optional<GameEvent> TakeConfirmedEvent(int lastConfirmedInput);
 	// The round of the match the live state is in (ResultWatch::Round), for a desync's report.
 	std::optional<int> Round() const;
 
@@ -144,17 +143,14 @@ public:
 	void SetSignalWatch(game::BattleEffects::SignalWatch* watch) { modules_.effects.SetSignalWatch(watch); }
 
 	// The rematch prompt over the WIN of a game that may go on in place: what the frames' prompt words decided.
-	const netplay::RematchPrompt& Prompt() const { return prompt_; }
+	const netplay::RematchPrompt& Prompt() const { return games_.Prompt(); }
 	// The game's address row for the Restart is present: the WIN may be held for it. The row belongs to this process's
 	// address table, not to a bound battle (a room asks it at install, before any battle has loaded). Absent, the offer
 	// is off (logged once) and the game's own Restart would be refused.
 	bool RestartAvailable() const { return addresses_ && addresses_->objects.systemMessage.Present(); }
-	// The frame a Restart was posted at, once GGPO confirms it (the result watch's rule): the game that came after the
-	// held result. Once per game; a load before the posting frame takes the decision back until the replay posts it again.
-	std::optional<int> TakeConfirmedRestart(int lastConfirmedInput);
-	// The game's WIN (or DRAW) screen has come up since the battle or its last game in place began: the flow asked for
-	// MatchResultDemo or MatchDrawDemo. The room's post-match prompt opens with it.
-	bool ResultScreenUp() const { return resultScreenFrame_ >= 0; }
+	// The game's WIN (or DRAW) screen has come up since the battle or its last game in place began (InPlaceGames). The
+	// room's post-match prompt opens with it.
+	bool ResultScreenUp() const { return games_.ResultScreenUp(); }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override;
@@ -182,7 +178,7 @@ private:
 
 	bool Fail(GameFailure failure);
 	// The prompt decided End over a finished battle: the game's own Restart message goes to the System before this
-	// frame's update, and the next game's result counters begin. A refused Restart ends the hold with a line.
+	// frame's update, and the next game begins (InPlaceGames::Restarted). A refused Restart ends the hold with a line.
 	void RestartInPlace();
 	Slot* SlotAt(int slot);
 	void NoteEffects(game::SaveResult result);
@@ -198,11 +194,7 @@ private:
 	game::SimFrame sim_;
 	mutable game::GameplayHash hash_; // its gap list grows as classes are met: hashing a const save still notes them
 	mutable BattleImages images_;     // HashSlot (Local) keeps the parts of the save it hashes, for DescribeDifference
-	ResultWatch result_;
-	netplay::RematchPrompt prompt_;
-	int restartFrame_ = -1;    // the frame of the last Restart (the one a Load may have to undo), -1 none
-	bool restartTaken_ = false; // that Restart was reported (once): the room does not hear it again
-	int resultScreenFrame_ = -1; // the frame the WIN or DRAW screen was asked for in this game, -1 not yet
+	InPlaceGames games_;
 
 	void* system_ = nullptr;
 	std::array<Slot, kMaxSlots> slots_{};

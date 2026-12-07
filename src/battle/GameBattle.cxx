@@ -147,12 +147,7 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	fought_ = ringsChecked_ = false;
 	failure_.reset();
 	counts_ = {};
-	// Everything per battle starts clean: a second room match does not inherit the last one's prompt or its Restart.
-	result_.Begin(ReadTeamResults(extras_.TimeState()));
-	prompt_ = netplay::RematchPrompt{};
-	restartFrame_ = -1;
-	restartTaken_ = false;
-	resultScreenFrame_ = -1;
+	games_.Begin(ReadTeamResults(extras_.TimeState()));
 	sim_.StartBattle(seed);
 	modules_.sound.BeginBattle();
 	modules_.hud.BeginBattle();
@@ -194,23 +189,17 @@ SlotPads GameBattle::PadsFor(const netplay::FrameInputs& inputs) {
 }
 
 std::optional<int> GameBattle::Round() const {
-	return result_.Round(ReadTeamResults(extras_.TimeState()));
+	return games_.Round(ReadTeamResults(extras_.TimeState()));
 }
 
-std::optional<int> GameBattle::TakeConfirmedRestart(int lastConfirmedInput) {
-	if (restartTaken_ || restartFrame_ < 0 || !sf4e::statehash::IsConfirmedCheckpoint(restartFrame_, lastConfirmedInput)) return std::nullopt;
-	restartTaken_ = true;
-	return restartFrame_;
-}
-
-std::optional<BattleResult> GameBattle::TakeConfirmedResult(int lastConfirmedInput) {
-	std::optional<BattleResult> result = result_.TakeConfirmed(lastConfirmedInput);
-	if (result) {
+std::optional<GameEvent> GameBattle::TakeConfirmedEvent(int lastConfirmedInput) {
+	const std::optional<GameEvent> event = games_.TakeConfirmed(lastConfirmedInput);
+	if (const BattleResult* result = event ? std::get_if<BattleResult>(&*event) : nullptr) {
 		modules_.patches.ResultFinal();
 		netplay::Logf(log_, "game: result final at frame %d (confirmed input %d): winner side %d, rounds %d-%d", result->stateFrame,
 		              lastConfirmedInput, result->winnerSide, result->roundsWon[0], result->roundsWon[1]);
 	}
-	return result;
+	return event;
 }
 
 std::string_view GameBattle::BuildId() const {
@@ -275,7 +264,7 @@ bool GameBattle::Save(int slotIndex, int frame) {
 	}
 	slot->frame = held_ = frame;
 	slot->saved = true;
-	result_.Saved(frame, ReadTeamResults(extras_.TimeState()));
+	games_.Saved(frame, ReadTeamResults(extras_.TimeState()));
 	++counts_.saves;
 	if (watch_) watch_->Saved(slotIndex, frame);
 	return true;
@@ -311,16 +300,7 @@ bool GameBattle::Load(int slotIndex) {
 	NoteEffects(Step(S::RestoreEffects, [&] { return modules_.effects.Restore(static_cast<std::uint32_t>(slot->frame)); }));
 	sim_.Rewound();
 	held_ = slot->frame;
-	result_.Loaded(held_);
-	// A rollback that restores a frame at or before the one a Restart was posted at undoes that Restart: the frame is
-	// played again and posts it again, exactly as it first did, and the continuation is the room's to take only once
-	// confirmed. The prompt's own latch is game state's shadow, so a restore before the decision must clear it and the
-	// decision's frame.
-	if (restartFrame_ >= 0 && held_ <= restartFrame_) {
-		restartFrame_ = -1;
-		prompt_.ClearRestart();
-	}
-	if (resultScreenFrame_ > held_) resultScreenFrame_ = -1;
+	games_.Loaded(held_);
 	++counts_.loads;
 	return true;
 }
@@ -332,13 +312,9 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	if (watch_) watch_->Fed(frame.inputs);
 	// The frame's decision (made from both machines' prompt words, or carried by a replay) decides the WIN before its
 	// update runs: a Rematch both chose posts the game's own Restart to the System now, so the MatchRestart Request is
-	// this frame's. Once per WIN: the latch is cleared once the battle is no longer finished (the next game runs) and by a
-	// Load that restores a frame at or before the decision (so a replay of the decision frame posts again).
-	const sf4e::rematch::Win decided =
-		prompt_.Frame(frame.decisions.rematch, netplay::RematchPrompt::ChoicesIn(frame.prompts));
-	const bool finished = game::BattleFinished(system_);
-	if (!finished) prompt_.ClearRestart();
-	else if (!prompt_.Restarted() && decided == sf4e::rematch::Win::End) RestartInPlace();
+	// this frame's (once per WIN, InPlaceGames::RestartDue).
+	if (games_.RestartDue(frame.decisions.rematch, netplay::RematchPrompt::ChoicesIn(frame.prompts), game::BattleFinished(system_)))
+		RestartInPlace();
 	const bool readsInputs = !InputsIgnored();
 	fought_ = fought_ || readsInputs;
 	if (readsInputs) lastRestorable_ = held_;
@@ -349,24 +325,18 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
 	++held_;
 	++counts_.frames;
-	if (resultScreenFrame_ < 0 && (flow_.Requested("MatchResultDemo") || flow_.Requested("MatchDrawDemo"))) resultScreenFrame_ = held_;
+	games_.Played(held_, flow_.Requested("MatchResultDemo") || flow_.Requested("MatchDrawDemo"));
 }
 
 void GameBattle::RestartInPlace() {
 	if (!game::PostBattleRestart(system_, *addresses_)) {
 		// The exe has no message vftable to make the post with. A hold that could never restart would leave the WIN up
 		// forever, so the prompt closes and the game leaves as it did before a rematch existed.
-		prompt_.Refuse();
+		games_.RestartRefused();
 		netplay::Logf(log_, "game: the game refused the Restart (objects.systemMessage absent): the WIN closes and the game leaves");
 		return;
 	}
-	// The game counts the next game's result from the counters this one left; the result watch begins again, as a new
-	// match at the same table does.
-	result_.Begin(ReadTeamResults(extras_.TimeState()));
-	prompt_.NoteRestart();
-	resultScreenFrame_ = -1;
-	restartFrame_ = held_;
-	restartTaken_ = false;
+	games_.Restarted(held_, ReadTeamResults(extras_.TimeState()));
 	netplay::Logf(log_, "game: rematch in place, the next game starts at frame %d", held_);
 }
 

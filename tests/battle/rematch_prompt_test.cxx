@@ -100,16 +100,6 @@ void ARefusedRestartRunsFromThenOn() {
 	CHECK_EQ(prompt.Choices(), 3u);
 }
 
-// The restart edge: noted once, cleared when the next game runs.
-void TheRestartIsAnEdge() {
-	RematchPrompt prompt;
-	CHECK_FALSE(prompt.Restarted());
-	prompt.NoteRestart();
-	CHECK(prompt.Restarted());
-	prompt.ClearRestart();
-	CHECK_FALSE(prompt.Restarted());
-}
-
 // The bits ride beside the pads and never reach the game: a frame is shaped once, its prompts kept beside the pads it
 // gives the game, which is what lets the decision be the frame's.
 void PromptsTravelBesideTheGameInputs() {
@@ -136,7 +126,6 @@ TEST_CASE("the rematch prompt keeps the frame's decision")
 	TheDecisionIsSymmetricInTheWords();
 	ARecordedDecisionIsKept();
 	ARefusedRestartRunsFromThenOn();
-	TheRestartIsAnEdge();
 }
 
 TEST_CASE("the prompt bits travel beside the game's inputs")

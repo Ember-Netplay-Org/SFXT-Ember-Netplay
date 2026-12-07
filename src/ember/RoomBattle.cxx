@@ -224,14 +224,17 @@ void RoomBattle::Poll() {
 		NoteSyncPhase(battle.Session().Running() ? sf4e::GgpoSyncPhase::Running : sf4e::GgpoSyncPhase::Synchronizing);
 	NoteLink();
 	replay_.Follow(battle);
-	if (const std::optional<sfxt::battle::BattleResult> result = battle.TakeResult()) {
-		replay_.Result(*result);
-		NoteResult(*result);
+	// The battle's games, in order: a result, then the battle's own Restart (the frame's prompt decision in GameBattle's
+	// Advance) that starts the next game, each once its frame is confirmed, so no rollback reports a game that was not
+	// played or did not start.
+	while (const std::optional<sfxt::battle::GameEvent> event = battle.TakeEvent()) {
+		if (const auto* result = std::get_if<sfxt::battle::BattleResult>(&*event)) {
+			replay_.Result(*result);
+			NoteResult(*result);
+		} else if (heldResult_ && !ended_) {
+			ContinueInPlace();
+		}
 	}
-	// The battle's own Restart (the frame's prompt decision in GameBattle's Advance) is the next game's start, once the
-	// frame it was posted at is confirmed: the same rule as the result, so no rollback reports a game that did not start
-	// and each restart is heard once.
-	if (heldResult_ && !ended_ && battle.TakeRestart()) ContinueInPlace();
 	if (const std::optional<Ending> ending = battle.TakeEnding()) ended_ = ending;
 	// The room hears the end once the main menu is back (the shell opens over it then), or at once for a match whose
 	// Versus never started.

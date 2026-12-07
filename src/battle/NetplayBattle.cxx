@@ -93,8 +93,7 @@ bool NetplayBattle::Arm(std::uint32_t seed) {
 	phase_ = BattlePhase::Armed;
 	endKind_.reset();
 	ending_.reset();
-	result_.reset();
-	restart_.reset();
+	events_.clear();
 	sessionStarted_ = false;
 	stalledAfterResult_ = 0;
 	// A new match ends the last one's drain of its watchers. Its session is then closed, but its run stays readable: its
@@ -161,8 +160,11 @@ void NetplayBattle::MatchGone() {
 	Leave(game::LeaveReason::Aborted);
 }
 
-std::optional<BattleResult> NetplayBattle::TakeResult() {
-	return std::exchange(result_, std::nullopt);
+std::optional<GameEvent> NetplayBattle::TakeEvent() {
+	if (events_.empty()) return std::nullopt;
+	const GameEvent event = events_.front();
+	events_.pop_front();
+	return event;
 }
 
 std::optional<Ending> NetplayBattle::TakeEnding() {
@@ -245,25 +247,8 @@ void NetplayBattle::AfterGgpoCalls() {
 		checkpoints_.push_back(*checkpoint);
 		netplay::Logf(log_, "checkpoint: %d %016llx", checkpoint->frame, static_cast<unsigned long long>(checkpoint->hash));
 	}
-	if (phase_ == BattlePhase::Running) {
-		if (const std::optional<BattleResult> result = game_.TakeConfirmedResult(session_.LastConfirmedFrame())) {
-			result_ = result;
-			endKind_ = Ending::Kind::Finished;
-			phase_ = BattlePhase::Finished;
-			netplay::Logf(log_, "netplay: result final at frame %d (confirmed input %d): winner side %d, rounds %d-%d", result->stateFrame,
-			              result->confirmedInput, result->winnerSide + 1, result->roundsWon[0], result->roundsWon[1]);
-		}
-	}
-	// The battle's own Restart after the result, once confirmed: the next game runs in place, and its result is taken as
-	// the first one's was (and the after-result stall rule no longer applies).
-	if (phase_ == BattlePhase::Finished) {
-		if (const std::optional<int> restart = game_.TakeConfirmedRestart(session_.LastConfirmedFrame())) {
-			restart_ = restart;
-			phase_ = BattlePhase::Running;
-			endKind_.reset();
-			stalledAfterResult_ = 0;
-			netplay::Logf(log_, "netplay: the next game runs in place from frame %d", *restart);
-		}
+	if (phase_ == BattlePhase::Running || phase_ == BattlePhase::Finished) {
+		while (const std::optional<GameEvent> event = game_.TakeConfirmedEvent(session_.LastConfirmedFrame())) Follow(*event);
 	}
 	if (phase_ == BattlePhase::Finished && (session_.Failed() || stalledAfterResult_ > kOutroStallFrames)) {
 		GoAlone(std::nullopt, session_.Failed() ? "the other machine went after the result" : "the other machine stopped after the result");
@@ -272,6 +257,23 @@ void NetplayBattle::AfterGgpoCalls() {
 		const std::string why(session_.FailureReason());
 		GoAlone(LeaveFor(session_.GetFailure()), why.c_str());
 	}
+}
+
+void NetplayBattle::Follow(const GameEvent& event) {
+	events_.push_back(event);
+	if (const auto* result = std::get_if<BattleResult>(&event)) {
+		endKind_ = Ending::Kind::Finished;
+		phase_ = BattlePhase::Finished;
+		netplay::Logf(log_, "netplay: result final at frame %d (confirmed input %d): winner side %d, rounds %d-%d", result->stateFrame,
+		              result->confirmedInput, result->winnerSide + 1, result->roundsWon[0], result->roundsWon[1]);
+		return;
+	}
+	// The battle's own Restart after the result: the next game runs in place, and its result is taken as the first one's
+	// was (and the after-result stall rule no longer applies).
+	endKind_.reset();
+	phase_ = BattlePhase::Running;
+	stalledAfterResult_ = 0;
+	netplay::Logf(log_, "netplay: the next game runs in place from frame %d", std::get<GameRestarted>(event).frame);
 }
 
 void NetplayBattle::GoAlone(std::optional<game::LeaveReason> leave, const char* why) {

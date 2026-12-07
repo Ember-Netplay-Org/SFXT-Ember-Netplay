@@ -276,7 +276,8 @@ struct Pair {
 		link.Pump();
 		for (int side = 0; side < 2; ++side) {
 			machines[side].netplay.BeforeLimiter();
-			if (const auto result = machines[side].netplay.TakeResult()) results[side].push_back(*result);
+			while (const auto event = machines[side].netplay.TakeEvent())
+				if (const auto* result = std::get_if<sfxt::battle::BattleResult>(&*event)) results[side].push_back(*result);
 		}
 	}
 
@@ -482,10 +483,9 @@ Playback PlayBack(const sfxt::replay::Replay& replay, std::optional<int> stopAt 
 		m.battle.hardware[NetplayBattle::kLocalPadSlot] = static_cast<std::uint16_t>(kForward | kPunch);
 		m.Update();
 		m.netplay.BeforeLimiter();
-		if (const auto result = m.netplay.TakeResult()) {
-			// One result per game; a recording that went on in place has several.
-			played.games.push_back(*result);
-		}
+		// One result per game; a recording that went on in place has several.
+		while (const auto event = m.netplay.TakeEvent())
+			if (const auto* result = std::get_if<sfxt::battle::BattleResult>(&*event)) played.games.push_back(*result);
 		if (stopAt && m.netplay.Session().Frame() >= *stopAt) m.netplay.Leave(LeaveReason::ReplayStopped);
 	}
 	CHECK(Flow::leaves == std::vector<LeaveReason>{stopAt ? LeaveReason::ReplayStopped : LeaveReason::ReplayEnded});
