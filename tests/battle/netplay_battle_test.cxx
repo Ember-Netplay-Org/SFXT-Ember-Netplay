@@ -401,7 +401,7 @@ std::string RecordAMatch() {
 	Pair pair(2);
 	std::string bytes;
 	sfxt::battle::ReplayRecorder recorder;
-	CHECK(recorder.Begin(ReplayHeader(), 0, [&bytes](std::string_view record) { bytes.append(record); return true; }));
+	CHECK(recorder.Begin(ReplayHeader(), [&bytes](std::string_view record) { bytes.append(record); return true; }));
 	recorder.Session({0, 2, {"player1", "player2"}});
 	const NetplayBattle& p1 = pair.machines[0].netplay;
 	int outroEnd = -1;
@@ -494,7 +494,7 @@ void AMatchPlayedAgainReachesItsRecordedStates() {
 	const Playback played = PlayBack(full);
 	CHECK_EQ(played.frames, static_cast<int>(full.frames.size()));
 	CheckSameCheckpoints(full.checkpoints, played.checkpoints);
-	REQUIRE(!played.games.empty());
+	CHECK(!played.games.empty());
 	CHECK(played.games.back().stateFrame == recordedResult.stateFrame && played.games.back().winnerSide == recordedResult.winnerSide);
 	CHECK(played.games.back().roundsWon[0] == recordedResult.roundsWon[0] && played.games.back().roundsWon[1] == recordedResult.roundsWon[1]);
 	CHECK(played.ending && played.ending->kind == Ending::Kind::Finished && played.ending->sessionStarted);

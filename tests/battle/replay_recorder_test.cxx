@@ -75,7 +75,7 @@ TEST_CASE("the bytes handed over so far are a replay: what a crash leaves")
 {
 	std::string file;
 	ReplayRecorder recorder;
-	REQUIRE(recorder.Begin(SampleHeader(), 0, Into(file)));
+	REQUIRE(recorder.Begin(SampleHeader(), Into(file)));
 	CheckSameHeader(Read(file).header, SampleHeader()); // a crash while loading the battle leaves the launch
 	recorder.Session(kSession);
 
@@ -100,7 +100,7 @@ TEST_CASE("a finished recording reads whole, the held frames written at the end"
 {
 	std::string file;
 	ReplayRecorder recorder;
-	REQUIRE(recorder.Begin(SampleHeader(), 0, Into(file)));
+	REQUIRE(recorder.Begin(SampleHeader(), Into(file)));
 	recorder.Session(kSession);
 	FakeSession session(500);
 	while (session.played < 500) {
@@ -116,7 +116,7 @@ TEST_CASE("a finished recording reads whole, the held frames written at the end"
 	CHECK(replay.frames == session.frames);
 	CHECK(replay.checkpoints == session.checkpoints);
 	REQUIRE(replay.games.size() == 1);
-	CHECK(replay.games.size() == 1 && replay.games[0] == result);
+	CHECK(replay.games[0] == result);
 	CHECK(!EndedEarly(replay));
 	CHECK(replay.stopped.empty());
 }
@@ -148,7 +148,7 @@ TEST_CASE("a recorder that fell behind the history ends Cut where its frames sto
 {
 	std::string file;
 	ReplayRecorder recorder;
-	REQUIRE(recorder.Begin(SampleHeader(), 0, Into(file)));
+	REQUIRE(recorder.Begin(SampleHeader(), Into(file)));
 	FakeSession session(InputHistory::kFrames + 200);
 	while (session.played < 60) {
 		session.Play(5);
@@ -173,7 +173,7 @@ TEST_CASE("a sink that refuses stops the recording")
 	std::string file;
 	int accepted = 3; // the start, the session, one batch
 	ReplayRecorder recorder;
-	REQUIRE(recorder.Begin(SampleHeader(), 0, [&](std::string_view bytes) {
+	REQUIRE(recorder.Begin(SampleHeader(), [&](std::string_view bytes) {
 		if (accepted == 0) return false;
 		--accepted;
 		file.append(bytes);
@@ -194,7 +194,7 @@ TEST_CASE("a sink that refuses stops the recording")
 TEST_CASE("a sink that refuses the start records nothing")
 {
 	ReplayRecorder recorder;
-	CHECK(!recorder.Begin(SampleHeader(), 0, [](std::string_view) { return false; }));
+	CHECK(!recorder.Begin(SampleHeader(), [](std::string_view) { return false; }));
 	CHECK(!recorder.Recording());
 }
 
@@ -203,9 +203,9 @@ TEST_CASE("an abandoned recording lets the next match record")
 	// A copy that watched a match drops that match's file; its own next match is recorded.
 	ReplayRecorder recorder;
 	std::string watched, played;
-	REQUIRE(recorder.Begin(SampleHeader(), 0, Into(watched)));
+	REQUIRE(recorder.Begin(SampleHeader(), Into(watched)));
 	recorder.Abandon();
 	CHECK(!recorder.Recording());
-	CHECK(recorder.Begin(SampleHeader(), 0, Into(played)));
+	CHECK(recorder.Begin(SampleHeader(), Into(played)));
 	CHECK(recorder.Recording());
 }

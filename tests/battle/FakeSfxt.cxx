@@ -180,7 +180,7 @@ FakeSfxt::FakeSfxt() {
 	fightScene_.Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.fightScene.va, image)));
 	finishScene_.Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.finishScene.va, image)));
 	soundActor_.owner = cockpit_.owner = this;
-	system_.system.SetVtable(process.system, image);
+	system_.system.Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.system.va, image)));
 	system_.actors.Set({fighter_[0].Ptr(), fighter_[1].Ptr(), soundActor_.Ptr(), cockpit_.Ptr()});
 	system_.directors.Set({input_.outer.Ptr(), match_.Ptr(), time_.Ptr()});
 	system_.SetMachine(machine_.Ptr());
