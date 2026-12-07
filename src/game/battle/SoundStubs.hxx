@@ -50,6 +50,17 @@
 // (category | 0xFF00 | serial << 16, saved with the frame), not its arguments and frame: before FIGHT the frame number
 // did not advance, so two plays of one sound matched each other ("17 taken back by a rollback" with no rollback).
 //
+// ITEM 24 (loops that never stopped online, 2026-12-07): the Actor never takes the player of a sound with a priority below 0
+// (Alisa's chainsaw stance and Pandora's loop play at -2): offline such a sound keeps its player until its own Stop. The
+// push-out above ignored that, so a loop, which never ends, became the oldest stub of its category and was pushed out; its
+// real sound was released, the game's later Stop of its handle reached nothing, and it played on. Now HoldsItsPlayer is the one
+// rule: a full category pushes out the oldest stub the Actor could take, and when there is none the Play fails (handle 0), as
+// the Actor's does; PlayOverEnded uses the same rule. A released sound whose stub had no length cannot end by itself, so it is
+// never let go of unstopped (KeepNewestReleased) and EndNetplay stops it. And a Stop reaches the real sound wherever it is: a
+// stub already gone (pushed out, ended) records the stop by its handle, and Sync applies every stop to the real, parked and
+// released sounds that follow that handle. This changes stub handles and Play answers, which both machines of a room keep in
+// step: a build with it cannot play against one without it.
+//
 // Header-only and free of Windows and game includes: the sidecar (Sidecar.cxx, over the Actor's Play/Stop) and the unit
 // tests share it.
 #pragma once
@@ -133,6 +144,10 @@ protected:
 // serial << 16, and a category has far fewer than 255 players).
 constexpr bool IsStubHandle(uint32_t handle) { return (handle & 0xFF00) == 0xFF00; }
 
+// The Actor never takes the player of a sound whose priority (SoundArgs::cue) is below 0: it keeps the player until its own
+// Stop (the loops play at -2). The one rule for the push-out of a full category and for a sound in the way of a later Play.
+constexpr bool HoldsItsPlayer(const SoundArgs& args) { return args.cue < 0; }
+
 class SoundStubs {
 public:
 	enum class How { Real, Stub, Dropped };
@@ -212,8 +227,11 @@ public:
 		// category is full.
 		auto same = [&](const Sound& s) { return s.args.actor == args.actor && s.args.category == args.category; };
 		if (static_cast<size_t>(std::count_if(state_.playing.begin(), state_.playing.end(), same)) >= capacity) {
-			pushed_.push_back(*std::find_if(state_.playing.begin(), state_.playing.end(), same));
-			state_.playing.erase(std::find_if(state_.playing.begin(), state_.playing.end(), same));
+			const auto takeable = std::find_if(state_.playing.begin(), state_.playing.end(),
+			                                   [&](const Sound& s) { return same(s) && !HoldsItsPlayer(s.args); });
+			if (takeable == state_.playing.end()) return {0, How::Stub}; // every player is held: the Actor's own Play fails
+			pushed_.push_back(*takeable);
+			state_.playing.erase(takeable);
 			++counts_.pushedOut;
 		}
 		uint16_t& serial = state_.serials[static_cast<uint8_t>(args.category)];
@@ -275,8 +293,11 @@ public:
 	bool Stop(void* actor, uint32_t handle) {
 		if (!IsStubHandle(handle)) return false;
 		// Outside a frame the stubs are the sim's state, which only the sim changes: a stub handle stops nothing there.
-		if (stubbing_)
+		// A stub already gone (pushed out of its category, ended) leaves its real sound playing out: the stop is kept by handle.
+		if (stubbing_) {
 			if (auto stub = FindStub(actor, handle); stub != state_.playing.end()) StopStubAt(stub);
+			else gone_.push_back({actor, handle});
+		}
 		return true;
 	}
 
@@ -298,20 +319,11 @@ public:
 	void Sync() {
 		// A stop the sim made is for one instance: the real sound started for that stub (its handle). One already
 		// stopped (before a rollback replayed the same stop) matches nothing, rather than cutting a newer copy.
-		for (const Sound& stopped : stopped_) {
-			auto real = std::find_if(real_sounds_.begin(), real_sounds_.end(), [&](const Sound& r) { return Follows(r, stopped); });
-			if (real != real_sounds_.end()) {
-				real_.Stop(real->args.actor, real->handle);
-				real_sounds_.erase(real);
-				++counts_.stopped;
-			} else if (auto held = FindPlayingOut(PlayingOut::Why::Parked, [&](const Sound& r) { return Follows(r, stopped); });
-			           held != playingOut_.end()) {
-				real_.Stop(held->sound.args.actor, held->sound.handle);
-				playingOut_.erase(held);
-				++counts_.stopped;
-			}
-		}
+		for (const Sound& stopped : stopped_) StopFollower([&](const Sound& r) { return Follows(r, stopped); });
 		stopped_.clear();
+		// A stop of a stub that was already gone knows only its handle (the instance, as serials are never reused in a timeline).
+		for (const GoneStop& gone : gone_) StopFollower([&](const Sound& r) { return r.args.actor == gone.actor && r.stub == gone.handle; });
+		gone_.clear();
 		// A stub pushed out of a full category: its real sound plays out (the Actor reuses or steals its player itself),
 		// without its callback: the callback's object (a SoundControlComponent, a voice component) belongs to the sim,
 		// which may free it once no stub of it is left (its destructor, C 0x47E100, stops no sound). Only a real sound
@@ -322,7 +334,7 @@ public:
 			Sound released = *real;
 			released.callback = {};
 			released.end = pushed.end && pushed.end <= state_.tick ? pushed.end : 0;
-			playingOut_.push_back({released, PlayingOut::Why::Released, 0});
+			playingOut_.push_back({released, PlayingOut::Why::Released, 0, pushed.end ? PlayingOut::Ends::Itself : PlayingOut::Ends::Never});
 			real_sounds_.erase(real);
 		}
 		pushed_.clear();
@@ -433,11 +445,13 @@ public:
 	void EndNetplay() {
 		for (const Sound& real : real_sounds_) real_.Stop(real.args.actor, real.handle);
 		for (const PlayingOut& p : playingOut_)
-			if (p.why == PlayingOut::Why::Parked) real_.Stop(p.sound.args.actor, p.sound.handle); // the released play out
+			if (p.why == PlayingOut::Why::Parked || p.ends == PlayingOut::Ends::Never) // the other released play out to their end
+				real_.Stop(p.sound.args.actor, p.sound.handle);
 		playingOut_.clear();
 		state_ = {};
 		real_sounds_.clear();
 		stopped_.clear();
+		gone_.clear();
 		pushed_.clear();
 		cut_.clear();
 	}
@@ -451,6 +465,7 @@ public:
 		state_ = {};
 		real_sounds_.clear();
 		stopped_.clear();
+		gone_.clear();
 		pushed_.clear();
 		cut_.clear();
 		playingOut_.clear();
@@ -463,6 +478,7 @@ public:
 		Forget(real_sounds_, actor);
 		std::erase_if(playingOut_, [actor](const PlayingOut& p) { return p.sound.args.actor == actor; });
 		Forget(stopped_, actor);
+		std::erase_if(gone_, [actor](const GoneStop& g) { return g.actor == actor; });
 		Forget(pushed_, actor);
 		cut_.erase(std::remove_if(cut_.begin(), cut_.end(), [actor](const Cut& c) { return c.actor == actor; }), cut_.end());
 	}
@@ -475,11 +491,15 @@ public:
 	// A real sound no stub follows any more that still plays: one whose stub was pushed out of its full category plays
 	// out to its end (the newest kReleasedKept are kept; a rollback that brings the stub back takes it back), one no stub
 	// claimed at a Sync is parked for kParkedSyncs more Syncs (a later rollback may bring its stub back) and then stopped.
+	// A released sound whose stub had no length (a loop, or a cue the backend could not read) never ends: it is never let go
+	// of (Ends::Never), only a stop of its handle, a round start's category cut or EndNetplay ends it.
 	struct PlayingOut {
 		enum class Why : std::uint8_t { Released, Parked };
+		enum class Ends : std::uint8_t { Itself, Never };
 		Sound sound;
 		Why why;
 		int syncsLeft; // Parked only
+		Ends ends = Ends::Itself; // Released only
 	};
 	const std::vector<PlayingOut>& PlayingOutSounds() const { return playingOut_; }
 
@@ -487,12 +507,28 @@ private:
 	template <class Match> std::vector<PlayingOut>::iterator FindPlayingOut(PlayingOut::Why why, Match match) {
 		return std::find_if(playingOut_.begin(), playingOut_.end(), [&](const PlayingOut& p) { return p.why == why && match(p.sound); });
 	}
-	// The released beyond the newest kReleasedKept are let go (they play out, unlisted).
+	// Stops the real sound that matches, wherever it is: started, parked or released.
+	template <class Match> void StopFollower(Match match) {
+		auto real = std::find_if(real_sounds_.begin(), real_sounds_.end(), match);
+		if (real != real_sounds_.end()) {
+			real_.Stop(real->args.actor, real->handle);
+			real_sounds_.erase(real);
+			++counts_.stopped;
+			return;
+		}
+		auto held = std::find_if(playingOut_.begin(), playingOut_.end(), [&](const PlayingOut& p) { return match(p.sound); });
+		if (held == playingOut_.end()) return;
+		real_.Stop(held->sound.args.actor, held->sound.handle);
+		playingOut_.erase(held);
+		++counts_.stopped;
+	}
+	// The released that end by themselves beyond the newest kReleasedKept are let go (they play out, unlisted); one that
+	// never ends is not.
 	void KeepNewestReleased() {
-		size_t released = static_cast<size_t>(std::count_if(playingOut_.begin(), playingOut_.end(),
-		                                                     [](const PlayingOut& p) { return p.why == PlayingOut::Why::Released; }));
+		const auto endsItself = [](const PlayingOut& p) { return p.why == PlayingOut::Why::Released && p.ends == PlayingOut::Ends::Itself; };
+		size_t released = static_cast<size_t>(std::count_if(playingOut_.begin(), playingOut_.end(), endsItself));
 		for (auto p = playingOut_.begin(); released > kReleasedKept && p != playingOut_.end();)
-			if (p->why == PlayingOut::Why::Released) {
+			if (endsItself(*p)) {
 				p = playingOut_.erase(p);
 				--released;
 			} else ++p;
@@ -518,7 +554,7 @@ private:
 	uint32_t PlayOverEnded(const SoundArgs& args) {
 		for (auto p = playingOut_.begin(); p != playingOut_.end();) {
 			const Sound* r = &p->sound;
-			const bool inTheWay = r->args.cue < 0 || r->args.cue > args.cue;
+			const bool inTheWay = HoldsItsPlayer(r->args) || r->args.cue > args.cue;
 			if (p->why == PlayingOut::Why::Released && inTheWay && r->end && r->end + kTailTicks > state_.tick && r->args.actor == args.actor &&
 			    r->args.category == args.category) {
 				real_.Stop(r->args.actor, r->handle);
@@ -540,12 +576,17 @@ private:
 		void* actor;
 		int first, last;
 	};
+	struct GoneStop {
+		void* actor;
+		uint32_t handle;
+	};
 
 	SoundBackend& real_;
 	bool stubbing_ = false;
 	SoundStubState state_;
 	std::vector<Sound> real_sounds_;  // started by Sync
 	std::vector<Sound> stopped_;      // stopped by the sim since the last Sync
+	std::vector<GoneStop> gone_;      // stops of stubs that were already gone, since the last Sync
 	std::vector<Sound> pushed_;       // pushed out of a full category, or ended, since the last Sync
 	std::vector<Sound> ended_;        // BeginFrame's scratch
 	std::vector<Cut> cut_;            // categories a round start cut since the last Sync

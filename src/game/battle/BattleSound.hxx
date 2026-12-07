@@ -202,6 +202,7 @@ private:
 	bool voiceNoLengthLogged_ = false;      // this battle's first voice without a length was logged
 	bool realVoiceChainLogged_ = false;     // the first real voice chain in a netplay battle was logged (once per process)
 	unsigned realInFrame_ = 0;              // log only: by-handle calls with a real handle inside a frame
+	unsigned droppedOutside_ = 0;           // log only: this battle's Plays outside a frame dropped while a rollback was unresolved
 };
 
 } // namespace sfxt::game

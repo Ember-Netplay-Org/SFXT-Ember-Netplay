@@ -133,6 +133,7 @@ std::uint32_t BattleSound::OnPlay(const net::SoundArgs& args) {
 	}
 	if (!stubs_.Stubbing()) {
 		if (replaying_) {
+			++droppedOutside_;
 			LogPlay("dropped", args, 0);
 			return 0;
 		}
@@ -316,9 +317,11 @@ void BattleSound::LogTally(const char* when) {
 	if (n.stubs)
 		log_("sound: %s: %u stub plays (replays included), %u pushed out of a full category (played out), %u real starts (at most %u "
 		     "in one frame), %u real stops, %u taken back by a rollback, %u parked, %u started twice for one stub; %u callbacks (%u voice chains cut to their tail), %u positions, "
-		     "%u category stops, %u ended on their length (%u voice chains run), %u sounds played over an ended one's tail, %u started late into their cue (%u without a CRI player)",
+		     "%u category stops, %u ended on their length (%u voice chains run), %u sounds played over an ended one's tail, %u started late into their cue (%u without a CRI player), "
+		     "%u calls outside a frame dropped after a rollback",
 		     when, n.stubs, n.pushedOut, n.started, n.maxStartsPerSync, n.stopped, n.retaken, n.parked, n.restarted, n.callbacks, n.swapped, n.positions, n.categoryStops,
-		     n.ended, n.chained, n.madeRoom, n.startedLate, misses);
+		     n.ended, n.chained, n.madeRoom, n.startedLate, misses, droppedOutside_);
+	droppedOutside_ = 0;
 	stubs_.ClearTally();
 }
 
