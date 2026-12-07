@@ -500,7 +500,8 @@ All new files carry the project header; files derived from FRaccie's code carry 
 | `game/battle/HudUndo.{hxx,cxx}` | 55 + 65 | the cancel hooks re-homed; 12-05: the cache ring gone (4.8) |
 | `game/battle/EffectState.*`, `VfxReclaim.*`, `PresentationActors.*` | (theirs) | `ember/effects` |
 | `netplay/SfxtInput.hxx` | 65 | new |
-| `netplay/IntroSkipPrompt.hxx` | 65 | new (12-06: the intro skip's ask and shared decision) |
+| `netplay/IntroSkipPrompt.hxx` | 35 | new (12-06: the intro skip's ask and shared decision) |
+| `netplay/ConfirmedPrompts.hxx` | 65 | new (12-07: a frame this machine's prompt is up on plays on confirmed inputs) |
 | `netplay/BattleGame.hxx` | 120 | new (SFV `GameAdapter` shape) |
 | `netplay/SavePool.hxx` | 120 | new |
 | `netplay/RollbackSession.{hxx,cxx}`, `RollbackSessionCallbacks.cxx` | 220 + 420 + 300 | new, SF4 rules, SFV shape |
@@ -592,12 +593,17 @@ static_assert(sizeof(SfxtInput) == 8, "== sf4e::session::GgpoInputBytes");   // 
 ```
 
 The prompt word's app bits (`netplay/IntroSkipPrompt.hxx`): bit 0 is "this machine's player asked for the intro's skip",
-bits 8..23 the session frame the ask was made on; the ask is sticky from then until the first fight frame. A frame
-skips the intro when both asks are present and each is at least `kIntroSkipConfirmLag` (10) frames old; the wait
-exceeds GGPO's prediction window (`GGPO_MAX_PREDICTION_FRAMES`, 8, asserted in `RollbackSession.cxx`), so a predicted
-prompt (a copy of the machine's last real input, hence of its real stamp) can never decide one machine a frame before
-the other. The decision is a pure function of the frame's synced inputs and its frame number, and
-`game/battle/IntroSkip` answers the game's own intro skip check from it.
+sticky from the ask until the first fight frame. A frame skips the intro when both asks are present; the decision is a
+pure function of the frame's synced inputs, and `game/battle/IntroSkip` answers the game's own intro skip check from it.
+
+The intro's frames are ignored (below), and there GGPO's guess of the other machine's input is not just unrolled but
+stale: GGPO predicts by repeating the input it held when it began predicting, and only a counted misprediction or
+catching up ends the guess, so a machine that runs ahead of the other's inputs (a link slower than the input delay) reads
+the other's prompt word as it was when the guess began, for the whole intro (12-07: the two-session intro test on a 25 ms
+link never skipped). `netplay/ConfirmedPrompts.hxx` makes every prompt decision rest on real words: a decision needs both
+machines' bits, and a frame this machine's own word carries a deciding bit on is played only once
+`ggpo_get_last_confirmed_frame` has reached it (the step holds it as a prediction stall, its input already sent). GGPO's
+guess then ends when the other's input catches up with the last frame asked for, and it hands that frame's real words.
 
 GGPO players are machines (GGPO matches endpoints by address). This slice is 1v1: two players, player p's `pad[0]` is
 director slot p. The battle's pad word is 32-bit, but its values fit in 16 bits (the native wire truncates to 16; R29):

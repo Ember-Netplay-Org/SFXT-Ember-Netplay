@@ -53,7 +53,7 @@ void Bind(FakeSfxt& b, int slots = 10) {
 
 // The live frame as a session plays it: the inputs shaped by whether the frame reads them.
 void Play(GameBattle& game, int frame) {
-	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), game.InputsIgnored(), sfxt::netplay::DecidedBy(Scripted(frame), frame)),
+	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), game.InputsIgnored(), sfxt::netplay::DecidedBy(Scripted(frame))),
 		FramePass::Live);
 }
 
@@ -128,7 +128,7 @@ void AFailedStepLatchesAndTheGameIsNeverCalledAgain() {
 	const int updates = b.updates;
 	CHECK(!game.Save(1, frame));
 	CHECK(!game.Load(1));
-	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), false, sfxt::netplay::DecidedBy(Scripted(frame), frame)), FramePass::Live);
+	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), false, sfxt::netplay::DecidedBy(Scripted(frame))), FramePass::Live);
 	game.AfterFrame();
 	CHECK(clock.steps.empty());
 	CHECK_EQ(b.updates, updates);
@@ -292,7 +292,7 @@ void TheRestartIsEdgeTriggeredAndSurvivesARollback() {
 	FrameInputs inputs = Scripted(61);
 	for (sfxt::netplay::SfxtInput& machine : inputs.machine) machine.prompt = sf4e::rematch::ChoiceBit;
 	const sfxt::netplay::BattleFrame frame =
-		sfxt::netplay::BattleInputs(inputs, game.InputsIgnored(), sfxt::netplay::DecidedBy(inputs, 61));
+		sfxt::netplay::BattleInputs(inputs, game.InputsIgnored(), sfxt::netplay::DecidedBy(inputs));
 	game.Advance(frame, FramePass::Live);
 	CHECK_EQ(b.RestartPosts(), 1);
 	// The same two choices on the next frames: the edge holds, no second Restart and no second continuation.
@@ -322,7 +322,7 @@ void ANewBattleStartsWithNoPromptAndNoRestart() {
 	b.SetFinished(true);
 	FrameInputs inputs = Scripted(61);
 	for (sfxt::netplay::SfxtInput& machine : inputs.machine) machine.prompt = sf4e::rematch::ChoiceBit;
-	game.Advance(sfxt::netplay::BattleInputs(inputs, game.InputsIgnored(), sfxt::netplay::DecidedBy(inputs, 61)), FramePass::Live);
+	game.Advance(sfxt::netplay::BattleInputs(inputs, game.InputsIgnored(), sfxt::netplay::DecidedBy(inputs)), FramePass::Live);
 	CHECK_EQ(game.TakeConfirmedRestart(1000), 60); // the first battle's continuation
 	std::string why;
 	CHECK(game.Bind(b.System(), kSeed, &why)); // the next match's battle, as the room's launch binds it

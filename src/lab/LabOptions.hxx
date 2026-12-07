@@ -10,7 +10,7 @@
 //                                            (intros, KOs, round and floor changes) are restored too, which GGPO never does; 0: the reference run, every frame saved and
 //                                            none restored (same bot, same seed: the frames a synctest run must equal)
 //   SFXT_LAB_BOT=<profile>[,<seed>]          LabBot's profile (standard, fireballs, supers, crossarts, pandora, assault,
-//                                            tags, throws, corner, idle: LabBot.hxx), seed
+//                                            tags, throws, corner, idle, taunt: LabBot.hxx), seed
 //   SFXT_LAB_SEED=<hex>                      the battle's seed (sim stream, effects and stage streams; the fighters' seed
 //                                            base is the developer launch's, SFXT_FORCE_SEED), default 5EED0000; battle n of
 //                                            a run (MATCHES=n) plays this and the bot's seed moved on by n - 1 steps

@@ -20,6 +20,8 @@
 //   corner     side 0 walks forward and attacks, side 1 holds back and blocks: the KOs land in a corner, where a
 //              multi-floor stage changes floor (the "wall break")
 //   idle       no input at all: the rounds end by time-out
+//   taunt      standard, and a taunt (HP+HK) every second: the gems whose condition a taunt feeds (Psychoblue's
+//              Defense-set repro), with the fight's hits around it
 //   mirror     standard on side 0; side 1 plays side 0's pad with left and right swapped, so a mirror match (the same
 //              team on both sides) stays symmetric: trades, double KOs and drawn time-outs
 // Every profile but `pandora` and `crossarts` presses MP+MK (the tag button pair, Pandora's buttons) only when the
@@ -41,7 +43,7 @@
 
 namespace sfxt::lab {
 
-enum class BotProfile : std::uint8_t { Standard, Fireballs, Supers, CrossArts, Pandora, Assault, Tags, Throws, Corner, Idle, Mirror };
+enum class BotProfile : std::uint8_t { Standard, Fireballs, Supers, CrossArts, Pandora, Assault, Tags, Throws, Corner, Idle, Taunt, Mirror };
 // A bot as a switch names it: its profile and seed (SFXT_NETPLAY_BOT, lab/LabOptions).
 struct BotChoice {
 	BotProfile profile = BotProfile::Standard;

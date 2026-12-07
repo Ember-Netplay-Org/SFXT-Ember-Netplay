@@ -5,7 +5,7 @@
 
 #include "RollbackSession.hxx"
 
-#include "IntroSkipPrompt.hxx"
+#include "ConfirmedPrompts.hxx"
 #include "sf4e__RollbackDiagnostics.hxx"
 
 #include <algorithm>
@@ -16,10 +16,6 @@
 namespace sfxt::netplay {
 
 namespace diag = sf4e::diag;
-
-// The skip's wait is only sound while it exceeds GGPO's prediction window (IntroSkipPrompt.hxx): a fork bump of the
-// window must fail here, not desync a match.
-static_assert(kIntroSkipConfirmLag > GGPO_MAX_PREDICTION_FRAMES, "the intro's skip must wait out GGPO's prediction window");
 
 namespace {
 
@@ -110,9 +106,8 @@ RollbackSession::StepResult RollbackSession::Step(const SfxtInput& local)
 	const double started = SteadyMs();
 	StepResult result;
 	SfxtInput input = local;
-	// The intro's request goes out beside this machine's pads, stamped with the frame the player asked on, from the pad
-	// update that saw Start until the fight.
-	if (run_.introSkipAskedFrame >= 0) input.prompt |= SkipIntroPrompt(static_cast<std::uint32_t>(run_.introSkipAskedFrame));
+	// The intro's request goes out beside this machine's pads, from the pad update that saw Start until the fight.
+	if (run_.introSkipAsked) input.prompt |= kPromptSkipIntro;
 	{
 		ActiveScope active(this);
 		diag::ScopedTimer timer(diag::OP_DETOURED_BATTLE_UPDATE);
@@ -125,10 +120,21 @@ RollbackSession::StepResult RollbackSession::Step(const SfxtInput& local)
 
 std::optional<RollbackSession::StepResult> RollbackSession::AdvanceLive(const SfxtInput& local)
 {
-	if (const std::optional<StepResult> stopped = role_->Begin(local)) return stopped;
+	const int frame = Frame();
+	// A frame held for its inputs below already sent this machine's: GGPO takes one input per frame.
+	if (run_.heldFrame != frame) {
+		if (const std::optional<StepResult> stopped = role_->Begin(local)) return stopped;
+		run_.sent.Sent(frame + (std::max)(role_->AppliedDelay(), 0), local.prompt);
+	}
+	// A frame this machine's prompt is up on plays on real words only (ConfirmedPrompts.hxx).
+	if (run_.sent.Deciding(frame) && !role_->InputsIn(frame)) {
+		run_.heldFrame = frame;
+		++run_.stats.stalls;
+		return StepResult::PredictionStall;
+	}
+	run_.heldFrame = -1;
 	FrameSource source;
 	if (const std::optional<StepResult> stopped = role_->Inputs(source)) return stopped;
-	const int frame = Frame();
 	if (source.record) PlayRecorded(*source.record, FramePass::Live);
 	else PlayFrame(source.synced, FramePass::Live);
 	if (const std::optional<StepResult> stopped = role_->End(frame)) return stopped;
@@ -142,9 +148,8 @@ void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 	role_->TellInputsIgnored(ignored);
 	run_.lastInputs = synced;
 	// What the frame gives the game: the pads (zeros on an ignored frame) and the frame's decisions, a pure function of
-	// its synced prompts and its frame number (IntroSkipPrompt.hxx, RematchPrompt.hxx), so a replay or a watcher that
-	// holds the frame's record plays it alike.
-	const BattleFrame played = BattleInputs(synced, ignored, DecidedBy(synced, Frame()));
+	// its synced prompts (IntroSkipPrompt.hxx), so a replay or a watcher that holds the frame's record plays it alike.
+	const BattleFrame played = BattleInputs(synced, ignored, DecidedBy(synced));
 	PlayResolved(played, pass);
 }
 

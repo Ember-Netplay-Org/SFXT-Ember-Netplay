@@ -97,7 +97,7 @@ void PromptsTravelBesideTheGameInputs() {
 	synced.machine[0].pad[0] = 0x40;
 	synced.machine[0].prompt = rematch::ChoiceBit;
 	synced.machine[1].prompt = rematch::ChoiceBit;
-	const sfxt::netplay::BattleFrame frame = sfxt::netplay::BattleInputs(synced, false, sfxt::netplay::DecidedBy(synced, 0));
+	const sfxt::netplay::BattleFrame frame = sfxt::netplay::BattleInputs(synced, false, sfxt::netplay::DecidedBy(synced));
 	CHECK_EQ(frame.prompts.machine[0], rematch::ChoiceBit);
 	CHECK_EQ(frame.inputs.machine[0].prompt, 0u);
 	CHECK_EQ(frame.inputs.machine[0].pad[0], 0x40);
