@@ -74,11 +74,12 @@ public:
 		if (s_.run_.timeline.Held() < 0 && !s_.SaveForward(0)) return StepResult::Failed;
 		return std::nullopt;
 	}
-	std::optional<StepResult> Inputs(FrameSource& source) override
+	std::optional<StepResult> Play() override
 	{
+		FrameInputs synced;
 		int disconnectFlags = 0;
 		const GGPOErrorCode result =
-			ggpo_synchronize_input(s_.session_, source.synced.machine.data(), static_cast<int>(sizeof(source.synced.machine)), &disconnectFlags);
+			ggpo_synchronize_input(s_.session_, synced.machine.data(), static_cast<int>(sizeof(synced.machine)), &disconnectFlags);
 		if (s_.DrainPendingAbort()) return StepResult::Failed;
 		// The spectator backend answers these for a frame P1 has not sent yet: it never predicts.
 		if (result == GGPO_ERRORCODE_NOT_SYNCHRONIZED) return StepResult::Waiting;
@@ -94,6 +95,7 @@ public:
 			s_.Fail(Failure::GgpoRefused, why);
 			return StepResult::Failed;
 		}
+		s_.PlayFrame(synced, FramePass::Live);
 		return std::nullopt;
 	}
 	std::optional<StepResult> End(int frame) override

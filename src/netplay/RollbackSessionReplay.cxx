@@ -35,11 +35,11 @@ public:
 		if (s_.run_.timeline.Held() < 0 && !s_.SaveForward(0)) return StepResult::Failed;
 		return std::nullopt;
 	}
-	std::optional<StepResult> Inputs(FrameSource& source) override
+	std::optional<StepResult> Play() override
 	{
 		const std::size_t frame = static_cast<std::size_t>(s_.Frame());
 		if (frame >= seat_.frames.size()) return StepResult::Ended;
-		source.record = &seat_.frames[frame];
+		s_.PlayRecorded(seat_.frames[frame], FramePass::Live);
 		return std::nullopt;
 	}
 	std::optional<StepResult> End(int frame) override

@@ -130,10 +130,7 @@ std::optional<RollbackSession::StepResult> RollbackSession::AdvanceLive(const Sf
 		return StepResult::PredictionStall;
 	}
 	run_.heldFrame = -1;
-	FrameSource source;
-	if (const std::optional<StepResult> stopped = role_->Inputs(source)) return stopped;
-	if (source.record) PlayRecorded(*source.record, FramePass::Live);
-	else PlayFrame(source.synced, FramePass::Live);
+	if (const std::optional<StepResult> stopped = role_->Play()) return stopped;
 	if (const std::optional<StepResult> stopped = role_->End(frame)) return stopped;
 	++run_.stats.advanced;
 	return std::nullopt;

@@ -244,12 +244,6 @@ private:
 	void AdvanceFromRollback();
 	void Event(const GGPOEvent& info);
 
-	// The inputs of the frame a step plays: a peer's backend synchronises them, a replay has the frame as recorded.
-	struct FrameSource {
-		FrameInputs synced;
-		const FrameRecord* record = nullptr;
-	};
-
 	// The seat's part of the session (see the header comment). A role holds its
 	// own state and reaches the session it was made for through the frame
 	// machinery below; it lives from the Start that made it until the next
@@ -267,10 +261,12 @@ private:
 		virtual void Started() = 0;
 		// A whole step: what runs before the frame, the frame (AdvanceLive), what a watcher does when it is behind.
 		virtual StepResult Step(const SfxtInput& local) = 0;
-		// A live frame's parts: before its inputs are read, its inputs (nothing: go on; else the result that ends the
-		// step), and after the game played frame `frame` (the backend's advance, and any save it does not make).
+		// A live frame's parts, each answering nothing to go on or the result that ends the step: before its inputs are
+		// read; the frame itself, played on the inputs the role has for it (PlayFrame on a backend's synchronised inputs,
+		// PlayRecorded on a replay's record); and after the game played frame `frame` (the backend's advance, and any save
+		// it does not make).
 		virtual std::optional<StepResult> Begin(const SfxtInput& local) = 0;
-		virtual std::optional<StepResult> Inputs(FrameSource& source) = 0;
+		virtual std::optional<StepResult> Play() = 0;
 		virtual std::optional<StepResult> End(int frame) = 0;
 		// Tells the backend whether the game ignores this frame's inputs; a backend that never predicts needs no word.
 		virtual void TellInputsIgnored(bool) {}

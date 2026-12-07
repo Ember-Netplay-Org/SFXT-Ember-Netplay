@@ -39,16 +39,18 @@ public:
 		Gate().OnFrameAccepted();
 		return std::nullopt;
 	}
-	std::optional<RollbackSession::StepResult> Inputs(FrameSource& source) override
+	std::optional<RollbackSession::StepResult> Play() override
 	{
+		FrameInputs synced;
 		int disconnectFlags = 0;
 		GGPOErrorCode result;
 		{
 			diag::ScopedTimer timer(diag::OP_SYNC_INPUT);
-			result = ggpo_synchronize_input(Ggpo(), source.synced.machine.data(), static_cast<int>(sizeof(source.synced.machine)),
-				&disconnectFlags);
+			result = ggpo_synchronize_input(Ggpo(), synced.machine.data(), static_cast<int>(sizeof(synced.machine)), &disconnectFlags);
 		}
-		return Refusal(result, "synchronize_input", diag::CALL_SYNC_INPUT);
+		if (const auto refused = Refusal(result, "synchronize_input", diag::CALL_SYNC_INPUT)) return refused;
+		s_.PlayFrame(synced, FramePass::Live);
+		return std::nullopt;
 	}
 	void TellInputsIgnored(bool ignored) override
 	{
