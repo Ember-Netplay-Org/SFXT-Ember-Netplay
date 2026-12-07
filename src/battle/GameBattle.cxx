@@ -332,7 +332,8 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	// update runs: a Rematch both chose posts the game's own Restart to the System now, so the MatchRestart Request is
 	// this frame's. Once per WIN: the latch is cleared once the battle is no longer finished (the next game runs) and by a
 	// Load that restores a frame at or before the decision (so a replay of the decision frame posts again).
-	const sf4e::rematch::Win decided = prompt_.Frame(frame.decisions.rematch, RematchPrompt::ChoicesIn(frame.prompts));
+	const sf4e::rematch::Win decided =
+		prompt_.Frame(frame.decisions.rematch, netplay::RematchPrompt::ChoicesIn(frame.prompts));
 	const bool finished = game::BattleFinished(system_);
 	if (!finished) prompt_.ClearRestart();
 	else if (!prompt_.Restarted() && decided == sf4e::rematch::Win::End) RestartInPlace();
