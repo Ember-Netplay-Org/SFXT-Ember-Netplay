@@ -358,10 +358,10 @@ TEST_CASE("the team page: both fighters' costume, colour and Gems rows, and Floo
 	pick.stage = roster::StageChoice(roster::StageIdOf("MSR"), Floors::All());
 	Outcome outcome = Answer(Adjust(kFloor, 1), kTeam, nav, state, pick, {}, {}, kGemRows);
 	REQUIRE(outcome.store);
-	CHECK(roster::VersusStageOf(outcome.store->stage)->floors == Floors::Fixed(0));
+	CHECK(roster::StageFloorOf(outcome.store->stage)->floors == Floors::Fixed(0));
 	pick.stage = roster::StageChoice(roster::StageIdOf("MSR"), Floors::Fixed(0));
 	outcome = Answer(Adjust(kFloor, -1), kTeam, nav, state, pick, {}, {}, kGemRows);
-	CHECK(roster::VersusStageOf(outcome.store->stage)->floors == Floors::All());
+	CHECK(roster::StageFloorOf(outcome.store->stage)->floors == Floors::All());
 	CHECK_FALSE(Answer(Adjust(kFloor, 1), kTeam, nav, state, pick, {true, false}, {}, kGemRows).store);
 	pick.team.point.costume = 2;
 	outcome = Answer(Adjust(kSlots[0].costume, 1), kTeam, nav, state, pick, {}, {}, kGemRows);

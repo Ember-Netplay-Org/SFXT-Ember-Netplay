@@ -73,7 +73,7 @@ std::vector<Floors> FloorChoices(int stage);
 // The stage choice for a stage and one of its floor choices, or -1.
 std::int64_t StageChoice(int stage, Floors floors);
 // The stage and floor choice a choice names, for any stage the game has.
-std::optional<StageFloor> VersusStageOf(std::int64_t choice);
+std::optional<StageFloor> StageFloorOf(std::int64_t choice);
 
 // The sha256 of the const.lua the roster was generated from, and the fingerprint
 // a room's build id carries ("sfxt-picks/" and its first sixteen hex digits).

@@ -96,7 +96,7 @@ std::int64_t StageChoice(int stage, Floors floors)
 	return static_cast<std::int64_t>(stage) * kFloorSlots + (floors.AllFloors() ? kAllFloorsSlot : floors.StartingFloor());
 }
 
-std::optional<StageFloor> VersusStageOf(std::int64_t choice)
+std::optional<StageFloor> StageFloorOf(std::int64_t choice)
 {
 	if (choice < 0) return std::nullopt;
 	const int stage = static_cast<int>(choice / kFloorSlots);

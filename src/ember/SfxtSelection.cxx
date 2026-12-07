@@ -92,7 +92,7 @@ SelectionImage SelectionArt::Ultra(int, int ultra) { return sfxte::overlay::Pict
 SelectionImage SelectionArt::UltraIcon(int) { return Missing(); }
 SelectionImage SelectionArt::Stage(int choice)
 {
-	if (const auto place = sfxte::roster::VersusStageOf(choice)) return sfxte::overlay::Pictures().Stage(place->stage);
+	if (const auto place = sfxte::roster::StageFloorOf(choice)) return sfxte::overlay::Pictures().Stage(place->stage);
 	return choice == sfxte::catalog::kRandomStage ? sfxte::overlay::Pictures().RandomStage() : Missing();
 }
 // A Battle Class emblem by its entry in the game's emblem archive (Branding::rankingClasses, SfxtRanks.hxx); an entry that

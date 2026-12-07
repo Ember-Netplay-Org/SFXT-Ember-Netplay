@@ -167,8 +167,8 @@ TEST_CASE("Versus stages are packed with their floor choices: all floors, then e
 	}
 	const std::vector<std::int64_t>& choices = catalog::VersusStageChoices();
 	CHECK(choices.size() == floors);
-	CHECK(roster::VersusStageOf(choices.front())->floors == Floors::All()); // the default
-	CHECK(roster::VersusStageOf(choices.front())->stage != roster::StageIdOf("TRN")); // a fresh pick is not on the Training stage
+	CHECK(roster::StageFloorOf(choices.front())->floors == Floors::All()); // the default
+	CHECK(roster::StageFloorOf(choices.front())->stage != roster::StageIdOf("TRN")); // a fresh pick is not on the Training stage
 	for (const std::int64_t choice : choices) {
 		CAPTURE(choice);
 		CHECK(catalog.validStage(choice));
@@ -191,7 +191,7 @@ TEST_CASE("Random resolves to every stage but Training, on all its floors")
 	for (std::uint32_t roll = 0; roll < 1000; ++roll) {
 		const int stage = catalog.resolveStage(static_cast<int>(catalog::kRandomStage), roll, {}, nullptr, {});
 		CHECK(catalog.validStage(stage));
-		CHECK(roster::VersusStageOf(stage)->floors == roster::Floors::All());
+		CHECK(roster::StageFloorOf(stage)->floors == roster::Floors::All());
 		landed.insert(stage);
 	}
 	int pool = 0;

@@ -109,25 +109,25 @@ TEST_CASE("a stage choice names a stage and its floors, all of them or a fixed o
 	CHECK(roster::StageChoice(mishima, Floors::Fixed(-1)) == -1);
 	CHECK(roster::StageChoice(-1, Floors::All()) == -1);
 	CHECK(roster::StageChoice(roster::StageCount(), Floors::All()) == -1);
-	const auto fixed = roster::VersusStageOf(roster::StageChoice(mishima, Floors::Fixed(2)));
+	const auto fixed = roster::StageFloorOf(roster::StageChoice(mishima, Floors::Fixed(2)));
 	REQUIRE(fixed);
 	CHECK(fixed->stage == mishima);
 	CHECK(fixed->floors == Floors::Fixed(2));
 	CHECK(fixed->floors.StartingFloor() == 2);
 	CHECK_FALSE(fixed->floors.Change());
-	const auto all = roster::VersusStageOf(roster::StageChoice(mishima, Floors::All()));
+	const auto all = roster::StageFloorOf(roster::StageChoice(mishima, Floors::All()));
 	REQUIRE(all);
 	CHECK(all->floors == Floors::All());
 	CHECK(all->floors.StartingFloor() == 0);
 	CHECK(all->floors.Change());
-	CHECK_FALSE(roster::VersusStageOf(elevator * roster::kFloorSlots)); // a fixed floor 0 of a one-floor stage
-	CHECK(roster::VersusStageOf(roster::StageChoice(training, Floors::All())).has_value());
-	CHECK_FALSE(roster::VersusStageOf(-1));
-	CHECK_FALSE(roster::VersusStageOf(std::int64_t(roster::StageCount()) * roster::kFloorSlots));
-	CHECK_FALSE(roster::VersusStageOf(std::int64_t(1) << 40));
+	CHECK_FALSE(roster::StageFloorOf(elevator * roster::kFloorSlots)); // a fixed floor 0 of a one-floor stage
+	CHECK(roster::StageFloorOf(roster::StageChoice(training, Floors::All())).has_value());
+	CHECK_FALSE(roster::StageFloorOf(-1));
+	CHECK_FALSE(roster::StageFloorOf(std::int64_t(roster::StageCount()) * roster::kFloorSlots));
+	CHECK_FALSE(roster::StageFloorOf(std::int64_t(1) << 40));
 	int offered = 0;
 	for (std::int64_t choice = 0; choice < std::int64_t(roster::StageCount()) * roster::kFloorSlots; ++choice)
-		offered += roster::VersusStageOf(choice).has_value();
+		offered += roster::StageFloorOf(choice).has_value();
 	CHECK(offered == 18); // eleven stages on all floors, and the fixed floors of JUR (2), HFP (2) and MSR (3)
 }
 

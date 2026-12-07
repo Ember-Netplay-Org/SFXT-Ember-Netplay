@@ -66,7 +66,7 @@ std::int64_t StageFromJson(const json& stage)
 
 std::int64_t FittedStage(std::int64_t stage)
 {
-	return stage == catalog::kRandomStage || roster::VersusStageOf(stage) ? stage : catalog::VersusStageChoices().front();
+	return stage == catalog::kRandomStage || roster::StageFloorOf(stage) ? stage : catalog::VersusStageChoices().front();
 }
 
 PlayerPick Fitted(const PlayerPick& pick)
@@ -328,7 +328,7 @@ json PickJson(const StoredPicks& stored)
 	const PlayerPick& pick = stored.pick;
 	json value = {{"point", FighterJson(pick.team.point)}, {"partner", FighterJson(pick.team.partner)}, {"random", pick.random}};
 	if (pick.stage == catalog::kRandomStage) value["stage"] = kRandomStageWord;
-	else if (const std::optional<roster::StageFloor> stage = roster::VersusStageOf(pick.stage))
+	else if (const std::optional<roster::StageFloor> stage = roster::StageFloorOf(pick.stage))
 		value["stage"] = {{"code", roster::StageAt(stage->stage)->code}, {"floor", FloorsJson(stage->floors)}};
 	value["looks"] = LooksJson(stored.looks);
 	if (stored.dummy)

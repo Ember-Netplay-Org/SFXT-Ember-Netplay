@@ -213,7 +213,7 @@ std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick, con
 		else continue;
 		return pick;
 	}
-	const std::optional<roster::StageFloor> place = roster::VersusStageOf(pick.stage);
+	const std::optional<roster::StageFloor> place = roster::StageFloorOf(pick.stage);
 	if (action.id != kFloor || !place) return std::nullopt;
 	const std::vector<roster::Floors> choices = roster::FloorChoices(place->stage);
 	if (choices.size() < 2) return std::nullopt; // a one-floor stage has no Floor row
@@ -401,7 +401,7 @@ std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights, co
 	rows.push_back(OpensRow(kStage, loc::T("selection.stage"), stageName,
 		rights.stageMine ? words::kOpensStages : loc::T("selection.only_p1_stage"), words::kMatch));
 	if (const std::size_t floors = stage >= 0 ? roster::FloorChoices(stage).size() : 0; floors > 1) {
-		rows.push_back(ValueRow(kFloor, words::kFloor, FloorRow(stage, roster::VersusStageOf(pick.stage)->floors), static_cast<int>(floors),
+		rows.push_back(ValueRow(kFloor, words::kFloor, FloorRow(stage, roster::StageFloorOf(pick.stage)->floors), static_cast<int>(floors),
 			&FloorName, words::kMatch, rights));
 	}
 
@@ -444,7 +444,7 @@ std::string StageCardOf(std::int64_t choice)
 
 int StageOf(std::int64_t choice)
 {
-	const std::optional<roster::StageFloor> place = roster::VersusStageOf(choice);
+	const std::optional<roster::StageFloor> place = roster::StageFloorOf(choice);
 	return place ? place->stage : -1;
 }
 

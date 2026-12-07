@@ -48,7 +48,7 @@ bool ValidPick(const Pick& pick, bool)
 
 bool ValidStage(std::int64_t id)
 {
-	return roster::VersusStageOf(id).has_value();
+	return roster::StageFloorOf(id).has_value();
 }
 
 // Every fighter is in the data every copy carries (const.lua's `unlock = 'default'`): nothing is locked or unowned.
@@ -153,7 +153,7 @@ const std::vector<std::int64_t>& VersusStageChoices()
 
 std::string StageName(std::int64_t choice)
 {
-	const std::optional<roster::StageFloor> place = roster::VersusStageOf(choice);
+	const std::optional<roster::StageFloor> place = roster::StageFloorOf(choice);
 	if (!place) return {};
 	const roster::Stage* stage = roster::StageAt(place->stage);
 	if (place->floors.AllFloors()) return stage->name;
