@@ -111,8 +111,10 @@ bool ReadFighter(const json& object, const char* key, game::LaunchFighter* out)
 	out->voice = game::Voice::Default;
 	if (const json* voice = Member(*value, "voice")) {
 		int read = 0;
-		if (!ReadInt(*voice, &read) || read < 0 || read > static_cast<int>(game::Voice::English)) return false;
-		out->voice = static_cast<game::Voice>(read);
+		if (!ReadInt(*voice, &read) || read < 0) return false;
+		const std::optional<game::Voice> named = game::VoiceFrom(static_cast<std::uint32_t>(read));
+		if (!named) return false;
+		out->voice = *named;
 	}
 	return true;
 }

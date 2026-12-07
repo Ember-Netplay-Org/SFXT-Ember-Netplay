@@ -13,8 +13,8 @@ std::optional<Voice> ReadVoice(const MemoryReader& memory, std::uintptr_t option
 	if (!begin || !end || *end < *begin) return std::nullopt;
 	if (static_cast<std::size_t>(fighter) >= (*end - *begin) / sizeof(std::uint32_t)) return std::nullopt;
 	const auto value = memory.Get<std::uint32_t>(*begin + static_cast<std::uint32_t>(fighter) * sizeof(std::uint32_t));
-	if (!value || *value > static_cast<std::uint32_t>(Voice::English)) return std::nullopt;
-	return static_cast<Voice>(*value);
+	if (!value) return std::nullopt;
+	return VoiceFrom(*value);
 }
 
 std::optional<Voice> SavedVoice(int fighter) {
