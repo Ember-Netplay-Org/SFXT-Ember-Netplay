@@ -6,7 +6,8 @@
 // sidecar's own XInput calls never pass through them.
 //
 // - A slot the controller layer holds (the library's common/XInputLayer) answers with its pad's state; any other is
-//   XInput's. Every read is recorded (pads/PadRecord) for Ember's menus and the title's pick.
+//   XInput's, except one found empty, which a thread of its own watches for a pad instead of the game's (pads/EmptySlots).
+//   Every read is recorded (pads/PadRecord) for Ember's menus and the title's pick.
 // - DirectInput8Create waits for the layer to place the pads (at most kStartLimitMs), then wraps the game's DirectInput
 //   in the library's DirectInputFilter: a pad the layer serves is left out of the game's one enumeration of its game
 //   controllers (S 0x5806A0, at the input driver's start), and a device the game made before then answers a neutral

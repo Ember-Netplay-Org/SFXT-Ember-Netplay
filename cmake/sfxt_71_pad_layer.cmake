@@ -8,6 +8,7 @@
 set(SFXT_PADS_DIR "${SFXT_ROOT}/src/pads")
 add_library(sfxt_pads STATIC
     "${SFXT_PADS_DIR}/PadRecord.cxx"
+    "${SFXT_PADS_DIR}/EmptySlots.cxx"
     "${SFXT_PADS_DIR}/GameImports.cxx"
     "${SFXT_PADS_DIR}/DirectInputSeam.cxx"
     "${SFXT_EMBER_ROOT}/src/sf4e/sf4e__DirectInputFilter.cxx"
@@ -18,7 +19,7 @@ target_compile_features(sfxt_pads PUBLIC cxx_std_20)
 target_compile_options(sfxt_pads PRIVATE "/d1trimfile:${SFXT_SOURCE_ROOT}")
 # The layer's own files meet the library's bar (a warning fails the build); the library's two sources build under the
 # library's own warning set, as in SF4.
-set_source_files_properties("${SFXT_PADS_DIR}/PadRecord.cxx" "${SFXT_PADS_DIR}/GameImports.cxx"
+set_source_files_properties("${SFXT_PADS_DIR}/PadRecord.cxx" "${SFXT_PADS_DIR}/EmptySlots.cxx" "${SFXT_PADS_DIR}/GameImports.cxx"
     "${SFXT_PADS_DIR}/DirectInputSeam.cxx" PROPERTIES COMPILE_OPTIONS "/W4;/WX;/permissive-")
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     target_compile_options(sfxt_pads PRIVATE -Wno-missing-field-initializers -Wno-sign-compare -Wno-unused-private-field
