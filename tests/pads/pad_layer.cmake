@@ -7,8 +7,8 @@ sfxt_add_unit_test(NAME SfxtPadLayer LABELS unit
     LIBS sfxt_ember_headers STD 20 TIMEOUT 15)
 target_include_directories(SfxtPadLayerTest PRIVATE "${SFXT_ROOT}/src")
 
-# The game's reads of empty XInput slots, kept off the game thread once a slot is found empty (src/pads/EmptySlots).
-sfxt_add_unit_test(NAME SfxtEmptySlots LABELS unit
-    SOURCES empty_slots_test.cxx "${SFXT_ROOT}/src/pads/EmptySlots.cxx"
+# What XInput has in its slots, learned off the game thread (src/pads/XInputWatch).
+sfxt_add_unit_test(NAME SfxtXInputWatch LABELS unit
+    SOURCES xinput_watch_test.cxx "${SFXT_ROOT}/src/pads/XInputWatch.cxx"
     LIBS sfxt_ember_headers STD 20 TIMEOUT 15)
-target_include_directories(SfxtEmptySlotsTest PRIVATE "${SFXT_ROOT}/src")
+target_include_directories(SfxtXInputWatchTest PRIVATE "${SFXT_ROOT}/src")

@@ -6,7 +6,8 @@
 // sidecar's own XInput calls never pass through them.
 //
 // - A slot the controller layer holds (the library's common/XInputLayer) answers with its pad's state; any other is
-//   XInput's, except one found empty, which a thread of its own watches for a pad instead of the game's (pads/EmptySlots).
+//   XInput's while a thread of its own has seen a pad there, and answers "no pad" without asking when it has not
+//   (pads/XInputWatch).
 //   Every read is recorded (pads/PadRecord) for Ember's menus and the title's pick.
 // - DirectInput8Create waits for the layer to place the pads (at most kStartLimitMs), then wraps the game's DirectInput
 //   in the library's DirectInputFilter: a pad the layer serves is left out of the game's one enumeration of its game
@@ -20,8 +21,8 @@ namespace sfxt::pads {
 bool PatchGameImports();
 
 // Whether XInput itself has a pad in a slot, read beneath the patch: a real XInput pad, never the layer's (the layer
-// thread's LayerSetup::realPadIn). False before the imports are patched. Any thread; reads the hardware, so not on every
-// frame.
+// thread's LayerSetup::realPadIn). The XInput watch's last answer, at most a second old; before its first pass, XInput's
+// own (which may block: not on every frame). False before the imports are patched. Any thread.
 bool PhysicalPadConnected(int slot);
 
 } // namespace sfxt::pads

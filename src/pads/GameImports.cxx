@@ -1,8 +1,8 @@
 // The game's pad imports (GameImports.hxx).
 #include "pads/GameImports.hxx"
 
-#include "pads/EmptySlots.hxx"
 #include "pads/PadRecord.hxx"
+#include "pads/XInputWatch.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include "common/XInputLayer.hxx"
@@ -13,7 +13,9 @@
 
 #include <xinput.h>
 
+#include <array>
 #include <atomic>
+#include <optional>
 #include <string>
 
 namespace sfxt::pads {
@@ -34,55 +36,75 @@ std::atomic<void*> s_getState{nullptr};
 std::atomic<void*> s_setState{nullptr};
 std::atomic<void*> s_getCapabilities{nullptr};
 
-EmptySlots s_emptySlots;
+static_assert(XInputWatch::kSlots == XUSER_MAX_COUNT && XInputWatch::kSlots == layer::kSlots, "XInput's four slots");
+
+XInputWatch s_watch;
+
+// XInput itself, beneath the patch: whether it has a pad in `slot`.
+bool RealPadIn(int slot)
+{
+	XINPUT_STATE state{};
+	return reinterpret_cast<GetState_t>(s_getState.load())(static_cast<DWORD>(slot), &state) == ERROR_SUCCESS;
+}
 
 // The game polls a connected slot every pad update and an empty one every fourth (S 0x580950, 0x580F80). The layer's
-// slot answers first; an empty slot answers "no pad" here while the watch thread asks XInput about it (EmptySlots).
+// slot answers first; a slot the watch has seen no pad in answers "no pad" without asking XInput (XInputWatch).
 DWORD WINAPI GetState(DWORD user, XINPUT_STATE* state)
 {
 	const int slot = static_cast<int>(user);
 	DWORD result = ERROR_DEVICE_NOT_CONNECTED;
 	if (layer::FillState(slot, state)) {
 		result = ERROR_SUCCESS;
-	} else if (!s_emptySlots.Empty(slot)) {
+	} else if (s_watch.Readable(slot)) {
 		result = reinterpret_cast<GetState_t>(s_getState.load())(user, state);
-		if (s_emptySlots.Read(slot, result == ERROR_SUCCESS))
-			Log("pads: XInput slot %d has no pad: the watch thread looks for one there from now on", slot);
+		if (result != ERROR_SUCCESS && s_watch.Lost(slot))
+			Log("pads: XInput slot %d lost its pad: the watch thread looks for one there from now on", slot);
 	}
 	Record(slot, result == ERROR_SUCCESS && state ? &state->Gamepad : nullptr);
 	return result;
 }
 
-// The watch thread (EmptySlots): asks XInput, beneath the patch, about each empty slot every kProbeMs, for as long as the
-// game runs. A slow answer is logged: it is the stall the game thread no longer takes.
-DWORD WINAPI WatchEmptySlots(void*)
+// A watch pass's probe that takes longer than this is the stall the game thread no longer takes: logged, at most once a
+// minute per slot, with how many there were.
+constexpr ULONGLONG kSlowProbeMs = 50, kSlowLogEveryMs = 60'000;
+
+// The watch thread (XInputWatch): a pass every kProbeMs for as long as the game runs (the process ends it).
+DWORD WINAPI Watch(void*)
 {
-	const auto original = reinterpret_cast<GetState_t>(s_getState.load());
-	for (;; Sleep(EmptySlots::kProbeMs)) {
-		for (int slot = 0; slot < EmptySlots::kSlots; ++slot) {
-			if (!s_emptySlots.Empty(slot)) continue;
-			XINPUT_STATE state{};
+	std::array<ULONGLONG, XInputWatch::kSlots> loggedAt{};
+	std::array<unsigned, XInputWatch::kSlots> slow{};
+	for (;; Sleep(XInputWatch::kProbeMs)) {
+		const unsigned gained = s_watch.Pass([&](int slot) {
 			const ULONGLONG asked = GetTickCount64();
-			const bool padIn = original(static_cast<DWORD>(slot), &state) == ERROR_SUCCESS;
-			const ULONGLONG took = GetTickCount64() - asked;
-			if (took > EmptySlots::kSlowProbeMs)
-				Log("pads: XInput took %llu ms to look for a pad in empty slot %d (on the watch thread, not the game's)", took, slot);
-			if (s_emptySlots.Probed(slot, padIn)) Log("pads: XInput slot %d has a pad: the game reads it again", slot);
-		}
+			const bool padIn = RealPadIn(slot);
+			const ULONGLONG now = GetTickCount64();
+			const auto i = static_cast<std::size_t>(slot);
+			if (now - asked > kSlowProbeMs) {
+				++slow[i];
+				if (now - loggedAt[i] >= kSlowLogEveryMs) {
+					Log("pads: XInput took %llu ms to answer for slot %d on the watch thread (%u slow answers since the last line)",
+						now - asked, slot, slow[i]);
+					loggedAt[i] = now;
+					slow[i] = 0;
+				}
+			}
+			return padIn;
+		});
+		for (int slot = 0; slot < XInputWatch::kSlots; ++slot)
+			if (gained >> slot & 1u) Log("pads: XInput slot %d has a pad: the game reads it", slot);
 	}
 }
 
 // Starts the watch; without it the game asks XInput about its empty slots itself, as it would alone. CreateThread, not
 // std::thread: this runs under the loader lock (DllMain), and nothing here waits for the thread to start.
-void StartWatchingEmptySlots()
+void StartWatch()
 {
-	const HANDLE thread = CreateThread(nullptr, 0, &WatchEmptySlots, nullptr, 0, nullptr);
+	const HANDLE thread = CreateThread(nullptr, 0, &Watch, nullptr, 0, nullptr);
 	if (!thread) {
-		Log("pads: the empty-slot watch could not start (Win32 %lu): the game looks for new XInput pads itself", GetLastError());
+		Log("pads: the XInput watch could not start (Win32 %lu): the game asks XInput about its empty slots itself", GetLastError());
 		return;
 	}
 	CloseHandle(thread);
-	s_emptySlots.Watched();
 }
 
 // The game sets a connected slot's motors when its rumble changes; a slot the layer holds keeps them for the layer's
@@ -133,16 +155,14 @@ bool PatchGameImports()
 			{"DINPUT8.dll", "DirectInput8Create", reinterpret_cast<void*>(&CreateDirectInput), sf4e::DirectInputFilter::originalCreate}});
 	Log(patched ? "pads: the game's XInput and DirectInput imports are patched"
 	            : "pads: the game's XInput or DirectInput imports were not found: no controller layer, the game reads the pads itself");
-	if (patched) StartWatchingEmptySlots();
+	if (patched) StartWatch();
 	return patched;
 }
 
 bool PhysicalPadConnected(int slot)
 {
-	const auto original = reinterpret_cast<GetState_t>(s_getState.load());
-	if (!original || slot < 0 || slot >= layer::kSlots) return false;
-	XINPUT_STATE state{};
-	return original(static_cast<DWORD>(slot), &state) == ERROR_SUCCESS;
+	if (const std::optional<bool> padIn = s_watch.PadIn(slot)) return *padIn;
+	return s_getState.load() && slot >= 0 && slot < XInputWatch::kSlots && RealPadIn(slot);
 }
 
 } // namespace sfxt::pads
