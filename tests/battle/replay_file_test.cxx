@@ -13,7 +13,7 @@
 
 using namespace sfxt::replay;
 using sfxt::netplay::Checkpoint;
-using sfxt::netplay::FrameInputs;
+using sfxt::netplay::FrameRecord;
 using testing::CheckSameHeader;
 using testing::SampleFrames;
 using testing::SampleHeader;
@@ -24,7 +24,7 @@ const Session kSession{1, 2, {"player1", "player2"}};
 const Result kResult{1830, 1829, 0, {2, 1}};
 
 // A whole match's file, its frames in batches of 30 with the checkpoints they reach, as the recorder writes it.
-std::string WholeFile(const std::vector<FrameInputs>& frames, const std::vector<Checkpoint>& checkpoints, const End& end)
+std::string WholeFile(const std::vector<FrameRecord>& frames, const std::vector<Checkpoint>& checkpoints, const End& end)
 {
 	std::string file = EncodeStart(SampleHeader()) + EncodeSession(kSession);
 	std::size_t written = 0, checkpointsWritten = 0;
@@ -59,7 +59,7 @@ Replay Read(std::string_view bytes)
 
 TEST_CASE("a whole match round trips")
 {
-	const std::vector<FrameInputs> frames = SampleFrames(1900);
+	const std::vector<FrameRecord> frames = SampleFrames(1900);
 	const std::vector<Checkpoint> checkpoints = SampleCheckpoints(1900);
 	const Replay replay = Read(WholeFile(frames, checkpoints, {EndKind::Finished, {}}));
 	CheckSameHeader(replay.header, SampleHeader());
@@ -77,22 +77,21 @@ TEST_CASE("a whole match round trips")
 
 TEST_CASE("held pads are runs: a quiet stretch costs one run")
 {
-	const std::vector<FrameInputs> quiet(30);
+	const std::vector<FrameRecord> quiet(30);
 	const std::string record = EncodeFrames(0, quiet);
-	CHECK(record.size() == 1 + 4 + (4 + 4 + 18) + 4); // kind, length, first frame, runs, one run, CRC
+	CHECK(record.size() == 1 + 4 + (4 + 4 + 11) + 4); // kind, length, first frame, runs, one run, CRC
 }
 
-TEST_CASE("the prompt bits are kept: a replay needs the intro's skip decision")
+TEST_CASE("the frame's decisions are kept: a replay needs the intro's skip")
 {
-	std::vector<FrameInputs> frames(3);
-	frames[1].machine[0].prompt = sfxt::netplay::kPromptSkipIntro;
-	frames[1].machine[1].pad[0] = 0x0008;
-	frames[1].machine[1].prompt = 0x20000000u;
+	std::vector<FrameRecord> frames(3);
+	frames[1].inputs.machine[1].pad[0] = 0x0008;
+	frames[1].decisions.introSkip = true;
 	const Replay replay = Read(EncodeStart(SampleHeader()) + EncodeFrames(0, frames));
 	REQUIRE(replay.frames.size() == 3);
-	CHECK(replay.frames[1].machine[0].prompt == sfxt::netplay::kPromptSkipIntro);
-	CHECK(replay.frames[1].machine[1].prompt == 0x20000000u);
-	CHECK(replay.frames[1].machine[1].pad[0] == 0x0008);
+	CHECK(replay.frames[1].inputs.machine[1].pad[0] == 0x0008);
+	CHECK(replay.frames[1].decisions.introSkip);
+	CHECK_FALSE(replay.frames[0].decisions.introSkip);
 }
 
 TEST_CASE("a fixed floor and all floors both read back")
@@ -108,7 +107,7 @@ TEST_CASE("a fixed floor and all floors both read back")
 
 TEST_CASE("a file cut at any byte reads as its whole records, ended early")
 {
-	const std::vector<FrameInputs> frames = SampleFrames(200);
+	const std::vector<FrameRecord> frames = SampleFrames(200);
 	const std::vector<Checkpoint> checkpoints = SampleCheckpoints(200);
 	const std::string whole = WholeFile(frames, checkpoints, {EndKind::Finished, {}});
 	const std::size_t start = EncodeStart(SampleHeader()).size();
@@ -141,7 +140,7 @@ TEST_CASE("a file cut inside its first bytes or its header is not a replay")
 
 TEST_CASE("a damaged record ends the reading there")
 {
-	const std::vector<FrameInputs> frames = SampleFrames(90);
+	const std::vector<FrameRecord> frames = SampleFrames(90);
 	std::string file = EncodeStart(SampleHeader()) + EncodeSession(kSession) + EncodeFrames(0, std::span(frames).first(30));
 	const std::size_t damagedAt = file.size();
 	file += EncodeFrames(30, std::span(frames).subspan(30, 30)) + EncodeFrames(60, std::span(frames).subspan(60, 30));
@@ -154,7 +153,7 @@ TEST_CASE("a damaged record ends the reading there")
 
 TEST_CASE("records out of order end the reading")
 {
-	const std::vector<FrameInputs> frames = SampleFrames(60);
+	const std::vector<FrameRecord> frames = SampleFrames(60);
 	const std::string start = EncodeStart(SampleHeader());
 	SUBCASE("frames that do not go on from the batch before")
 	{
@@ -188,7 +187,7 @@ TEST_CASE("records out of order end the reading")
 
 TEST_CASE("an end that is not Finished is ended early, with its reason")
 {
-	const std::vector<FrameInputs> frames = SampleFrames(60);
+	const std::vector<FrameRecord> frames = SampleFrames(60);
 	const Replay replay = Read(WholeFile(frames, {}, {EndKind::Failed, "the other machine stopped answering"}));
 	REQUIRE(replay.end);
 	CHECK(replay.end->why == "the other machine stopped answering");
@@ -197,7 +196,7 @@ TEST_CASE("an end that is not Finished is ended early, with its reason")
 
 TEST_CASE("a record of a kind this build does not know is skipped")
 {
-	const std::vector<FrameInputs> frames = SampleFrames(30);
+	const std::vector<FrameRecord> frames = SampleFrames(30);
 	// Kind 99, two payload bytes, then its CRC: built by hand as a later build would write it.
 	std::string unknown("\x63\x02\x00\x00\x00\xAB\xCD", 7);
 	const std::uint32_t crc = sf4e::replayslots::Crc32(reinterpret_cast<const std::uint8_t*>(unknown.data()), unknown.size());
@@ -213,9 +212,9 @@ TEST_CASE("what is not a replay this build reads is refused")
 	std::string error;
 	CHECK(!Decode("not a replay at all", &replay, &error));
 	std::string file = EncodeStart(SampleHeader());
-	file[8] = 3; // a later build's format
+	file[8] = 4; // a later build's format
 	CHECK(!Decode(file, &replay, &error));
-	CHECK(error.find("format 3") != std::string::npos);
+	CHECK(error.find("format 4") != std::string::npos);
 	SUBCASE("this build's format is read")
 	{
 		Replay current;

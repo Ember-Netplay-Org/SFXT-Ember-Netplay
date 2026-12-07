@@ -38,12 +38,12 @@ SyncTester::SyncTester(BattleGame& game, const Config& config)
 // play and its re-simulation because both come through here.
 void SyncTester::Play(const FrameInputs& inputs, int frame, FramePass pass)
 {
-	const bool introSkip = IntroSkipDecision(inputs, frame);
-	if (pass == FramePass::Live && introSkip) {
+	const BattleFrame played = BattleInputs(inputs, game_.InputsIgnored(), DecidedBy(inputs, frame));
+	if (pass == FramePass::Live && played.decisions.introSkip) {
 		if (stats_.firstIntroSkip < 0) stats_.firstIntroSkip = frame;
 		++stats_.introSkips;
 	}
-	game_.Advance(BattleInputs(inputs, game_.InputsIgnored(), introSkip), pass);
+	game_.Advance(played, pass);
 }
 
 bool SyncTester::Step(const FrameInputs& inputs)

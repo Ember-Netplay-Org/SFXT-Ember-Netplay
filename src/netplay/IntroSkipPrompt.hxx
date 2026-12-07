@@ -62,4 +62,8 @@ constexpr bool IntroSkipDecision(const FrameInputs& inputs, int frame)
 	return true;
 }
 
+// What a frame's synchronised words decide for the battle: the intro's skip. A replay carries the decisions themselves
+// (FrameRecord), so a frame the battle ignores need not keep the words GGPO guessed for it.
+constexpr FrameDecisions DecidedBy(const FrameInputs& inputs, int frame) { return {IntroSkipDecision(inputs, frame)}; }
+
 } // namespace sfxt::netplay

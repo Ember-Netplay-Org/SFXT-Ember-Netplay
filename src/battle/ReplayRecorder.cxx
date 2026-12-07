@@ -25,8 +25,8 @@ void ReplayRecorder::Follow(const netplay::InputHistory& history, std::span<cons
 {
 	if (!Recording()) return;
 	for (; lost_.empty() && next_ < history.Final(); ++next_) {
-		const netplay::FrameInputs* inputs = history.At(next_);
-		if (!inputs) {
+		const netplay::FrameRecord* frame = history.At(next_);
+		if (!frame) {
 			Stop("frame " + std::to_string(next_) + " was no longer held when the recording read it");
 			break;
 		}
@@ -34,7 +34,7 @@ void ReplayRecorder::Follow(const netplay::InputHistory& history, std::span<cons
 			Stop("the match ran past the frames a replay holds");
 			break;
 		}
-		held_.push_back(*inputs);
+		held_.push_back(*frame);
 		if (static_cast<int>(held_.size()) == kBatchFrames) WriteFrames();
 	}
 	WriteCheckpoints(checkpoints);

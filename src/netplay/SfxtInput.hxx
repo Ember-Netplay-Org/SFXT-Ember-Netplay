@@ -12,8 +12,9 @@
 // `prompt` carries the machine's prompt bits beside the pads: the library's
 // rematch bits, and this app's intro-skip request (netplay/IntroSkipPrompt.hxx).
 // They travel with the frame so both machines see them on the same frame, and
-// they never reach the game: BattleInputs clears them. The intro-skip request
-// does reach the simulation, as the frame's decision (BattleFrame below).
+// they never reach the game: BattleInputs clears them. What they decide (the
+// intro's skip) does reach the simulation, as the frame's decisions
+// (FrameDecisions below).
 
 #include <array>
 #include <cstddef>
@@ -44,23 +45,45 @@ struct FrameInputs {
 };
 static_assert(sizeof(FrameInputs) == kMaxMachines * kGgpoInputBytes, "synchronize_input writes one input per machine");
 
-// What a frame gives the battle: the pads the game sees, and whether the frame skips the intro (the session's
-// decision, IntroSkipPrompt.hxx). The prompt bits never reach the pads; on a frame whose inputs the battle ignores
-// (BattleGame::InputsIgnored) neither do the pads, so whatever the machines happened to send there, or GGPO guessed,
-// cannot change the simulation. Every pass (live, rollback, synctest) builds its frame here, so a frame plays alike on
-// each.
-struct BattleFrame {
-	FrameInputs inputs;
+// The decisions a frame plays with, made from its synchronised prompt words: whether both players asked for the intro's
+// skip (netplay/IntroSkipPrompt.hxx). They are the whole of what the words decide; a word itself may be GGPO's guess on a
+// frame the battle ignores.
+struct FrameDecisions {
 	bool introSkip = false;
+	bool operator==(const FrameDecisions&) const = default;
 };
 
-constexpr BattleFrame BattleInputs(FrameInputs synced, bool inputsIgnored, bool introSkip)
+// What a frame gives the battle: the pads the game sees and its decisions. The prompt bits never reach the pads; on a
+// frame whose inputs the battle ignores (BattleGame::InputsIgnored) neither do the pads, so whatever the machines happened
+// to send there, or GGPO guessed, cannot change the simulation. Every pass (live, rollback, synctest) builds its frame
+// here, so a frame plays alike on each.
+struct BattleFrame {
+	FrameInputs inputs;
+	FrameDecisions decisions;
+};
+
+constexpr BattleFrame BattleInputs(FrameInputs synced, bool inputsIgnored, FrameDecisions decisions)
 {
 	for (SfxtInput& input : synced.machine) {
 		input.prompt = 0;
 		if (inputsIgnored) input.pad[0] = input.pad[1] = 0;
 	}
-	return BattleFrame{synced, introSkip};
+	return BattleFrame{synced, decisions};
 }
+
+// One frame as it was played, the way a replay needs it and the way both machines agree on it: the pads the game got and
+// the frame's decisions. The prompt words are not kept. A frame whose inputs the battle ignores is never rolled back
+// (ggpo_set_inputs_ignored), so the word one machine holds there can be GGPO's guess of the other's input, while the
+// decisions the frame played are the same on every machine.
+struct FrameRecord {
+	FrameInputs inputs;
+	FrameDecisions decisions;
+	bool operator==(const FrameRecord&) const = default;
+};
+
+constexpr FrameRecord RecordOf(const BattleFrame& frame) { return {frame.inputs, frame.decisions}; }
+
+// The frame a replay plays: the record as the game took it.
+constexpr BattleFrame ReplayFrame(const FrameRecord& record) { return {record.inputs, record.decisions}; }
 
 } // namespace sfxt::netplay

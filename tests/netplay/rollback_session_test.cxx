@@ -94,16 +94,15 @@ void PlaysInStep(int delay)
 	}
 	CHECK(rollbacks >= 200);
 
-	// A replay's frames (docs/design/EMBER_REPLAYS.md section 3).
+	// A replay's frames (docs/design/EMBER_REPLAYS.md section 3): both machines made the same frames final.
 	CHECK_EQ(pair.inputs[0].size(), static_cast<std::size_t>(kFrames));
 	CHECK(pair.inputs[0] == pair.inputs[1]);
 	MockBattle replayed;
 	std::size_t reached = 0;
 	for (int frame = 0; frame < kFrames; ++frame) {
-		// Each frame on the intro-skip decision its own synced prompts make, as the session plays it.
+		// Each frame exactly as the session played it, decisions included.
 		const std::size_t at = static_cast<std::size_t>(frame);
-		const sfxt::netplay::FrameInputs& recorded = pair.inputs[0][at];
-		replayed.Advance(BattleInputs(recorded, replayed.InputsIgnored(), sfxt::netplay::IntroSkipDecision(recorded, frame)), FramePass::Live);
+		replayed.Advance(sfxt::netplay::ReplayFrame(pair.inputs[0][at]), FramePass::Live);
 		if (reached < p1.size() && p1[reached].frame == frame + 1) {
 			CHECK_EQ(replayed.LiveHash(HashScope::Peers), p1[reached].hash);
 			++reached;

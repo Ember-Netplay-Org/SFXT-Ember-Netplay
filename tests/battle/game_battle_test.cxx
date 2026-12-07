@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "FakeSfxt.hxx"
+#include "netplay/IntroSkipPrompt.hxx"
 #include "netplay/SyncTester.hxx"
 #include "test_support.hxx"
 
@@ -52,7 +53,8 @@ void Bind(FakeSfxt& b, int slots = 10) {
 
 // The live frame as a session plays it: the inputs shaped by whether the frame reads them.
 void Play(GameBattle& game, int frame) {
-	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), game.InputsIgnored(), false), FramePass::Live);
+	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), game.InputsIgnored(), sfxt::netplay::DecidedBy(Scripted(frame), frame)),
+		FramePass::Live);
 }
 
 void SaveAndLoadRunEveryStepInTheFixedOrder() {
@@ -126,7 +128,7 @@ void AFailedStepLatchesAndTheGameIsNeverCalledAgain() {
 	const int updates = b.updates;
 	CHECK(!game.Save(1, frame));
 	CHECK(!game.Load(1));
-	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), false, false), FramePass::Live);
+	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), false, sfxt::netplay::DecidedBy(Scripted(frame), frame)), FramePass::Live);
 	game.AfterFrame();
 	CHECK(clock.steps.empty());
 	CHECK_EQ(b.updates, updates);
