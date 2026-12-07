@@ -225,7 +225,7 @@ void ShiftedList() {
 
 void LatchedAcrossFrames() {
 	// The room's release comes between the menu's key press and the match's bind, and the next pad update need not have a
-	// key held. The keyboard stays the menu's device until a pad replaces it, so the bind re-applies it.
+	// key held. The keyboard the game read a press on stays the remembered device, so the bind re-applies it.
 	FakeDevices fake;
 	FakeManager manager;
 	manager.SetEntry(0, 0);
@@ -233,7 +233,6 @@ void LatchedAcrossFrames() {
 	pads.Install(&List, reinterpret_cast<GameAssign>(&FakeAssign));
 	g_writeCalls = 0;
 	pads.Sample(manager.Data()); // a key is held this frame
-	pads.RememberMenuDevice(Keyboard{});
 	MenuPads::FightAssignment given = pads.GiveFightDevice(Keyboard{});
 	CHECK(given.result == MenuPads::FightAssignment::Result::Assigned);
 	CHECK_EQ(*given.device, 7);
@@ -251,21 +250,69 @@ void LatchedAcrossFrames() {
 }
 
 void PadReplacesKeyboard() {
-	// The menu's device is a pad now: the keyboard the menu used before must not come back at the bind.
+	// The menu's device is a pad now: adopting it forgets the keyboard the menu used before, so no later bind can put
+	// the keyboard back by itself.
 	FakeDevices fake;
 	FakeManager manager;
 	manager.SetEntry(0, 0);
 	MenuPads pads;
 	pads.Install(&List, reinterpret_cast<GameAssign>(&FakeAssign));
-	pads.Sample(manager.Data());
-	pads.RememberMenuDevice(XInputPad{1});
-	pads.ReleaseFightDevice(); // nothing assigned yet: no write
+	pads.Sample(manager.Data()); // a key was pressed
 	g_writeCalls = 0;
+	MenuPads::FightAssignment given = pads.GiveFightDevice(XInputPad{1});
+	CHECK(given.result == MenuPads::FightAssignment::Result::Assigned);
+	CHECK_EQ(g_writeCalls, 1);
 	fake.keyboardA.pressed = 0;
 	pads.Sample(manager.Data());
-	const MenuPads::FightAssignment given = pads.GiveFightDevice(Keyboard{});
+	given = pads.GiveFightDevice(Keyboard{});
 	CHECK(given.result == MenuPads::FightAssignment::Result::NoKeyboardPress);
+	CHECK_EQ(manager.Entry(0), 1);
+	CHECK_EQ(g_writeCalls, 1);
+}
+
+void Navigation() {
+	// The menu's device follows navigation, not typing: keyboard menu bits against the pad's menu buttons, a pad press in
+	// the same frame winning, as the prompts' device does.
+	MenuNavigation navigation;
+	CHECK(!navigation.Keyboard());
+	navigation.Note(0, 0); // typing: no menu bit
+	CHECK(!navigation.Keyboard());
+	navigation.Note(0x1, 0); // a menu key (Up)
+	CHECK(navigation.Keyboard());
+	navigation.Note(0, 0); // released: the keyboard stays the last mover
+	CHECK(navigation.Keyboard());
+	navigation.Note(0x1, 0x1); // both in one frame: the pad wins
+	CHECK(!navigation.Keyboard());
+	navigation.Note(0, 0);
+	navigation.Note(0x1, 0); // a new key press takes it back
+	CHECK(navigation.Keyboard());
+}
+
+void TypingKeepsThePad() {
+	// Typing-only keyboard use leaves the pad as the menu's and the fight's device; a key-navigated menu gives the
+	// keyboard. This is the rule the player sees: MenuNavigation -> ChooseMenuDevice -> GiveFightDevice.
+	FakeDevices fake;
+	FakeManager manager;
+	manager.SetEntry(0, 0);
+	MenuPads pads;
+	pads.Install(&List, reinterpret_cast<GameAssign>(&FakeAssign));
+	pads.Sample(manager.Data()); // the player typed: a game keyboard press, no menu bit
+	const MenuPad menuPads[] = {{0, true}};
+	MenuNavigation navigation;
+	navigation.Note(0, 0); // typing is not a menu move
+	g_writeCalls = 0;
+	MenuPads::FightAssignment given = pads.GiveFightDevice(ChooseMenuDevice(navigation.Keyboard(), -1, menuPads));
+	CHECK(given.result == MenuPads::FightAssignment::Result::AlreadyThere);
+	CHECK_EQ(manager.Entry(0), 0); // the pad stays
 	CHECK_EQ(g_writeCalls, 0);
+
+	navigation.Note(0x1, 0); // the player moves the menu with a key
+	fake.keyboardA.pressed = 0x40;
+	pads.Sample(manager.Data()); // and the game's keyboard reads the press
+	given = pads.GiveFightDevice(ChooseMenuDevice(navigation.Keyboard(), -1, menuPads));
+	CHECK(given.result == MenuPads::FightAssignment::Result::Assigned);
+	CHECK_EQ(*given.device, 7);
+	CHECK_EQ(manager.Entry(0), 7);
 }
 
 } // namespace
@@ -278,6 +325,8 @@ int main() {
 	ShiftedList();
 	LatchedAcrossFrames();
 	PadReplacesKeyboard();
+	Navigation();
+	TypingKeepsThePad();
 	std::puts("game devices: ok");
 	return 0;
 }

@@ -66,6 +66,13 @@ MenuDevice ChooseMenuDevice(bool keyboardLast, int pressedSlot, std::span<const 
 	return Keyboard{};
 }
 
+void MenuNavigation::Note(unsigned keyboardBits, unsigned padBits) {
+	if (keyboardBits & ~keyboardBits_) keyboard_ = true;
+	if (padBits & ~padBits_) keyboard_ = false;
+	keyboardBits_ = keyboardBits;
+	padBits_ = padBits;
+}
+
 bool DeviceConnected(const void* device) {
 	using StatusFn = int(__thiscall*)(void*);
 	void* object = const_cast<void*>(device);
@@ -115,12 +122,6 @@ void MenuPads::Sample(std::byte* manager) {
 	}
 }
 
-void MenuPads::RememberMenuDevice(const MenuDevice& menu) {
-	// A pad is the menu's device now: the keyboard it replaced is no longer the player's and must not come back at the
-	// match's bind. The keyboard itself stays latched otherwise, across frames with no key held.
-	if (std::holds_alternative<XInputPad>(menu)) keyboard_ = nullptr;
-}
-
 std::optional<int> MenuPads::EntryDevice(int entry) const {
 	if (!manager_ || entry < 0 || entry >= kEntries) return std::nullopt;
 	const int device = *reinterpret_cast<const int*>(manager_ + static_cast<std::size_t>(entry) * kEntryBytes);
@@ -135,7 +136,7 @@ std::optional<int> MenuPads::PressedKeyboard() const {
 
 MenuPads::FightAssignment MenuPads::GiveFightDevice(const MenuDevice& menu) {
 	// One decision: the keyboard remembered from the menu's last press (its current list index, resolved by identity) or
-	// the pad's list index; then one rule for what the entry already holds.
+	// the pad's list index; then one rule for what the entry already holds. Adopting a pad forgets the keyboard.
 	const std::optional<int> previous = EntryDevice(kFightEntry);
 	std::optional<int> device;
 	bool keyboard = false;
@@ -143,6 +144,7 @@ MenuPads::FightAssignment MenuPads::GiveFightDevice(const MenuDevice& menu) {
 		keyboard = true;
 		device = PressedKeyboard();
 	} else {
+		keyboard_ = nullptr;
 		const int slot = std::get<XInputPad>(menu).slot;
 		if (slot >= 0 && slot < kEntries) device = slot;
 	}

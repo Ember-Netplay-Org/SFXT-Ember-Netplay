@@ -28,9 +28,22 @@ struct MenuPad {
 	int slot = 0;
 	bool connected = false;
 };
-// The device Ember's menu follows: the keyboard when the last new menu press was a key, else the pad pressed last,
+// The device Ember's menu follows: the keyboard when the menu was last moved with menu keys, else the pad pressed last,
 // else the first connected pad, else the keyboard.
 MenuDevice ChooseMenuDevice(bool keyboardLast, int pressedSlot, std::span<const MenuPad> pads);
+
+// The device that last moved Ember's menu: a new keyboard menu bit moves it to the keyboard, a new pad menu bit moves it
+// to the pad (a pad press in the same frame wins, as the prompts' device does). Typing is not a menu bit, so text entry
+// never moves it: a player who types and then readies with the pad keeps the pad.
+class MenuNavigation {
+public:
+	void Note(unsigned keyboardBits, unsigned padBits);
+	bool Keyboard() const { return keyboard_; }
+
+private:
+	unsigned keyboardBits_ = 0, padBits_ = 0;
+	bool keyboard_ = false;
+};
 
 // The input driver's static device list as the pad manager's getter returns it: first, last, end of the Device* array
 // (the fields start at the returned address; not asserted to be a stock VC9 vector).
@@ -77,12 +90,9 @@ public:
 
 	void Install(DeviceListFn list, GameAssign assign);
 	// Each pad update, after the game's own: the manager, one walk of its devices, and the keyboard a press was seen on
-	// (kept across frames until the menu's device is a pad; RememberMenuDevice).
+	// (kept across frames, so the room's release and the match's later bind cannot lose it).
 	void Sample(std::byte* manager);
 	const DeviceList& Devices() const { return devices_; }
-	// The menu's device, as the adapter chose it (SfxtInput::MenuDevice): a keyboard keeps the remembered keyboard, a pad
-	// forgets it, and the fight's bind must not fall back to the pad after the room released the entry.
-	void RememberMenuDevice(const MenuDevice& menu);
 	// The entry's device, none when the entry has none.
 	std::optional<int> EntryDevice(int entry) const;
 	struct FightAssignment {
@@ -97,7 +107,8 @@ public:
 		std::optional<int> previous; // what it held before, when this call wrote it
 	};
 	// The one decision and write for the fight's entry (SfxtInput::AssignToSide): the keyboard it remembers or the pad's
-	// list index; AlreadyThere when the entry holds it, NoKeyboardPress when the menu's keyboard has no game press to bind.
+	// list index; AlreadyThere when the entry holds it, NoKeyboardPress when the menu's keyboard has no game press to name
+	// (the entry is then left as it is). Adopting a pad forgets the remembered keyboard.
 	FightAssignment GiveFightDevice(const MenuDevice& menu);
 	// Puts the entry back as it was before the adapter's first write since the last release
 	// (SfxtInput::ReleaseFromSide).
@@ -113,7 +124,7 @@ private:
 	std::byte* manager_ = nullptr;
 	DeviceList devices_;
 	// The keyboard a press was last seen on: kept from pad update to pad update, so a room's release and the match's
-	// later bind cannot lose it; cleared when the menu's device is a pad (RememberMenuDevice).
+	// later bind cannot lose it; a pad's assignment forgets it (GiveFightDevice).
 	const void* keyboard_ = nullptr;
 	bool replacing_ = false;
 	std::optional<int> replaced_;
