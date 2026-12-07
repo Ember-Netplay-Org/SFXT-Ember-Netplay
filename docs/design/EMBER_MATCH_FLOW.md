@@ -34,11 +34,13 @@ build id says `versus-setting/none`.
    not at the main menu, `Deferred`. Without the rollback core installed every match is `Rejected(UnsupportedMatch)`.
 3. **Armed.** `RoomBattle::Enter` arms it (`game::ArmLaunch`) and asks the main menu for Versus (`game::EnterVersus`;
    refused with a typed `EnterRefusal` unless the main menu takes input and its SceneMgr has a mode listener). The
-   player's device is the library's own hand-off: `SfxtInput::MenuDevice` follows the keyboard when the last new menu
-   press was a key (`ui::MenuKeyboardLast`), and the library's `Input::AssignToSide` at match binding points menu pad
-   entry 0 — the entry the online fight's local read is (`PadIo::ReadLocal` slot 0) — at that device
-   (`SfxtInput::AssignToSide`, `src/sfxt/GameDevices`). Fast boot's boot-time pick gave the entry a pad; the launch skips
-   the game's own title press that would have named the player's device.
+   player's device is the library's own hand-off: `SfxtInput::MenuDevice` is the keyboard after a key moved Ember's menu
+   (`ui::MenuKeyboardLast`), else the pad pressed last, and `src/sfxt/GameDevices` remembers the keyboard the game read a
+   press on across the frames without one. The library's `Input::AssignToSide` at match binding points menu pad entry 0
+   — the entry the online fight's local read is (`PadIo::ReadLocal` slot 0) — at that device; `ReleaseFromSide` restores
+   the entry's pre-binding device and the bind re-applies the remembered one (`SfxtInput::AssignToSide`). Fast boot's
+   boot-time pick gave the entry a pad; the launch skips the game's own title press that would have named the player's
+   device.
 4. **Into Versus.** On the next pad update (the game thread, before the menus read their pads) MenuFlow calls the main
    menu's `SceneMgr::OnMenu(8, -1, -1)` then `OnMenu(3, 14, 2)`: what the Versus window's confirm calls. The listener
    transits `MainMenu Transit Versus`. No pad press is made and no Versus window is opened (EMBER_VERSUS_RE Q3 and its

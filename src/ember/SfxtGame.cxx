@@ -112,8 +112,8 @@ input::Device Keyboard()
 	return keyboard;
 }
 
-// A pad row for the keyboard's device: the pad pressed last when it is there, else the first connected one. The game's
-// own XInput reads tell which, so a pad press still reaches Ember's menu after the keyboard moved it.
+// The pad Ember's menu reads beside the keyboard: the pad pressed last when it is there, else the first connected one.
+// The game's own XInput reads tell which, so a pad press still reaches Ember's menu after the keyboard moved it.
 std::optional<int> PadToRead()
 {
 	const int pressed = sfxt::pads::PressedLast();
@@ -123,13 +123,52 @@ std::optional<int> PadToRead()
 	return std::nullopt;
 }
 
-// The runtime's device as the game-device module names it (the game lists XInput slots 0-3 first).
+// The runtime's device as the game-device module names it. The game lists its XInput slots first, so a pad's slot is its
+// device-list index and the fight entry's device; pads::kSlots bounds it (MenuPads::kEntries counts the menu entries, a
+// different space that happens to be four too).
 std::optional<sfxt::devices::MenuDevice> GameDeviceOf(const input::Device& device)
 {
 	if (device.type == input::PadKeyboard) return sfxt::devices::Keyboard{};
-	if (device.type == input::PadXInput && device.index >= 0 && device.index < sfxt::devices::MenuPads::kEntries)
+	if (device.type == input::PadXInput && device.index >= 0 && device.index < pads::kSlots)
 		return sfxt::devices::XInputPad{device.index};
 	return std::nullopt;
+}
+static_assert(pads::kSlots <= sfxt::devices::MenuPads::kEntries, "an XInput slot must be a fight entry's device");
+
+// The buttons the keyboard's menu row answers for a pad press: the XInput defaults, A and B. The adapter cannot see the
+// layer's per-pad Ember layout here: the library builds the row for the selected device (the keyboard) and asks this
+// adapter for its buttons, so a confirm bound to another button does not take the menu back.
+input::MenuButtons KeyboardRowButtons()
+{
+	return input::ResolveMenuButtons(input::PadXInput, nullptr, nullptr);
+}
+
+// A menu row as snapshot.menuController reads it (the row's only consumer, sf4e__NetplayRuntime__Status): an XInput
+// pad's own buttons, or, for the keyboard, the pad Ember's menu reads beside it, so a pad press can take Ember's menu
+// (and its prompt latch) back after the keyboard moved it. Any other device has no row.
+struct MenuRow {
+	unsigned held = 0;
+	unsigned physical = 0;
+	input::MenuButtons buttons;
+	bool connected = false;
+};
+MenuRow MenuRowOf(int deviceType, int deviceIndex)
+{
+	MenuRow row;
+	if (deviceType == input::PadXInput) {
+		const pads::Pad pad = pads::Read(deviceIndex);
+		row.held = pad.directions;
+		row.physical = pad.physical;
+		row.connected = pad.connected;
+	} else if (deviceType == input::PadKeyboard) {
+		const std::optional<int> slot = PadToRead();
+		const pads::Pad pad = slot ? pads::Read(*slot) : pads::Pad{};
+		row.held = pad.directions;
+		row.physical = pad.physical;
+		row.buttons = KeyboardRowButtons();
+		row.connected = pad.connected;
+	}
+	return row;
 }
 
 // XInput's connected slots as the game reads them (SfxtPads), the controller layer's pads among them (common/XInputLayer: a
@@ -160,7 +199,7 @@ public:
 	void ScanKeyboard(std::vector<input::Device>&) override {}
 	input::Device MenuDevice(const std::vector<input::Device>& devices) override
 	{
-		std::array<sfxt::devices::MenuPad, sfxt::devices::MenuPads::kEntries> menuPads{};
+		std::array<sfxt::devices::MenuPad, pads::kSlots> menuPads{};
 		std::size_t count = 0;
 		for (const input::Device& device : devices) {
 			if (device.type != input::PadXInput || !device.connected || count == menuPads.size()) continue;
@@ -168,10 +207,18 @@ public:
 		}
 		const sfxt::devices::MenuDevice chosen = sfxt::devices::ChooseMenuDevice(
 			sf4e::ui::MenuKeyboardLast(), sfxt::pads::PressedLast(), std::span<const sfxt::devices::MenuPad>(menuPads.data(), count));
-		if (std::holds_alternative<sfxt::devices::Keyboard>(chosen)) return Keyboard();
+		// The fight's bind re-applies this choice after the room released its entry, so the module must remember it.
+		if (std::holds_alternative<sfxt::devices::Keyboard>(chosen)) {
+			sfxt::devices::FightMenuPads().RememberMenuDevice(chosen);
+			return Keyboard();
+		}
 		const int slot = std::get<sfxt::devices::XInputPad>(chosen).slot;
 		for (const input::Device& device : devices)
-			if (device.type == input::PadXInput && device.connected && device.index == slot) return device;
+			if (device.type == input::PadXInput && device.connected && device.index == slot) {
+				sfxt::devices::FightMenuPads().RememberMenuDevice(chosen);
+				return device;
+			}
+		sfxt::devices::FightMenuPads().RememberMenuDevice(sfxt::devices::Keyboard{});
 		return Keyboard();
 	}
 	void LogInventory(const std::vector<input::Device>& devices) override
@@ -181,7 +228,7 @@ public:
 		loggedPads_ = count;
 		sfxt::Log("ember: %zu pad(s) connected", count);
 	}
-	bool AssignToSide(const input::Device& device, int, bool) override
+	bool AssignToSide(const input::Device& device, int, bool fight) override
 	{
 		const std::optional<sfxt::devices::MenuDevice> menu = GameDeviceOf(device);
 		if (!menu) return false;
@@ -195,8 +242,12 @@ public:
 			return true;
 		case sfxt::devices::MenuPads::FightAssignment::Result::AlreadyThere: return true;
 		case sfxt::devices::MenuPads::FightAssignment::Result::NoKeyboardPress:
-			sfxt::Log("pad: no keyboard press seen; the fight's pad entry 0 keeps its device");
-			return true;
+			// The menu says keyboard but the game's keyboard never read a press: binding the pad would silently give the
+			// player the wrong device. At the match's bind the library must surface it; at the menu, adopting the keyboard
+			// is enough (the entry keeps what it has).
+			if (fight) sfxt::Log("pad: the keyboard has no game press to bind; the match's input binding is refused");
+			else sfxt::Log("pad: no keyboard press seen yet; the fight's pad entry 0 keeps its device");
+			return !fight;
 		case sfxt::devices::MenuPads::FightAssignment::Result::Unsupported: return false;
 		}
 		return false;
@@ -207,21 +258,16 @@ public:
 		mapped = raw = 0;
 		return false;
 	}
-	// A pad's menu buttons; the keyboard's reach Ember's menu as key messages, and its row still reads a pad's, so a pad
-	// press takes the menu (and the fight's device) back after the keyboard moved it.
+	// A menu row (MenuRowOf): the keyboard's own keys reach Ember's menu as window messages, and its row still reads a
+	// pad's, so a pad press takes the menu (and the fight's device) back after the keyboard moved it.
 	bool ReadController(int deviceType, int deviceIndex, unsigned& held, unsigned* physical) override
 	{
-		const std::optional<int> slot = deviceType == input::PadXInput ? std::make_optional(deviceIndex) : PadToRead();
-		const pads::Pad pad = slot ? pads::Read(*slot) : pads::Pad{};
-		held = pad.directions;
-		if (physical) *physical = pad.physical;
-		return pad.connected;
+		const MenuRow row = MenuRowOf(deviceType, deviceIndex);
+		held = row.held;
+		if (physical) *physical = row.physical;
+		return row.connected;
 	}
-	input::MenuButtons MenuButtons(int deviceType, int) override
-	{
-		if (deviceType == input::PadKeyboard) return input::ResolveMenuButtons(input::PadXInput, nullptr, nullptr);
-		return {};
-	}
+	input::MenuButtons MenuButtons(int deviceType, int deviceIndex) override { return MenuRowOf(deviceType, deviceIndex).buttons; }
 	// The game's DirectInput controllers, the layer's copies left out (the library's DirectInputFilter, pads/GameImports).
 	std::vector<sf4e::gamepads::NativeController> NativeControllers() override { return sf4e::DirectInputFilter::ReadControllers(); }
 	bool MenuTakesPads() override { return ShellTakesPads(); }
