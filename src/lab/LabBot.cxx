@@ -7,8 +7,8 @@ namespace {
 
 using namespace pad;
 
-constexpr const char* kNames[] = {"standard", "fireballs", "supers", "crossarts", "pandora",
-                                  "assault",  "tags",      "throws", "corner",    "idle", "mirror"};
+constexpr const char* kNames[] = {"standard", "fireballs", "supers", "crossarts", "pandora", "assault",
+                                  "tags",     "throws",    "corner", "idle",      "taunt",   "mirror"};
 static_assert(std::size(kNames) == static_cast<std::size_t>(BotProfile::Mirror) + 1);
 
 // splitmix32-style finaliser: one seed gives each slot an unrelated, non-zero xorshift state.
@@ -24,6 +24,7 @@ std::uint32_t Mixed(std::uint32_t x) {
 constexpr std::uint64_t kScriptBeat = 120; // Pandora and Cross Assault: every two seconds
 constexpr std::uint64_t kTagBeat = 60;     // tags: every second
 constexpr std::uint64_t kRawTagBeat = 300; // standard: a raw tag every five seconds
+constexpr std::uint64_t kTauntBeat = 60;   // taunt: every second
 
 // The macros (Plan draws one of eight; the profiles bias the draw).
 enum Macro : int { kFireball, kDragonPunch, kHurricane, kSuperArt, kCharge, kThrow, kMash, kMash2, kCrossArt };
@@ -102,6 +103,7 @@ bool LabBot::Scripted(Slot& slot) {
 	case BotProfile::Pandora:
 	case BotProfile::Assault: beat = kScriptBeat; break;
 	case BotProfile::Tags: beat = kTagBeat; break;
+	case BotProfile::Taunt: beat = kTauntBeat; break;
 	case BotProfile::Standard:
 	case BotProfile::Mirror: beat = kRawTagBeat; break;
 	default: return false;
@@ -126,6 +128,7 @@ bool LabBot::Scripted(Slot& slot) {
 		}
 		Push(slot, kTag, 3);
 		break;
+	case BotProfile::Taunt: Push(slot, static_cast<std::uint16_t>(kHP | kHK), 4); break;
 	default: Push(slot, kTag, 3); break; // standard: a raw tag
 	}
 	Push(slot, 0, 6);
