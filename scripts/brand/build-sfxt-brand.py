@@ -4,8 +4,9 @@ Ember's mark (src/ui/ember.png) and menu background (assets/brand/ember-menu-bac
 the room screen recolours Ember's palette (src/sfxt/ui/RoomScreen.cxx UseLook): Ember's orange becomes SFxT's red,
 hue turned and lightness kept, while the cream and ink greys stay. Then they are laid out at the sizes Steam uses
 for a non-Steam shortcut and in a 16-256 .ico for Windows. The shell's own menu backdrop
-(sfxt-ember-menu-background.png) is SFxT Ember's key art, checked in as drawn, and not built here. Same structure as
-Ember's scripts/build-ember-brand.py: normal builds use the checked-in files and need neither Python nor Pillow.
+(sfxt-ember-menu-background.png) is fan artwork drawn by request, not the project's own; it is checked in as
+drawn and not built here. Same structure as Ember's scripts/build-ember-brand.py: normal builds use the
+checked-in files and need neither Python nor Pillow.
 
   python scripts/brand/build-sfxt-brand.py            rewrite assets/brand/
   python scripts/brand/build-sfxt-brand.py --check    rebuild in memory and fail when a checked-in file is missing,
