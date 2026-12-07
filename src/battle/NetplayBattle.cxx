@@ -96,7 +96,6 @@ bool NetplayBattle::Arm(std::uint32_t seed) {
 	result_.reset();
 	sessionStarted_ = false;
 	stalledAfterResult_ = 0;
-	replay_ = false;
 	// A new match ends the last one's drain of its watchers. Its session is then closed, but its run stays readable: its
 	// failure would read as this match's (a peer lost there told again here, over the whole next match).
 	ReleaseWatchers();
@@ -119,10 +118,6 @@ bool NetplayBattle::StartSession(const netplay::Seat& seat, std::string* why) {
 		return false;
 	}
 	if (!session_.Start({seat, log_}, why)) return false;
-	// A replay plays the file's own decisions: the prompt is open for the whole file, and the frames' decisions post
-	// each game's Restart exactly as they did when it was recorded. A room match opens it with each taken result instead.
-	replay_ = std::holds_alternative<netplay::ReplaySeat>(seat);
-	if (replay_) game_.OfferRematch(true);
 	saveWatchOpen_ = game_.Watch() != nullptr;
 	if (saveWatchOpen_) game_.Watch()->Begin(++sessions_, seat);
 	sessionStarted_ = true;
@@ -299,7 +294,6 @@ void NetplayBattle::End(Ending::Kind kind) {
 	system_ = nullptr;
 	leave_.reset();
 	endKind_.reset();
-	replay_ = false;
 }
 
 void NetplayBattle::BeforeLimiter() {

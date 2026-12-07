@@ -6,7 +6,7 @@
 // netplay), and the game's own check reads the local machine's pad manager, so its skip can never fire there; a skip
 // that reached one machine only would split the match.
 //
-// The request is netplay's (netplay/IntroSkipPrompt.hxx: both machines' stamped asks, decided by the frame's synced
+// The request is netplay's (netplay/IntroSkipPrompt.hxx: both machines' asks, decided by the frame's synced
 // inputs); it reaches the check as the frame's decision, and the game's own answer stands whenever nothing decided.
 // This class owns the detour and the frame's answer, nothing of the ask.
 //

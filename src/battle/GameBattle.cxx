@@ -328,13 +328,14 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	AssertGameThread();
 	if (!system_) return static_cast<void>(Fail(GameFailure::NotBound));
 	if (watch_) watch_->Fed(frame.inputs);
-	// The frame's decision (made from its prompt words, or carried by a replay) decides the WIN before its update runs:
-	// a Rematch both chose posts the game's own Restart to the System now, so the MatchRestart Request is this frame's.
-	// Once per game: the latch is cleared by the next result and by a Load that restores a frame before the decision (so
-	// a replay of the decision frame posts again).
+	// The frame's decision (made from both machines' prompt words, or carried by a replay) decides the WIN before its
+	// update runs: a Rematch both chose posts the game's own Restart to the System now, so the MatchRestart Request is
+	// this frame's. Once per WIN: the latch is cleared once the battle is no longer finished (the next game runs) and by a
+	// Load that restores a frame at or before the decision (so a replay of the decision frame posts again).
 	const sf4e::rematch::Win decided = prompt_.Frame(frame.decisions.rematch, RematchPrompt::ChoicesIn(frame.prompts));
-	if (prompt_.Due() && !prompt_.Restarted() && decided == sf4e::rematch::Win::End && game::BattleFinished(system_))
-		RestartInPlace();
+	const bool finished = game::BattleFinished(system_);
+	if (!finished) prompt_.ClearRestart();
+	else if (!prompt_.Restarted() && decided == sf4e::rematch::Win::End) RestartInPlace();
 	const bool readsInputs = !InputsIgnored();
 	fought_ = fought_ || readsInputs;
 	if (readsInputs) lastRestorable_ = held_;
@@ -351,7 +352,7 @@ void GameBattle::RestartInPlace() {
 	if (!game::PostBattleRestart(system_, *addresses_)) {
 		// The exe has no message vftable to make the post with. A hold that could never restart would leave the WIN up
 		// forever, so the prompt closes and the game leaves as it did before a rematch existed.
-		prompt_.Result(false);
+		prompt_.Refuse();
 		netplay::Logf(log_, "game: the game refused the Restart (objects.systemMessage absent): the WIN closes and the game leaves");
 		return;
 	}

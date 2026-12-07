@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "FakeSfxt.hxx"
-#include "netplay/IntroSkipPrompt.hxx"
+#include "netplay/ConfirmedPrompts.hxx"
 #include "netplay/SyncTester.hxx"
 #include "test_support.hxx"
 
@@ -287,7 +287,6 @@ void TheRestartIsEdgeTriggeredAndSurvivesARollback() {
 	Bind(b);
 	for (int frame = 0; frame < 60; ++frame) Play(game, frame); // well into the fight, so a load is allowed
 	CHECK(game.Save(0, 60));
-	game.OfferRematch(true);
 	b.SetFinished(true);
 	FrameInputs inputs = Scripted(61);
 	for (sfxt::netplay::SfxtInput& machine : inputs.machine) machine.prompt = sf4e::rematch::ChoiceBit;
@@ -311,6 +310,30 @@ void TheRestartIsEdgeTriggeredAndSurvivesARollback() {
 	CHECK(!game.TakeConfirmedRestart(1000));
 }
 
+// The next game runs in the same battle: its first unfinished frame clears the latch, so its own WIN's Rematch posts its
+// own Restart. A frame both chose on while the battle is still running posts nothing (no WIN to go on from).
+void EachGameOfABattlePostsItsOwnRestart() {
+	FakeSfxt b;
+	GameBattle& game = b.Game();
+	Bind(b);
+	for (int frame = 0; frame < 60; ++frame) Play(game, frame);
+	FrameInputs inputs = Scripted(61);
+	for (sfxt::netplay::SfxtInput& machine : inputs.machine) machine.prompt = sf4e::rematch::ChoiceBit;
+	const sfxt::netplay::BattleFrame chose =
+		sfxt::netplay::BattleInputs(inputs, game.InputsIgnored(), sfxt::netplay::DecidedBy(inputs));
+	game.Advance(chose, FramePass::Live);
+	CHECK_EQ(b.RestartPosts(), 0);
+	b.SetFinished(true);
+	game.Advance(chose, FramePass::Live);
+	CHECK_EQ(b.RestartPosts(), 1);
+	b.SetFinished(false); // the next game runs
+	game.Advance(chose, FramePass::Live);
+	b.SetFinished(true);
+	game.Advance(chose, FramePass::Live);
+	CHECK_EQ(b.RestartPosts(), 2);
+	game.Unbind();
+}
+
 // A room's next match binds a new battle: the last one's prompt and its decided Restart are not the new match's, so its
 // first held result cannot be read as a continuation.
 void ANewBattleStartsWithNoPromptAndNoRestart() {
@@ -318,7 +341,6 @@ void ANewBattleStartsWithNoPromptAndNoRestart() {
 	GameBattle& game = b.Game();
 	Bind(b);
 	for (int frame = 0; frame < 60; ++frame) Play(game, frame);
-	game.OfferRematch(true);
 	b.SetFinished(true);
 	FrameInputs inputs = Scripted(61);
 	for (sfxt::netplay::SfxtInput& machine : inputs.machine) machine.prompt = sf4e::rematch::ChoiceBit;
@@ -327,7 +349,6 @@ void ANewBattleStartsWithNoPromptAndNoRestart() {
 	std::string why;
 	CHECK(game.Bind(b.System(), kSeed, &why)); // the next match's battle, as the room's launch binds it
 	CHECK(!game.TakeConfirmedRestart(100000));
-	CHECK(!game.Prompt().Due());
 	CHECK(!game.Prompt().Holding());
 	game.Unbind();
 }
@@ -344,6 +365,7 @@ int main() {
 	AForgottenExtraIsCaughtAndNamed();
 	ItsBytesAreKeptWhenAsked();
 	TheRestartIsEdgeTriggeredAndSurvivesARollback();
+	EachGameOfABattlePostsItsOwnRestart();
 	ANewBattleStartsWithNoPromptAndNoRestart();
 	std::puts("game_battle_test: ok");
 	return 0;

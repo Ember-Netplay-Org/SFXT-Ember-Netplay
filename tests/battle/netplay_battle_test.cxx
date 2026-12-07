@@ -380,20 +380,20 @@ void AStateFailureLatchesAndTheBattleLeaves() {
 }
 
 
-// The WIN belongs to the recording in a replay: no room result stands behind it, but its prompt is open and its frames
-// decide. A room match holds its WIN only over the result the room took, as it always leaves without one.
-void AReplaysWinIsHeldWithoutARoomResult() {
+// A WIN is held by its frames' decision alone, a replay's as a room match's: a replay's frames carry the decision they
+// played, and a room match's frames that no two words hold leave the WIN as it did before a rematch existed. No room
+// result reaches the hold (it is a wall-clock event, taken on different frames on the two machines).
+void AWinIsHeldByItsFramesAlone() {
 	Machine replay("replay");
 	CHECK(replay.netplay.Arm(kSeed));
 	replay.Launch();
-	// The file's frames carry the prompt's ask, as the frames after a recorded WIN's first one do.
-	std::vector<sfxt::netplay::FrameInputs> frames(4);
-	for (sfxt::netplay::FrameInputs& frame : frames)
-		for (sfxt::netplay::SfxtInput& machine : frame.machine) machine.prompt = sf4e::rematch::AskingBit;
+	// The file's frames carry the decision a recorded WIN played: both machines on the prompt.
+	std::vector<sfxt::netplay::FrameRecord> frames(4);
+	for (sfxt::netplay::FrameRecord& frame : frames) frame.decisions.rematch = sf4e::rematch::Win::Hold;
 	std::string why;
 	CHECK(replay.netplay.StartSession(sfxt::netplay::ReplaySeat{std::move(frames)}, &why));
-	replay.Update(); // frame 0: the file's own words are the decision
-	CHECK(replay.netplay.HoldsWin(false)); // no room result, and still the WIN's to hold
+	replay.Update(); // frame 0: the record's decision is the frame's
+	CHECK(replay.netplay.HoldsWin());
 	replay.netplay.Leave(LeaveReason::ReplayStopped);
 	replay.Update();
 	replay.Gone();
@@ -402,9 +402,8 @@ void AReplaysWinIsHeldWithoutARoomResult() {
 	CHECK(room.netplay.Arm(kSeed));
 	room.Launch();
 	CHECK(room.netplay.StartSession(sfxt::netplay::SyncTestSeat{1}, &why));
-	room.netplay.OfferRematch(true);
-	CHECK(room.netplay.HoldsWin(true));   // the result the room took
-	CHECK(!room.netplay.HoldsWin(false)); // no result: a room match leaves at its WIN as it did before a rematch
+	room.Update();
+	CHECK(!room.netplay.HoldsWin()); // no words on the prompt: the WIN is the game's to run
 	room.netplay.Leave(LeaveReason::Aborted);
 	room.Update();
 	room.Gone();
@@ -590,7 +589,7 @@ int main(int argc, char** argv) {
 		APlanWithNoRealSideIsRefused();
 		APeerThatNeverSynchronisesHoldsTheBattleUntilItIsLeft();
 		ABattleHeldForAMatchThatIsGoneLeaves();
-		AReplaysWinIsHeldWithoutARoomResult();
+		AWinIsHeldByItsFramesAlone();
 	} else if (!std::strcmp(which, "match")) {
 		AWholeMatchFinishesAlikeOnBothMachines();
 	} else if (!std::strcmp(which, "failure")) {

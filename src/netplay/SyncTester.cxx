@@ -1,6 +1,6 @@
 #include "SyncTester.hxx"
 
-#include "IntroSkipPrompt.hxx"
+#include "ConfirmedPrompts.hxx"
 
 #include <algorithm>
 #include <limits>

@@ -129,9 +129,6 @@ public:
 	// beside the pad in the frame's prompt word, which the game never reads.
 	using PromptSource = unsigned (*)();
 	void SetPromptSource(PromptSource source) { promptSource_ = source; }
-	// The room's answer for a game's taken result: whether the next one may start in this battle. The prompt opens with
-	// the result held, and the battle's own Restart decides it (game/GameBattle's Advance).
-	void OfferRematch(bool offered) { game_.OfferRematch(offered); }
 	// The frame's prompt decision, as game/GameBattle keeps it.
 	const netplay::RematchPrompt& Prompt() const { return game_.Prompt(); }
 	// The battle's own Restart, once GGPO has confirmed the frame it was posted at: the game that came after the held
@@ -139,10 +136,10 @@ public:
 	std::optional<int> TakeRestart() { return session_.Live() ? game_.TakeConfirmedRestart(session_.LastConfirmedFrame()) : std::nullopt; }
 	// The game's Restart address row is present: the WIN may be held for the prompt.
 	bool RestartAvailable() const { return game_.RestartAvailable(); }
-	// Whether the WIN is held for the prompt now (game/MenuFlow's UPDATE task, through ember/RoomBattle): a live
-	// session whose prompt has not ended, over a room result the room took (`roomResultHeld`) or over a replay's own,
-	// whose frames are the recording's and which has no room result behind it.
-	bool HoldsWin(bool roomResultHeld) const { return session_.Live() && (roomResultHeld || replay_) && game_.Prompt().Holding(); }
+	// Whether the WIN is held for the prompt now (game/MenuFlow's UPDATE task, through ember/RoomBattle): a live session
+	// whose frames hold it. The frames alone decide, a room match's and a replay's alike, so both machines hold the same
+	// frames (netplay/RematchPrompt.hxx).
+	bool HoldsWin() const { return session_.Live() && game_.Prompt().Holding(); }
 	// The battle reports its end now (System vf9): the WIN is up.
 	bool Finished() const { return game_.FinishedNow(); }
 	// The bits of this machine's pad word that are held back from the fight this frame (fight chat's quick-line chord
@@ -209,7 +206,6 @@ private:
 	bool sessionStarted_ = false;
 	int localSide_ = 0;
 	bool localFighter_ = false; // this machine has a fighter in the match (a watcher or a replay has none)
-	bool replay_ = false;       // this battle's session is a replay's (netplay::ReplaySeat)
 	bool fought_ = false;                    // a frame that reads the players' inputs has been played (X4's line)
 	int stalledAfterResult_ = 0;             // updates in a row GGPO held after the result
 	std::optional<BattleResult> result_;     // taken, not yet handed over

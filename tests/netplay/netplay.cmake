@@ -23,7 +23,7 @@ sfxt_add_unit_test(NAME SfxtNetplayFramePacer LABELS unit SOURCES frame_pacer_te
 sfxt_add_unit_test(NAME SfxtNetplayRollbackSession LABELS ggpo SOURCES rollback_session_test.cxx
     LIBS sfxt_netplay_mock ws2_32 winmm STD 20 TIMEOUT 30 LOCKS loopback_udp_ports)
 foreach(row IN ITEMS "Delay0;delay0;60" "Delay2;delay2;60" "Desync;desync;40" "CallbackFailures;callbacks;40"
-        "Disconnect;disconnect;40" "IntroSkip;intro;40")
+        "Disconnect;disconnect;40" "IntroSkip;intro;40" "Rematch;rematch;40")
     list(GET row 0 name)
     list(GET row 1 case)
     list(GET row 2 timeout)

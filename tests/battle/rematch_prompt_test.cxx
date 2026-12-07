@@ -1,9 +1,9 @@
-// The rematch prompt over a game's WIN (src/netplay/RematchPrompt.hxx): what the frame's decision is, and when the WIN is
-// held. The bits are the library's (common/RematchInput.hxx), the same both machines read on a frame; the decision is
-// made from a frame's words once (netplay/IntroSkipPrompt.hxx's DecidedBy) and the prompt keeps it.
+// The rematch prompt over a game's WIN (src/netplay/RematchPrompt.hxx): what a frame's two words decide, and when the WIN
+// is held. The bits are the library's (common/RematchInput.hxx), the same both machines read on a frame; the decision is
+// made from a frame's words once (netplay/ConfirmedPrompts.hxx's DecidedBy) and the prompt keeps it.
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include "netplay/IntroSkipPrompt.hxx"
+#include "netplay/ConfirmedPrompts.hxx"
 #include "netplay/RematchPrompt.hxx"
 #include "netplay/SfxtInput.hxx"
 
@@ -14,50 +14,51 @@ namespace rematch = sf4e::rematch;
 
 namespace {
 
-RematchPrompt Offered() {
-	RematchPrompt prompt;
-	prompt.Result(true);
-	return prompt;
+sfxt::netplay::FrameInputs Words(unsigned machine0, unsigned machine1)
+{
+	sfxt::netplay::FrameInputs inputs;
+	inputs.machine[0].prompt = machine0;
+	inputs.machine[1].prompt = machine1;
+	return inputs;
 }
 
 // One frame as the session plays it: the decision the two words make, and the choices the WIN shows.
 rematch::Win Frame(RematchPrompt& prompt, unsigned machine0, unsigned machine1)
 {
-	unsigned choices = 0;
-	if (machine0 & rematch::ChoiceBit) choices |= 1u;
-	if (machine1 & rematch::ChoiceBit) choices |= 2u;
-	return prompt.Frame(rematch::Decide(machine0, machine1), choices);
+	const sfxt::netplay::FrameInputs words = Words(machine0, machine1);
+	return prompt.Frame(sfxt::netplay::RematchDecision(words), RematchPrompt::ChoicesIn({machine0, machine1}));
 }
 
-// No result held: every frame is Run, nothing is due, and the WIN is not held.
-void WithoutAResultNothingIsOffered() {
+// Before any frame the prompt runs: nothing holds a WIN no word has asked to hold.
+void APromptStartsRunning() {
 	RematchPrompt prompt;
-	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::Run);
-	CHECK_FALSE(prompt.Due());
+	CHECK_EQ(prompt.Decision(), rematch::Win::Run);
 	CHECK_FALSE(prompt.Holding());
 	CHECK_EQ(prompt.Choices(), 0u);
 }
 
-// A taken result the room offers opens the prompt: Hold until a frame says otherwise, so the WIN is never cut before the
-// fighters have been asked.
-void AnOfferedResultOpensHeld() {
-	RematchPrompt prompt = Offered();
-	CHECK(prompt.Due());
-	CHECK(prompt.Holding());
-	CHECK_EQ(prompt.Decision(), rematch::Win::Hold);
-}
-
-// Neither fighter answering yet is Run once the asking time is over (their bits are gone): the WIN may leave.
+// Neither word carries a bit: Run, the WIN may leave.
 void NoBitsIsRun() {
-	RematchPrompt prompt = Offered();
+	RematchPrompt prompt;
 	CHECK_EQ(Frame(prompt, 0, 0), rematch::Win::Run);
 	CHECK_FALSE(prompt.Holding());
 }
 
-// Either fighter still asked holds the WIN; their choice alone does not end it.
-void EitherAskingHolds() {
-	RematchPrompt prompt = Offered();
-	CHECK_EQ(Frame(prompt, rematch::AskingBit, 0), rematch::Win::Hold);
+// One machine's bits alone decide nothing: the other machine's word there may be GGPO's stale guess, so a decision
+// either machine could make without the other's real word is never one that changes the simulation.
+void OneMachineAloneDecidesNothing() {
+	RematchPrompt prompt;
+	CHECK_EQ(Frame(prompt, rematch::AskingBit, 0), rematch::Win::Run);
+	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, 0), rematch::Win::Run);
+	CHECK_EQ(Frame(prompt, 0, rematch::ChoiceBit | rematch::AskingBit), rematch::Win::Run);
+	CHECK_FALSE(prompt.Holding());
+	CHECK_EQ(prompt.Choices(), 2u); // the WIN still shows who chose
+}
+
+// Both on the prompt holds the WIN; one choice alone does not end it.
+void BothOnThePromptHolds() {
+	RematchPrompt prompt;
+	CHECK_EQ(Frame(prompt, rematch::AskingBit, rematch::AskingBit), rematch::Win::Hold);
 	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::AskingBit), rematch::Win::Hold);
 	CHECK(prompt.Holding());
 	CHECK_EQ(prompt.Choices(), 1u);
@@ -65,29 +66,48 @@ void EitherAskingHolds() {
 
 // Both chose: End, and the next game starts in the battle.
 void BothChoseEnds() {
-	RematchPrompt prompt = Offered();
+	RematchPrompt prompt;
 	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::End);
+	CHECK(prompt.Holding());
 	CHECK_EQ(prompt.Choices(), 3u);
 }
 
-// A result the room does not offer for (a set's last game, Instant rematch off) closes the prompt at once.
-void AnUnopenedResultDoesNotHold() {
-	RematchPrompt prompt;
-	prompt.Result(false);
-	CHECK_FALSE(prompt.Due());
-	CHECK_FALSE(prompt.Holding());
-	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::Run);
-	CHECK_EQ(prompt.Choices(), 0u);
+// The decision is exactly the two words': every pair of words decides the same whichever machine reads it, and a word
+// no machine sent (a guess of 0) can only make a frame Run.
+void TheDecisionIsSymmetricInTheWords() {
+	const unsigned words[] = {0u, rematch::AskingBit, rematch::ChoiceBit, rematch::AskingBit | rematch::ChoiceBit};
+	for (const unsigned a : words)
+		for (const unsigned b : words) {
+			CHECK_EQ(sfxt::netplay::RematchDecision(Words(a, b)), sfxt::netplay::RematchDecision(Words(b, a)));
+			if (!a || !b) CHECK_EQ(sfxt::netplay::RematchDecision(Words(a, b)), rematch::Win::Run);
+		}
 }
 
-// The next game of the same battle is a new result: its own frames decide again.
-void EachGameDecidesForItself() {
-	RematchPrompt prompt = Offered();
-	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::End);
-	prompt.Result(true);
-	CHECK_EQ(prompt.Decision(), rematch::Win::Hold);
-	CHECK_EQ(prompt.Choices(), 0u);
-	CHECK_EQ(Frame(prompt, 0, rematch::AskingBit), rematch::Win::Hold);
+// A replay's frame carries its decision: the prompt keeps what the record says, with no words behind it.
+void ARecordedDecisionIsKept() {
+	RematchPrompt prompt;
+	CHECK_EQ(prompt.Frame(rematch::Win::Hold, 0), rematch::Win::Hold);
+	CHECK(prompt.Holding());
+	CHECK_EQ(prompt.Frame(rematch::Win::End, 0), rematch::Win::End);
+}
+
+// A game that refused the Restart runs every WIN after it: a hold could never end.
+void ARefusedRestartRunsFromThenOn() {
+	RematchPrompt prompt;
+	prompt.Refuse();
+	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::Run);
+	CHECK_FALSE(prompt.Holding());
+	CHECK_EQ(prompt.Choices(), 3u);
+}
+
+// The restart edge: noted once, cleared when the next game runs.
+void TheRestartIsAnEdge() {
+	RematchPrompt prompt;
+	CHECK_FALSE(prompt.Restarted());
+	prompt.NoteRestart();
+	CHECK(prompt.Restarted());
+	prompt.ClearRestart();
+	CHECK_FALSE(prompt.Restarted());
 }
 
 // The bits ride beside the pads and never reach the game: a frame is shaped once, its prompts kept beside the pads it
@@ -108,13 +128,15 @@ void PromptsTravelBesideTheGameInputs() {
 
 TEST_CASE("the rematch prompt keeps the frame's decision")
 {
-	WithoutAResultNothingIsOffered();
-	AnOfferedResultOpensHeld();
+	APromptStartsRunning();
 	NoBitsIsRun();
-	EitherAskingHolds();
+	OneMachineAloneDecidesNothing();
+	BothOnThePromptHolds();
 	BothChoseEnds();
-	AnUnopenedResultDoesNotHold();
-	EachGameDecidesForItself();
+	TheDecisionIsSymmetricInTheWords();
+	ARecordedDecisionIsKept();
+	ARefusedRestartRunsFromThenOn();
+	TheRestartIsAnEdge();
 }
 
 TEST_CASE("the prompt bits travel beside the game's inputs")

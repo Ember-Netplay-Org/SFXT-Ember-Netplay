@@ -604,6 +604,8 @@ link never skipped). `netplay/ConfirmedPrompts.hxx` makes every prompt decision 
 machines' bits, and a frame this machine's own word carries a deciding bit on is played only once
 `ggpo_get_last_confirmed_frame` has reached it (the step holds it as a prediction stall, its input already sent). GGPO's
 guess then ends when the other's input catches up with the last frame asked for, and it hands that frame's real words.
+The WIN's rematch prompt (`netplay/RematchPrompt.hxx`, bits 29-30) is decided by the same rules: `Hold` needs both
+machines on the prompt and `End` both choices, never one machine's ask.
 
 GGPO players are machines (GGPO matches endpoints by address). This slice is 1v1: two players, player p's `pad[0]` is
 director slot p. The battle's pad word is 32-bit, but its values fit in 16 bits (the native wire truncates to 16; R29):

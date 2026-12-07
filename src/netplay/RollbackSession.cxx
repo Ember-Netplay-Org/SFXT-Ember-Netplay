@@ -148,7 +148,7 @@ void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 	role_->TellInputsIgnored(ignored);
 	run_.lastInputs = synced;
 	// What the frame gives the game: the pads (zeros on an ignored frame) and the frame's decisions, a pure function of
-	// its synced prompts (IntroSkipPrompt.hxx), so a replay or a watcher that holds the frame's record plays it alike.
+	// its synced prompts (ConfirmedPrompts.hxx), so a replay or a watcher that holds the frame's record plays it alike.
 	const BattleFrame played = BattleInputs(synced, ignored, DecidedBy(synced));
 	PlayResolved(played, pass);
 }

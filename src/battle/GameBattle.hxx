@@ -143,10 +143,8 @@ public:
 	// live frames (null: none watched).
 	void SetSignalWatch(game::BattleEffects::SignalWatch* watch) { modules_.effects.SetSignalWatch(watch); }
 
-	// The rematch prompt over the WIN of a game that may go on in place: what the frames' prompt words decided. A game's
-	// result is taken (RoomBattle): whether the room offers the next one in place.
+	// The rematch prompt over the WIN of a game that may go on in place: what the frames' prompt words decided.
 	const netplay::RematchPrompt& Prompt() const { return prompt_; }
-	void OfferRematch(bool offered) { prompt_.Result(offered); }
 	// The game's address row for the Restart is present: the WIN may be held for it. The row belongs to this process's
 	// address table, not to a bound battle (a room asks it at install, before any battle has loaded). Absent, the offer
 	// is off (logged once) and the game's own Restart would be refused.

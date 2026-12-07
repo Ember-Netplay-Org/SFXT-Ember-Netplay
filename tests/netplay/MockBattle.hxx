@@ -9,6 +9,9 @@
 // animation clock: saved and restored, never hashed). Like SFxT's battle it
 // has an intro and a break after each KO whose frames ignore the players'
 // inputs (InputsIgnored), and a round flow that reacts to a KO two frames late.
+// A frame's rematch decision changes its world as the game's does: a held
+// frame does not count the round timer down, End starts the round again, so two machines that
+// decided a frame differently publish different checkpoints.
 //
 // Its bugs can be switched on, one per class of real problem a game's save
 // can have:
@@ -96,9 +99,17 @@ public:
 	// Frames that were handed pads while their inputs are ignored, or prompt
 	// bits at all: what BattleInputs exists to prevent.
 	int InputViolations() const { return inputViolations_; }
-	// Frames played with the intro's skip decided, and the first of them (-1 none).
-	int IntroSkips() const { return introSkips_; }
-	int FirstIntroSkipFrame() const { return firstIntroSkip_; }
+	// The frames one decision was played on: how many live (re-simulations
+	// differ per machine; decisions do not), and the first frame on any pass.
+	struct Decided {
+		int live = 0;
+		int first = -1;
+		void Note(int frame, FramePass pass);
+		bool operator==(const Decided&) const = default;
+	};
+	const Decided& IntroSkips() const { return introSkips_; }
+	const Decided& RematchHolds() const { return rematchHolds_; }
+	const Decided& RematchEnds() const { return rematchEnds_; }
 	// The live state's hash, as a save of it would hash.
 	std::uint64_t LiveHash(HashScope scope) const;
 
@@ -148,8 +159,7 @@ private:
 	std::map<int, Image> kept_;
 	Calls calls_;
 	int inputViolations_ = 0;
-	int introSkips_ = 0;
-	int firstIntroSkip_ = -1;
+	Decided introSkips_, rematchHolds_, rematchEnds_;
 	int desyncFrom_ = -1, refuseSaveOf_ = -1, failLoadAfter_ = -1;
 	std::function<void(int, FramePass)> onAdvance_;
 	const char* stateFailure_ = nullptr;

@@ -143,7 +143,6 @@ ember::game::Battle::Entry RoomBattle::Enter() {
 		return Entry::Rejected(EntryRefusal::UnsupportedMatch);
 	}
 	netplay_->Arm(room->seed);
-	netplay_->OfferRematch(false);
 	heldResult_.reset();
 	gamesInPlace_ = 0;
 	launched_ = std::get<sfxt::game::BattleLaunch>(launch);
@@ -288,10 +287,10 @@ void RoomBattle::DropNextBattle() {
 
 void RoomBattle::NoteResult(const sfxt::battle::BattleResult& result) {
 	gameResult_ = RoomResultOf(result);
-	// A watcher's battle goes on where its fighters do: its prompt decision is their stream's, and any game that ends
-	// goes on in place with them. A fighter's goes on only where the room offers the next game.
+	// A watcher's battle goes on where its fighters do: the prompt's decision is their stream's, and any game that ends
+	// may go on in place with them. A fighter's result is held only where the room offers the next game; the held result
+	// is what lets this machine's runtime send its prompt bits (the decision reads nothing else of it).
 	const bool offered = rematchAvailable_ && (Watched() || facade::RematchInPlaceOffered(gameResult_));
-	netplay_->OfferRematch(offered);
 	if (!offered) {
 		ReportResult(result, false);
 		return;
@@ -322,10 +321,10 @@ void RoomBattle::ReportResult(const sfxt::battle::BattleResult& result, bool con
 }
 
 bool RoomBattle::Holding() const {
-	// A live session keeps the WIN: its frames decide the prompt. If the other machine goes, the battle leaves as it did
-	// before a rematch existed (the session alone never releases on its own). A replay's WIN is the recording's too, and
-	// no room result stands behind it. Game thread: MenuFlow's UPDATE task.
-	return netplay_ && netplay_->HoldsWin(heldResult_.has_value());
+	// A live session keeps the WIN: its frames decide the prompt, a room match's and a replay's alike. If the other
+	// machine goes, the battle leaves as it did before a rematch existed (the session alone never releases on its own).
+	// Game thread: MenuFlow's UPDATE task.
+	return netplay_ && netplay_->HoldsWin();
 }
 
 unsigned RoomBattle::RematchChoices() const {

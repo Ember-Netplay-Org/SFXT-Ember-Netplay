@@ -23,6 +23,9 @@
 //   intro            both players ask for the intro's skip, at different frames: both
 //                    games decide it on the same frame, past the later ask + the wait,
 //                    and neither before.
+//   rematch          the rematch prompt over ignored frames, the two choices made
+//                    apart: both games hold and end on the same frames, with
+//                    equal checkpoints and records.
 //   synctest         GGPO's own synctest backend over the same callbacks (also
 //                    what a run without an argument does).
 
@@ -237,17 +240,53 @@ void SkipsTheIntroTogether()
 	pair.sessions[1].WantIntroSkip();
 	CHECK(pair.RunTo(kLater + 30, std::chrono::seconds(20)));
 	CHECK(!pair.sessions[0].Failed() && !pair.sessions[1].Failed());
-	const int first[2] = {pair.games[0].FirstIntroSkipFrame(), pair.games[1].FirstIntroSkipFrame()};
+	const int first[2] = {pair.games[0].IntroSkips().first, pair.games[1].IntroSkips().first};
 	CHECK_EQ(first[0], kLater + kDelay);
-	CHECK_EQ(first[0], first[1]);
-	CHECK_EQ(pair.games[0].IntroSkips(), pair.games[1].IntroSkips());
+	CHECK(pair.games[0].IntroSkips() == pair.games[1].IntroSkips());
 	CHECK_EQ(pair.games[0].InputViolations(), 0);
 	CHECK_EQ(pair.games[1].InputViolations(), 0);
 	CHECK(pair.Settle(kLater + 30));
 	CHECK(pair.checkpoints[0] == pair.checkpoints[1]);
 	CHECK(pair.inputs[0] == pair.inputs[1]);
 	std::printf("intro: both asked (5, 8); skipped from frame %d on both, %d frames played with it, %llu held\n", first[0],
-		pair.games[0].IntroSkips(), static_cast<unsigned long long>(pair.sessions[0].GetStats().stalls));
+		pair.games[0].IntroSkips().live, static_cast<unsigned long long>(pair.sessions[0].GetStats().stalls));
+}
+
+// The rematch prompt over ignored frames (the WIN's, here the intro's): P1 is asked from frame 5 and chooses Rematch at
+// 10; P2 is asked from 8 and chooses at kLater, over a link slower than the input delay, so each machine's guess of the
+// other's word stays the stale one through the ignored frames (netplay/ConfirmedPrompts.hxx). Both must hold the same
+// frames and end on the same one, the frame P2's choice is played on, with the same checkpoints: the mock's world counts
+// a held frame and restarts its round on End, as the game's Restart does.
+void DecidesTheRematchTogether()
+{
+	constexpr int kDelay = 2;
+	static constexpr int kLater = 16;
+	static constexpr int kPromptEnds = 36; // the bits stop, as the runtime's do once the next game runs
+	SessionPair pair(kCleanLink, kDelay, kDelay);
+	pair.promptBits = [](int side, int frame) -> std::uint32_t {
+		const int asked = side ? 8 : 5, chose = side ? kLater : 10;
+		if (frame < asked || frame >= kPromptEnds) return 0;
+		return frame < chose ? sf4e::rematch::AskingBit : sf4e::rematch::ChoiceBit;
+	};
+	pair.Synchronize();
+	constexpr int kFrames = kPromptEnds + 60;
+	CHECK(pair.RunTo(kFrames, std::chrono::seconds(20)));
+	CHECK(!pair.sessions[0].Failed() && !pair.sessions[1].Failed());
+	const MockBattle::Decided holds = pair.games[0].RematchHolds(), ends = pair.games[0].RematchEnds();
+	CHECK_EQ(holds.first, 8 + kDelay);
+	CHECK_EQ(holds.live, kLater - 8);
+	CHECK_EQ(ends.first, kLater + kDelay);
+	CHECK_EQ(ends.live, kPromptEnds - kLater);
+	CHECK(pair.games[1].RematchHolds() == holds);
+	CHECK(pair.games[1].RematchEnds() == ends);
+	CHECK_EQ(pair.games[0].InputViolations(), 0);
+	CHECK_EQ(pair.games[1].InputViolations(), 0);
+	CHECK(pair.Settle(kFrames));
+	CHECK(pair.checkpoints[0] == pair.checkpoints[1]);
+	CHECK(pair.inputs[0] == pair.inputs[1]);
+	std::printf("rematch: held from frame %d (%d frames), ended from %d (%d frames) on both, %llu/%llu held\n", holds.first,
+		holds.live, ends.first, ends.live, static_cast<unsigned long long>(pair.sessions[0].GetStats().stalls),
+		static_cast<unsigned long long>(pair.sessions[1].GetStats().stalls));
 }
 
 // GGPO's synctest backend replays 3 frames every frame and compares the
@@ -290,6 +329,7 @@ int main(int argc, char** argv)
 	else if (!std::strcmp(which, "callbacks")) FailsInsideEveryCallback();
 	else if (!std::strcmp(which, "disconnect")) LosesThePeer();
 	else if (!std::strcmp(which, "intro")) SkipsTheIntroTogether();
+	else if (!std::strcmp(which, "rematch")) DecidesTheRematchTogether();
 	else if (!std::strcmp(which, "synctest")) PassesGgposSyncTest();
 	else CHECK(!"unknown case");
 	timeEndPeriod(1);

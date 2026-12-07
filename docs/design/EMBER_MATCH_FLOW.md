@@ -174,16 +174,24 @@ as before.
    library asks the adapter for the WIN (`ResultHeld`, `ResultScreenShown`), so the bits run from the result's WIN until
    the battle's Restart. The bits are part of the GGPO input, so both machines read the same ones on the same frame;
    `GameInputs` keeps them out of what the game sees.
-3. **The decision is the frame's.** `GameBattle::Advance` runs `netplay::RematchPrompt::Frame` on the frame's two prompt
-   words. When the result is held, both chose (`End`), and the battle reports its end, `game/VersusRematch` posts the
-   game's own "Restart" **before that frame's update**, so the MatchRestart Request belongs to the frame: the same on
+3. **The decision is the frame's, from both machines' real words.** The WIN's frames are ones the battle ignores, where
+   GGPO's guess of the other machine's word can stay stale for the whole WIN, so SFxT does not use the library's
+   `Decide` (Hold on either fighter's ask). `netplay::RematchDecision` (`netplay/RematchPrompt.hxx`) decides from both
+   words: `End` when both carry `ChoiceBit`, `Hold` when both carry a prompt bit, else `Run`; and a frame this machine's
+   own word carries a prompt bit on plays only once the other machine's input for it has come
+   (`netplay/ConfirmedPrompts.hxx`, the intro skip's rule; EMBER_ROLLBACK_CORE.md 4.6). Neither the room's offer nor its
+   taken result reaches the decision: both are wall-clock events that come on different frames on the two machines, and
+   they act only through the bits each machine's runtime sends (none without a held result). When the decision is `End`
+   and the battle reports its end, `game/VersusRematch` posts the game's own "Restart" **before that frame's update**, so the MatchRestart Request belongs to the frame: the same on
    both machines and in a rollback's replay of it (no latch that a rollback could leave behind). The next game's result
    counters begin again (`ResultWatch::Begin`).
 4. **The WIN is held, not cut.** `RoomBattle` holds a result the room offers a next game for
    (`RematchInPlaceOffered`) and is the `game::ResultHold` of MenuFlow's UPDATE task: while the prompt holds, the task
-   opens no result menu and writes no Terminal, so the game stays on its WIN. `Hold` lasts while either fighter is asked
-   (the library's `AskingBit`); `End` lets the Restart through; `Run` (the asking time over, or a decline) leaves for the
-   main menu exactly as before.
+   opens no result menu and writes no Terminal, so the game stays on its WIN. The hold is the frames' decision alone
+   (`NetplayBattle::HoldsWin`: a live session whose prompt holds), so both machines hold the same frames: `Hold` lasts
+   while both fighters are on the prompt; `End` lets the Restart through; `Run` (one fighter off the prompt: the asking
+   time over, a decline, a changed pick) leaves for the main menu exactly as before. The restart's edge clears on the
+   first frame the battle is no longer finished, so each game of a battle posts its own.
 5. **The room hears it right.** The held result goes to the runtime with `NotifyRuntimeMatchResult(..., continued=true,
    game=n)` once the next game starts, and with `continued=false` at the match's end; `GamesPlayedInPlace` counts them,
    and `RematchChoices` are the prompt's last frame. The continuation is a decided event on the result's rule:
@@ -193,8 +201,8 @@ as before.
    battle restarts from the stream's bits and counts each game it saw end (`NotifyRuntimeWatchedGame`).
 6. **One replay file per battle.** The recording runs through the restart: the frames keep the decisions they played (replay format
    3), so a playback reaches the same choice and posts the same Restart at the same frame. A playback's WIN is the recording's to
-   hold: with no room result behind it, `RoomBattle::Holding` stands on the replay seat and the prompt (`HoldsWin`), so
-   the recorded asking frames reach their End instead of the battle leaving at the first finished frame. The file's
+   hold: its frames carry the decisions they played, and `HoldsWin` reads only those, so the recorded asking frames reach
+   their End instead of the battle leaving at the first finished frame. The file's
    results list the games it holds, one per game.
 7. **Changed payloads leave.** `rematch::GoesOnInPlace` (the library's, in `LocalRematchPromptBits`) sends no bits for a
    Rematch whose pick or seat payload differs from the battle's, so the WIN runs out and the room's Ready launches the
@@ -206,5 +214,7 @@ The Restart's Request is expected to be taken by the same frame's System update 
 RequestStrategy is serviced in that update). The post is edge-triggered once per game (`RematchPrompt::Restarted`, undone
 by a load that restores at or before the posting frame), so a lab run's logs should show one "the next game starts at
 frame" line per game; a pair that never went on shows none. The edge, its rollback and the confirmed continuation are
-covered by the fake battle's tests, the install-time availability and a replay's held WIN by the NetplayBattle ones, and
-a battle's several games by the replay recorder's.
+covered by the fake battle's tests, the install-time availability and a replay's held WIN by the NetplayBattle ones, a
+battle's several games by the replay recorder's, and the two machines' decision over a link slower than the input delay by
+`SfxtNetplayRollbackSessionRematch`. Holding the WIN on confirmed inputs plays it in lockstep: on a link whose one-way
+time is well over the input delay the WIN's prompt frames run slower than real time.

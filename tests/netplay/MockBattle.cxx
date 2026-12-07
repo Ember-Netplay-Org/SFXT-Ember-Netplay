@@ -148,11 +148,25 @@ void MockBattle::Advance(const BattleFrame& frame, FramePass pass)
 		const bool padsGiven = machine.pad[0] != 0 || machine.pad[1] != 0;
 		if (machine.prompt != 0 || (InputsIgnored() && padsGiven)) ++inputViolations_;
 	}
-	if (frame.decisions.introSkip) {
-		if (firstIntroSkip_ < 0) firstIntroSkip_ = world_.frame;
-		if (pass == FramePass::Live) ++introSkips_; // re-simulations differ per machine; decisions do not
+	if (frame.decisions.introSkip) introSkips_.Note(world_.frame, pass);
+	switch (frame.decisions.rematch) {
+	case sf4e::rematch::Win::Run: break;
+	case sf4e::rematch::Win::Hold:
+		rematchHolds_.Note(world_.frame, pass);
+		++world_.roundTimer; // the held frame does not count down
+		break;
+	case sf4e::rematch::Win::End:
+		rematchEnds_.Note(world_.frame, pass);
+		StartRound();
+		break;
 	}
 	Simulate(frame.inputs);
+}
+
+void MockBattle::Decided::Note(int frame, FramePass pass)
+{
+	if (first < 0) first = frame;
+	if (pass == FramePass::Live) ++live;
 }
 
 void MockBattle::Simulate(const FrameInputs& inputs)

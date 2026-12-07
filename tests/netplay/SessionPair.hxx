@@ -18,6 +18,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -54,6 +55,8 @@ struct SessionPair {
 	std::vector<Checkpoint> checkpoints[2];
 	// Every frame as it was played on each side, read as they become final, as a replay's recorder reads them.
 	std::vector<FrameRecord> inputs[2];
+	// Prompt bits each side's runtime adds to its scripted input on an input frame (the rematch prompt's), none unset.
+	std::function<std::uint32_t(int side, int frame)> promptBits;
 
 	// `watchers`: P1 also streams to these (watcher_session_test.cxx).
 	SessionPair(ImpairedLink::Shape shape, int delayP1, int delayP2, std::vector<WatcherStreams::Watcher> watchers = {},
@@ -105,7 +108,7 @@ struct SessionPair {
 		for (int i = 0; i < 2; ++i) {
 			const int side = (i + ticks_) % 2;
 			RollbackSession& session = sessions[side];
-			if (session.Frame() < frames) session.Step(ScriptedInput(side, session.Frame()));
+			if (session.Frame() < frames) session.Step(Input(side, session.Frame()));
 			else session.Poll();
 		}
 		Poll();
@@ -144,6 +147,13 @@ struct SessionPair {
 	}
 
 private:
+	SfxtInput Input(int side, int frame) const
+	{
+		SfxtInput input = ScriptedInput(side, frame);
+		if (promptBits) input.prompt |= promptBits(side, frame);
+		return input;
+	}
+
 	void TakeCheckpoints()
 	{
 		for (int side = 0; side < 2; ++side) {
