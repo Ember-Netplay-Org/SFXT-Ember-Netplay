@@ -7,6 +7,7 @@
 #include "ember/DevRoomRoles.hxx"
 #include "ember/DevStepTimer.hxx"
 #include "ember/DevTraining.hxx"
+#include "ember/RoomBattle.hxx"
 
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtLook.hxx"
@@ -429,6 +430,7 @@ private:
 		const MatchState match = now.session.match;
 		if (match == MatchState::Playing && lastMatch_ != MatchState::Playing) {
 			++played_;
+			inPlace_ = 0;
 			if (plan_.leave && plan_.leave->from == Leave::From::FirstMatch && played_ == 1) leaveClockMs_ = GetTickCount64();
 			sfxt::Log("dev room: match %d of %d live", played_, plan_.matches);
 		}
@@ -438,6 +440,7 @@ private:
 			return;
 		}
 		if (sf4e::netplay::Fighting(match)) {
+			RematchOverHeldWin(now);
 			Enter(Stage::Play); // the Ready's clock starts again once the game is over
 			return;
 		}
@@ -464,6 +467,25 @@ private:
 			facade::SubmitRuntimeCommand(std::move(ready));
 		}
 		if (timer_.Late(180) && GetTickCount64() > readyNotBeforeMs_ + 180000) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
+	}
+
+	// Over a WIN held for the post-match prompt (a table with Instant rematch), Rematch with the same pick, once per game,
+	// as a player presses it there: both copies' choices go on in place. A game that went on in place counts as a match.
+	void RematchOverHeldWin(const Snapshot& now) {
+		const RoomBattle& battle = RoomBattles();
+		if (battle.GamesPlayedInPlace() > inPlace_) {
+			inPlace_ = battle.GamesPlayedInPlace();
+			++played_;
+			sfxt::Log("dev room: match %d of %d live (in place)", played_, plan_.matches);
+		}
+		if (!battle.ResultHeld() || played_ >= plan_.matches || rematchSentFor_ == played_) return;
+		rematchSentFor_ = played_;
+		commands::Ready ready;
+		ready.generation = now.session.generation;
+		ready.rematch = true;
+		AddShellPick(ready);
+		facade::SubmitRuntimeCommand(std::move(ready));
+		sfxt::Log("dev room: Rematch over the held WIN of match %d", played_);
 	}
 
 	// SFXT_DEV_LEAVE's moment: this copy leaves, or as the host kicks the other member or closes the room.
@@ -543,6 +565,8 @@ private:
 	DevStepTimer timer_; // the stage's
 	ULONGLONG leaveClockMs_ = 0, readyNotBeforeMs_ = 0, otherTrainingMs_ = 0;
 	int played_ = 0;
+	unsigned inPlace_ = 0;    // the battle's games that went on in place, as counted
+	int rematchSentFor_ = 0;  // the match whose held WIN this copy chose Rematch over
 	int watcherSeat_ = -1;                  // the watcher's seat, once the room gave it one
 	std::uint64_t watchedGeneration_ = 0;   // the game the watcher first queued at or watched
 	int openings_ = 0; // room openings (host) or joins (guest) asked for beyond the first
