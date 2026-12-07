@@ -231,13 +231,11 @@ void LosesThePeer()
 void SkipsTheIntroTogether()
 {
 	constexpr int kDelay = 2;
+	static constexpr int kLater = 8;
 	SessionPair pair(kCleanLink, kDelay, kDelay);
+	// Each ask is sticky from the frame it is made on, as NetplayBattle's prompt word carries it.
+	pair.promptBits = [](int side, int frame) -> std::uint32_t { return frame >= (side ? kLater : 5) ? kPromptSkipIntro : 0; };
 	pair.Synchronize();
-	CHECK(pair.RunTo(5, std::chrono::seconds(10)));
-	pair.sessions[0].WantIntroSkip();
-	constexpr int kLater = 8;
-	CHECK(pair.RunTo(kLater, std::chrono::seconds(10)));
-	pair.sessions[1].WantIntroSkip();
 	CHECK(pair.RunTo(kLater + 30, std::chrono::seconds(20)));
 	CHECK(!pair.sessions[0].Failed() && !pair.sessions[1].Failed());
 	const int first[2] = {pair.games[0].IntroSkips().first, pair.games[1].IntroSkips().first};

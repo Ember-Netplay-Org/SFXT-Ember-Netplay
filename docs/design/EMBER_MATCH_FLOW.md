@@ -169,8 +169,9 @@ as before.
    offer also needs the Restart message's vftable row: `GameBattle::RestartAvailable()` reads it from the process's
    address table (`objects.systemMessage`), not from a bound battle, and `RoomBattle::Install` asks it once before any
    battle has loaded. Without the row the offer is off (logged once) and the game's own Restart would be refused.
-2. **The prompt travels in the input.** `NetplayBattle::SetPromptSource` adds the library's
-   `NetplayFacade::LocalRematchPromptBits()` to each frame's `SfxtInput.prompt` (the app's PadIo is its own pad path); the
+2. **The prompt travels in the input.** `NetplayBattle::LocalPrompt` adds the library's
+   `NetplayFacade::LocalRematchPromptBits()` (its `SetPromptSource`) to each frame's `SfxtInput.prompt`, beside the intro's
+   skip ask (the app's PadIo is its own pad path); the
    library asks the adapter for the WIN (`ResultHeld`, `ResultScreenShown`), so the bits run from the result's WIN until
    the battle's Restart. SFxT's battle reports its end (System vf9) only after the WIN pose and the outro, on the frame
    it leaves, so `ResultScreenShown` is true from the WIN (or DRAW) screen (the flow's MatchResultDemo or MatchDrawDemo

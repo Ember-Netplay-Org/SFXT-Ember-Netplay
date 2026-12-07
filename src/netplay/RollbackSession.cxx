@@ -105,13 +105,10 @@ RollbackSession::StepResult RollbackSession::Step(const SfxtInput& local)
 	if (!Live()) return Failed() ? StepResult::Failed : StepResult::NoSession;
 	const double started = SteadyMs();
 	StepResult result;
-	SfxtInput input = local;
-	// The intro's request goes out beside this machine's pads, from the pad update that saw Start until the fight.
-	if (run_.introSkipAsked) input.prompt |= kPromptSkipIntro;
 	{
 		ActiveScope active(this);
 		diag::ScopedTimer timer(diag::OP_DETOURED_BATTLE_UPDATE);
-		result = role_->Step(input);
+		result = role_->Step(local);
 	}
 	if (result == StepResult::Advanced) game_.AfterFrame();
 	AfterGgpoCalls(SteadyMs() - started);

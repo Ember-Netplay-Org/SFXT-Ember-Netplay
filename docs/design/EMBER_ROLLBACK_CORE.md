@@ -593,7 +593,9 @@ static_assert(sizeof(SfxtInput) == 8, "== sf4e::session::GgpoInputBytes");   // 
 ```
 
 The prompt word's app bits (`netplay/IntroSkipPrompt.hxx`): bit 0 is "this machine's player asked for the intro's skip",
-sticky from the ask until the first fight frame. A frame skips the intro when both asks are present; the decision is a
+sticky from the ask until the first fight frame. `NetplayBattle::LocalPrompt` makes this machine's word in one place, the
+ask beside the rematch bits; the session carries the word it is given and owns no ask. A frame skips the intro when both
+asks are present; the decision is a
 pure function of the frame's synced inputs, and `game/battle/IntroSkip` answers the game's own intro skip check from it.
 
 The intro's frames are ignored (below), and there GGPO's guess of the other machine's input is not just unrolled but

@@ -37,6 +37,11 @@
 // This machine's pad is the director's slot 0 as the game reads it: the launch gives slot 0 the first device on every
 // machine (VersusLaunch kLaunchDeviceSlots), and GGPO then hands it to the side this machine plays (GameBattle::PadsFor:
 // GGPO player p is director slot p).
+//
+// This machine's prompt word rides beside that pad (LocalPrompt, the one place it is made): the intro's skip ask (a Start
+// press the menu pads' update saw, from then until the fight begins; netplay/IntroSkipPrompt.hxx) and the fighter's
+// rematch bits (SetPromptSource; netplay/RematchPrompt.hxx). The session carries the word as it is given; both asks
+// follow netplay/ConfirmedPrompts.hxx there.
 
 #include <cstdint>
 #include <deque>
@@ -129,8 +134,8 @@ public:
 
 	// Null: this machine's controller (the director's slot 0 as the game reads it).
 	void SetPadSource(PadSource* source) { padSource_ = source; }
-	// This fighter's Rematch prompt bits for one frame (the library's LocalRematchPromptBits; null: none). They ride
-	// beside the pad in the frame's prompt word, which the game never reads.
+	// This fighter's Rematch prompt bits for one frame (the library's LocalRematchPromptBits; null: none), for the prompt
+	// word (LocalPrompt), which the game never reads.
 	using PromptSource = unsigned (*)();
 	void SetPromptSource(PromptSource source) { promptSource_ = source; }
 	// The frame's prompt decision, as game/GameBattle keeps it.
@@ -177,6 +182,9 @@ public:
 private:
 	void Begin(void* system);
 	int Step();
+	// This machine's prompt word for the frame Step plays: the intro's skip ask while this fighter's battle has not
+	// reached its fight, and the rematch bits.
+	std::uint32_t LocalPrompt();
 	// After each GGPO call: checkpoints, the game's events, a failure, the other machine gone after the result.
 	void AfterGgpoCalls();
 	// A game event taken: kept for the room, and the phase it leaves the battle in (Finished after a result, Running
@@ -212,6 +220,7 @@ private:
 	int localSide_ = 0;
 	bool localFighter_ = false; // this machine has a fighter in the match (a watcher or a replay has none)
 	bool fought_ = false;                    // a frame that reads the players' inputs has been played (X4's line)
+	bool introSkipAsked_ = false;            // this fighter pressed Start since the match was armed
 	int stalledAfterResult_ = 0;             // updates in a row GGPO held after the result
 	std::deque<GameEvent> events_;           // taken from the game, not yet handed over
 	std::optional<Ending> ending_;           // not yet handed over

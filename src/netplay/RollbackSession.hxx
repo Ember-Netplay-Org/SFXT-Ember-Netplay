@@ -158,8 +158,9 @@ public:
 	// Starts the seat's backend (the game's save slots first). False with the
 	// reason in *error, and no session, when the seat or GGPO refuses.
 	bool Start(const Config& config, std::string* error);
-	// One outer battle frame: pumps the network, adds the local input and plays
-	// at most one frame, plus whatever rollback GGPO asks for; then the game's
+	// One outer battle frame: pumps the network, adds the local input (this
+	// machine's pads and prompt word, as the battle composed them) and plays at
+	// most one frame, plus whatever rollback GGPO asks for; then the game's
 	// AfterFrame once it played one.
 	StepResult Step(const SfxtInput& local);
 	// Pumps the network only (the frame end, or a frame the host holds).
@@ -200,11 +201,6 @@ public:
 	// until the next Start.
 	const InputHistory& Inputs() const { return run_.inputs; }
 
-	// This machine's player asked for the fight's intro's skip (a Start press the menu pads' update saw before Start left
-	// them): the session sends the request in its prompt bits until ResetIntroSkip (the fight begins, or a new battle is
-	// armed). The intro skips on the first frame both machines' asks are in (IntroSkipPrompt.hxx).
-	void WantIntroSkip() { run_.introSkipAsked = true; }
-	void ResetIntroSkip() { run_.introSkipAsked = false; }
 	const Stats& GetStats() const { return run_.stats; }
 
 	// The seat the last Start took; kept after Close until the next Start.
@@ -374,7 +370,6 @@ private:
 		Stats stats;
 		Window window;
 		FrameInputs lastInputs{};
-		bool introSkipAsked = false; // this machine's player asked, until the fight begins
 		SentPrompts sent;            // this machine's prompt words by the frame they play on (ConfirmedPrompts.hxx)
 		int heldFrame = -1;          // the frame whose input is sent and which waits for the other machine's
 		Failure failure = Failure::None;
