@@ -235,10 +235,7 @@ TEST_CASE("what is not a replay this build reads is refused")
 	SUBCASE("a fighter without a voice reads as the character's own")
 	{
 		std::string json = HeaderJson(SampleHeader());
-		// The point's voice, not the partner's: an object's keys are alphabetical, so the partner comes first.
-		const std::size_t point = json.find("\"point\":");
-		REQUIRE(point != std::string::npos);
-		const std::size_t voice = json.find("\"voice\":", point);
+		const std::size_t voice = json.find("\"voice\":");
 		REQUIRE(voice != std::string::npos);
 		REQUIRE(json[voice - 1] == ',');
 		// The JSON's keys are sorted, so the first voice is side 1's partner's ("partner" before "point").
