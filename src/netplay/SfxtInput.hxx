@@ -110,19 +110,4 @@ constexpr BattleFrame ReplayFrame(const FrameRecord& record)
 	return frame;
 }
 
-// One frame as it was played, the way a replay needs it and the way both machines agree on it: the pads the game got and
-// the frame's decisions. The prompt words are not kept. A frame whose inputs the battle ignores is never rolled back
-// (ggpo_set_inputs_ignored), so the word one machine holds there can be GGPO's guess of the other's input, while the
-// decisions the frame played are the same on every machine.
-struct FrameRecord {
-	FrameInputs inputs;
-	FrameDecisions decisions;
-	bool operator==(const FrameRecord&) const = default;
-};
-
-constexpr FrameRecord RecordOf(const BattleFrame& frame) { return {frame.inputs, frame.decisions}; }
-
-// The frame a replay plays: the record as the game took it.
-constexpr BattleFrame ReplayFrame(const FrameRecord& record) { return {record.inputs, record.decisions}; }
-
 } // namespace sfxt::netplay
