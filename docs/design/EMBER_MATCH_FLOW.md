@@ -35,8 +35,9 @@ build id says `versus-setting/none`.
 3. **Armed.** `RoomBattle::Enter` arms it (`game::ArmLaunch`) and asks the main menu for Versus (`game::EnterVersus`;
    refused with a typed `EnterRefusal` unless the main menu takes input and its SceneMgr has a mode listener). The
    player's device is the library's own hand-off: `SfxtInput::MenuDevice` follows the device that last moved Ember's
-   menu — its menu keys against the pad's menu buttons, so typing never counts (`MenuNavigation`, `src/sfxt/GameDevices`)
-   — else the pad pressed last. The module remembers the keyboard the game read a press on across frames without one,
+   menu — its menu keys against the pad's menu buttons, so typing never counts (`MenuNavigation`, `src/sfxt/GameDevices`),
+   and while a text field has the keyboard its Enter and arrows do not count either (`MenuNavigationBits`) — else the pad
+   pressed last. The module remembers the keyboard the game read a press on across frames without one,
    and adopting a pad forgets it. The library's `Input::AssignToSide` at match binding points menu pad entry 0 — the
    entry the online fight's local read is (`PadIo::ReadLocal` slot 0) — at that device; `ReleaseFromSide` restores the
    entry's pre-binding device and the bind re-applies the remembered one. With no keyboard press to name, the entry

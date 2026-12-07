@@ -32,9 +32,15 @@ struct MenuPad {
 // else the first connected pad, else the keyboard.
 MenuDevice ChooseMenuDevice(bool keyboardLast, int pressedSlot, std::span<const MenuPad> pads);
 
+// The keyboard bits the navigation latch may use: none while a text field has the keyboard. KeyboardMenuBits still reports
+// Up/Down/Left/Right, Enter and Escape there (a field's caret and accept keys, not the menu's), so the caller gates them
+// before MenuNavigation::Note.
+unsigned MenuNavigationBits(unsigned keyboardBits, bool textInput);
+
 // The device that last moved Ember's menu: a new keyboard menu bit moves it to the keyboard, a new pad menu bit moves it
 // to the pad (a pad press in the same frame wins, as the prompts' device does). Typing is not a menu bit, so text entry
-// never moves it: a player who types and then readies with the pad keeps the pad.
+// never moves it: a player who types and then readies with the pad keeps the pad. `keyboardBits` is the caller's, already
+// gated by MenuNavigationBits.
 class MenuNavigation {
 public:
 	void Note(unsigned keyboardBits, unsigned padBits);

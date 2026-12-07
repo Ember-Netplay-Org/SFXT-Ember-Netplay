@@ -66,6 +66,8 @@ MenuDevice ChooseMenuDevice(bool keyboardLast, int pressedSlot, std::span<const 
 	return Keyboard{};
 }
 
+unsigned MenuNavigationBits(unsigned keyboardBits, bool textInput) { return textInput ? 0u : keyboardBits; }
+
 void MenuNavigation::Note(unsigned keyboardBits, unsigned padBits) {
 	if (keyboardBits & ~keyboardBits_) keyboard_ = true;
 	if (padBits & ~padBits_) keyboard_ = false;

@@ -288,6 +288,24 @@ void Navigation() {
 	CHECK(navigation.Keyboard());
 }
 
+void TextFieldGatesNavigation() {
+	// A text field owns Enter (and the arrows): those bits are the field's, not the menu's, so the fight device keeps the
+	// pad even while they are pressed.
+	constexpr unsigned kEnter = 16; // MenuInput::Select (Enter) in KeyboardMenuBits
+	const MenuPad menuPads[] = {{0, true}};
+	MenuNavigation inField;
+	inField.Note(MenuNavigationBits(kEnter, true), 0);
+	CHECK(!inField.Keyboard());
+	CHECK(std::holds_alternative<XInputPad>(ChooseMenuDevice(inField.Keyboard(), -1, menuPads)));
+
+	MenuNavigation inMenu;
+	inMenu.Note(MenuNavigationBits(kEnter, false), 0);
+	CHECK(inMenu.Keyboard());
+	CHECK(std::holds_alternative<Keyboard>(ChooseMenuDevice(inMenu.Keyboard(), -1, menuPads)));
+	CHECK_EQ(MenuNavigationBits(kEnter, true), 0u);
+	CHECK_EQ(MenuNavigationBits(kEnter, false), kEnter);
+}
+
 void TypingKeepsThePad() {
 	// Typing-only keyboard use leaves the pad as the menu's and the fight's device; a key-navigated menu gives the
 	// keyboard. This is the rule the player sees: MenuNavigation -> ChooseMenuDevice -> GiveFightDevice.
@@ -326,6 +344,7 @@ int main() {
 	LatchedAcrossFrames();
 	PadReplacesKeyboard();
 	Navigation();
+	TextFieldGatesNavigation();
 	TypingKeepsThePad();
 	std::puts("game devices: ok");
 	return 0;
