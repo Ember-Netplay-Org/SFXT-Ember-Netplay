@@ -35,9 +35,9 @@
 #include "FakeImage.hxx"
 #include "battle/GameBattle.hxx"
 #include "game/battle/BattleSound.hxx"
+#include "game/battle/DemoSkips.hxx"
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/HudUndo.hxx"
-#include "game/battle/DemoSkips.hxx"
 
 namespace sfxt_test {
 

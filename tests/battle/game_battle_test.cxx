@@ -322,6 +322,9 @@ void TheRestartIsPostedFromTheWinOnce() {
 	game.Advance(BothChose(game, frame++), FramePass::Live);
 	game.Advance(BothChose(game, frame++), FramePass::Live);
 	CHECK_EQ(b.RestartPosts(), 1);
+	// The WIN is outside the fight, where the frames' inputs are ignored: no rollback lands on it, so its Restart is never
+	// posted twice from a replay (InPlaceGames::Loaded still undoes one, should a load ever reach that far).
+	CHECK(!game.Loadable());
 	const std::optional<GameEvent> result = game.TakeConfirmedEvent(posted - 2);
 	CHECK((result && std::holds_alternative<BattleResult>(*result)));
 	CHECK(!game.TakeConfirmedEvent(posted - 2)); // the frame confirms one input before it (IsConfirmedCheckpoint)

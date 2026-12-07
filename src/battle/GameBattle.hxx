@@ -38,11 +38,11 @@
 #include "game/battle/BattleExtras.hxx"
 #include "game/battle/BattlePatches.hxx"
 #include "game/battle/BattleSound.hxx"
+#include "game/battle/DemoSkips.hxx"
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/FlowState.hxx"
 #include "game/battle/GameplayHash.hxx"
 #include "game/battle/HudUndo.hxx"
-#include "game/battle/DemoSkips.hxx"
 #include "game/battle/MementoStore.hxx"
 #include "game/battle/PadIo.hxx"
 #include "game/battle/RollbackWindow.hxx"
@@ -148,8 +148,8 @@ public:
 	// address table, not to a bound battle (a room asks it at install, before any battle has loaded). Absent, the offer
 	// is off (logged once) and the game's own Restart would be refused.
 	bool RestartAvailable() const { return addresses_ && addresses_->objects.systemMessage.Present(); }
-	// The game's WIN (or DRAW) screen has come up since the battle or its last game in place began (InPlaceGames). The
-	// room's post-match prompt opens with it.
+	// The game's WIN (or DRAW) screen is up: asked for over a counted result since the last Restart, and down again once a
+	// Restart is posted (InPlaceGames). The room's post-match prompt opens with it.
 	bool ResultScreenUp() const { return games_.ResultScreenUp(); }
 
 	// netplay::BattleGame

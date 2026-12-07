@@ -17,9 +17,9 @@
 #include "game/battle/BattleEffects.hxx"
 #include "game/battle/BattlePatches.hxx"
 #include "game/battle/BattleSound.hxx"
+#include "game/battle/DemoSkips.hxx"
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/HudUndo.hxx"
-#include "game/battle/DemoSkips.hxx"
 #include "game/battle/PadIo.hxx"
 #include "netplay/NetplayLog.hxx"
 

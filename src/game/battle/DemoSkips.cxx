@@ -14,6 +14,7 @@ DemoSkips::~DemoSkips()
 void DemoSkips::InstallInto(HookSet& hooks, const BattleAddresses& a, const void* image)
 {
 	assert(!s_owner && "DemoSkips: one owner per process");
+	if (!a.flow.introSkip.Present() && !a.flow.outroSkip.Present()) return;
 	s_owner = this;
 	if (a.flow.introSkip.Present()) {
 		intro_ = Resolve(a.flow.introSkip.va, image);

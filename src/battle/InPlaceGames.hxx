@@ -75,6 +75,8 @@ private:
 	std::vector<GameEvent> decided_; // decided on the timeline and not taken yet, in frame order
 	int restartPosted_ = -1;         // the frame the last Restart was posted at, -1 none
 	int resultScreenFrame_ = -1;     // the frame the last WIN or DRAW screen was asked for, -1 none
+	// One slot each is enough: a load reaches back kRollbackReach frames, never across a Restart and the next game's
+	// WIN (a whole game apart), so the WIN a load restores is always the last one.
 };
 
 } // namespace sfxt::battle
