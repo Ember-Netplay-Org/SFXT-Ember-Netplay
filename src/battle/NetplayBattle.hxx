@@ -140,8 +140,6 @@ public:
 	// whose frames hold it. The frames alone decide, a room match's and a replay's alike, so both machines hold the same
 	// frames (netplay/RematchPrompt.hxx).
 	bool HoldsWin() const { return session_.Live() && game_.Prompt().Holding(); }
-	// The battle reports its end now (System vf9): the WIN is up.
-	bool Finished() const { return game_.FinishedNow(); }
 	// The bits of this machine's pad word that are held back from the fight this frame (fight chat's quick-line chord
 	// holds the directions, kPadDirections); null: none.
 	using LocalHold = std::uint16_t (*)();

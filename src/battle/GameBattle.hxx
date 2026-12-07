@@ -152,8 +152,6 @@ public:
 	// The frame a Restart was posted at, once GGPO confirms it (the result watch's rule): the game that came after the
 	// held result. Once per game; a load before the posting frame takes the decision back until the replay posts it again.
 	std::optional<int> TakeConfirmedRestart(int lastConfirmedInput);
-	// The battle reports its end now (System vf9): the WIN is up.
-	bool FinishedNow() const { return game::BattleFinished(system_); }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override;

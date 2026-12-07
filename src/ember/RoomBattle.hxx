@@ -98,7 +98,11 @@ public:
 	void Abort(const char* reason, sf4e::NoticeSeverity severity, bool left) override;
 	void Fail() override;
 	bool ResultHeld() const override { return heldResult_.has_value(); }
-	bool ResultScreenShown() const override { return netplay_ && netplay_->Finished(); }
+	// From a game's taken result (just after its KO) until the next game starts in place or the battle closes. SFxT's
+	// battle reports its end (System vf9) only after the WIN pose and the outro, on the frame it leaves, so the prompt
+	// opens over the result instead: its asking time runs while the WIN plays, and a Rematch both chose is decided by
+	// the frame the battle ends on, where GameBattle posts the Restart.
+	bool ResultScreenShown() const override { return resultShown_; }
 	sf4e::room::MatchResult GameResult() const override { return gameResult_; }
 	unsigned RematchChoices() const override;
 	unsigned RematchDeclines() const override { return 0; } // SFxT's input carries no decline bit
@@ -155,6 +159,7 @@ private:
 	bool draining_ = false;                          // the runtime drains P1's watchers (SetDrainingSpectators)
 	sf4e::room::MatchResult gameResult_ = sf4e::room::MatchResult::Abort;
 	std::optional<sfxt::battle::BattleResult> heldResult_; // taken, held over the WIN for the prompt
+	bool resultShown_ = false;                             // a game's result is taken and its next game has not started
 	unsigned gamesInPlace_ = 0;                            // the games of this battle the room heard
 	bool rematchAvailable_ = false;                        // the game's Restart address row is in this exe
 	sf4e::MatchTelemetry telemetry_;
