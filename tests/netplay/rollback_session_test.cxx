@@ -96,13 +96,7 @@ void PlaysInStep(int delay)
 
 	// A replay's frames (docs/design/EMBER_REPLAYS.md section 3).
 	CHECK_EQ(pair.inputs[0].size(), static_cast<std::size_t>(kFrames));
-	// The two histories hold the same prompt words for every frame: those drive the intro skip and the rematch, and a
-	// replay that dropped them would part from the recording. The pads of a frame the battle ignores are not compared:
-	// PlayFrame records the synchronised inputs (pads included) before the game sees BattleInputs' zeros, so a frame's
-	// ignored pads may still differ between the machines and neither game read them.
-	for (std::size_t at = 0; at < pair.inputs[0].size() && at < pair.inputs[1].size(); ++at)
-		for (int machine = 0; machine < 2; ++machine)
-			CHECK_EQ(pair.inputs[0][at].machine[machine].prompt, pair.inputs[1][at].machine[machine].prompt);
+	CHECK(pair.inputs[0] == pair.inputs[1]);
 	MockBattle replayed;
 	std::size_t reached = 0;
 	for (int frame = 0; frame < kFrames; ++frame) {
