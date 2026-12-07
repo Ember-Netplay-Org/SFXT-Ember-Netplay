@@ -314,10 +314,11 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	AssertGameThread();
 	if (!system_) return static_cast<void>(Fail(GameFailure::NotBound));
 	if (watch_) watch_->Fed(frame.inputs);
-	// The frame's prompt words decide the WIN before its update runs: a Rematch both chose posts the game's own Restart
-	// to the System now, so the MatchRestart Request is this frame's. Once per game: the latch is cleared by the next
-	// result and by a Load that restores a frame before the decision (so a replay of the decision frame posts again).
-	const sf4e::rematch::Win decided = prompt_.Frame(frame.prompts.machine[0], frame.prompts.machine[1]);
+	// The frame's decision (made from its prompt words, or carried by a replay) decides the WIN before its update runs:
+	// a Rematch both chose posts the game's own Restart to the System now, so the MatchRestart Request is this frame's.
+	// Once per game: the latch is cleared by the next result and by a Load that restores a frame before the decision (so
+	// a replay of the decision frame posts again).
+	const sf4e::rematch::Win decided = prompt_.Frame(frame.decisions.rematch, RematchPrompt::ChoicesIn(frame.prompts));
 	if (prompt_.Due() && !prompt_.Restarted() && decided == sf4e::rematch::Win::End && game::BattleFinished(system_))
 		RestartInPlace();
 	const bool readsInputs = !InputsIgnored();
@@ -326,7 +327,7 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	const bool rewindable = held_ - lastRestorable_ <= game::kRollbackReach;
 	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(frame.inputs), PassOf(pass), rewindable};
 	game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
-	const game::IntroSkip::FrameScope introSkip(modules_.introSkip, frame.introSkip);
+	const game::IntroSkip::FrameScope introSkip(modules_.introSkip, frame.decisions.introSkip);
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
 	++held_;
 	++counts_.frames;

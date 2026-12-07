@@ -33,7 +33,7 @@ std::string MatchFile(std::uint64_t startedAt, bool ended = true)
 	header.startedAt = startedAt;
 	std::string bytes = replay::EncodeStart(header);
 	bytes += replay::EncodeSession({0, 2, {"player1", "player2"}});
-	const std::vector<sfxt::netplay::FrameInputs> frames = SampleFrames(120);
+	const std::vector<sfxt::netplay::FrameRecord> frames = SampleFrames(120);
 	bytes += replay::EncodeFrames(0, frames);
 	if (!ended) return bytes;
 	bytes += replay::EncodeResult({100, 101, 0, {2, 1}});

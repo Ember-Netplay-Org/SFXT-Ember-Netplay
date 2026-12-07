@@ -52,8 +52,8 @@ struct SessionPair {
 	ImpairedLink link;
 	// Every checkpoint each side published, taken as it is, as the verifier does.
 	std::vector<Checkpoint> checkpoints[2];
-	// Every frame's final inputs on each side, read as they become final, as a replay's recorder reads them.
-	std::vector<FrameInputs> inputs[2];
+	// Every frame as it was played on each side, read as they become final, as a replay's recorder reads them.
+	std::vector<FrameRecord> inputs[2];
 
 	// `watchers`: P1 also streams to these (watcher_session_test.cxx).
 	SessionPair(ImpairedLink::Shape shape, int delayP1, int delayP2, std::vector<WatcherStreams::Watcher> watchers = {},
@@ -156,7 +156,7 @@ private:
 		for (int side = 0; side < 2; ++side) {
 			const InputHistory& history = sessions[side].Inputs();
 			while (static_cast<int>(inputs[side].size()) < history.Final()) {
-				const FrameInputs* read = history.At(static_cast<int>(inputs[side].size()));
+				const FrameRecord* read = history.At(static_cast<int>(inputs[side].size()));
 				CHECK(read != nullptr);
 				inputs[side].push_back(*read);
 			}

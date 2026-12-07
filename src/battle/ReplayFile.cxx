@@ -10,8 +10,28 @@ namespace sfxt::replay {
 
 namespace {
 
-// The bytes of a run in a Frames record: u16 count, then per machine its two u16 pad words and its u32 prompt word.
-constexpr std::size_t kRunBytes = 2 + netplay::kMaxMachines * (2 * 2 + 4);
+// The bytes of a run in a Frames record: u16 count, per machine its two u16 pad words, then the u8 decisions (bit 0 the
+// intro's skip, bits 1-2 the WIN's rematch answer).
+constexpr std::size_t kRunBytes = 2 + netplay::kMaxMachines * (2 * 2) + 1;
+
+constexpr std::uint8_t kIntroSkipBit = 1u << 0;
+constexpr unsigned kRematchShift = 1;
+
+std::uint8_t PackDecisions(const netplay::FrameDecisions& decisions)
+{
+	return static_cast<std::uint8_t>((decisions.introSkip ? kIntroSkipBit : 0) |
+		static_cast<std::uint8_t>(static_cast<unsigned>(decisions.rematch) << kRematchShift));
+}
+
+// False: a decision byte this build does not know.
+bool UnpackDecisions(std::uint8_t packed, netplay::FrameDecisions* decisions)
+{
+	const unsigned rematch = (packed >> kRematchShift) & 0x3u;
+	if (rematch > static_cast<unsigned>(sf4e::rematch::Win::End)) return false;
+	decisions->introSkip = (packed & kIntroSkipBit) != 0;
+	decisions->rematch = static_cast<sf4e::rematch::Win>(rematch);
+	return true;
+}
 constexpr std::size_t kCheckpointBytes = 4 + 8;
 constexpr std::size_t kRecordFrameBytes = 1 + 4 + 4; // kind, length, CRC
 constexpr std::size_t kMostNameBytes = 256;
@@ -138,16 +158,18 @@ const char* ReadFrames(std::string_view payload, Replay* replay)
 	if (first != replay->frames.size()) return "a frames record that does not go on from the one before";
 	for (std::uint32_t run = 0; run < runs; ++run) {
 		std::uint16_t count = 0;
-		netplay::FrameInputs inputs;
+		netplay::FrameRecord frame;
 		reader.Get(&count);
-		for (netplay::SfxtInput& machine : inputs.machine) {
+		for (netplay::SfxtInput& machine : frame.inputs.machine) {
 			reader.Get(&machine.pad[0]);
 			reader.Get(&machine.pad[1]);
-			reader.Get(&machine.prompt);
 		}
+		std::uint8_t packed = 0;
+		reader.Get(&packed);
+		if (!UnpackDecisions(packed, &frame.decisions)) return "a frames record with a decision this build does not know";
 		if (count == 0) return "a frames record with an empty run";
 		if (replay->frames.size() + count > kMostFrames) return "more frames than a replay holds";
-		replay->frames.insert(replay->frames.end(), count, inputs);
+		replay->frames.insert(replay->frames.end(), count, frame);
 	}
 	return nullptr;
 }
@@ -268,28 +290,20 @@ std::string EncodeSession(const Session& session)
 	return Record(RecordKind::Session, payload);
 }
 
-std::string EncodeFrames(int first, std::span<const netplay::FrameInputs> frames)
+std::string EncodeFrames(int first, std::span<const netplay::FrameRecord> frames)
 {
 	// Runs of equal frames: held buttons and the frames whose inputs the game ignores are long runs.
-	const auto same = [](const netplay::FrameInputs& a, const netplay::FrameInputs& b) {
-		for (std::size_t m = 0; m < a.machine.size(); ++m) {
-			if (a.machine[m].pad[0] != b.machine[m].pad[0] || a.machine[m].pad[1] != b.machine[m].pad[1] ||
-			    a.machine[m].prompt != b.machine[m].prompt)
-				return false;
-		}
-		return true;
-	};
 	std::string runs;
 	std::uint32_t runCount = 0;
 	for (std::size_t at = 0; at < frames.size();) {
 		std::size_t end = at + 1;
-		while (end < frames.size() && end - at < (std::numeric_limits<std::uint16_t>::max)() && same(frames[at], frames[end])) ++end;
+		while (end < frames.size() && end - at < (std::numeric_limits<std::uint16_t>::max)() && frames[at] == frames[end]) ++end;
 		Put<std::uint16_t>(runs, static_cast<std::uint16_t>(end - at));
-		for (const netplay::SfxtInput& machine : frames[at].machine) {
+		for (const netplay::SfxtInput& machine : frames[at].inputs.machine) {
 			Put<std::uint16_t>(runs, machine.pad[0]);
 			Put<std::uint16_t>(runs, machine.pad[1]);
-			Put<std::uint32_t>(runs, machine.prompt);
 		}
+		Put<std::uint8_t>(runs, PackDecisions(frames[at].decisions));
 		++runCount;
 		at = end;
 	}

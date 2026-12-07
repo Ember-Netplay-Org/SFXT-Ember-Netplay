@@ -126,10 +126,11 @@ RollbackSession::StepResult RollbackSession::Step(const SfxtInput& local)
 std::optional<RollbackSession::StepResult> RollbackSession::AdvanceLive(const SfxtInput& local)
 {
 	if (const std::optional<StepResult> stopped = role_->Begin(local)) return stopped;
-	FrameInputs synced;
-	if (const std::optional<StepResult> stopped = role_->Inputs(synced)) return stopped;
+	FrameSource source;
+	if (const std::optional<StepResult> stopped = role_->Inputs(source)) return stopped;
 	const int frame = Frame();
-	PlayFrame(synced, FramePass::Live);
+	if (source.record) PlayRecorded(*source.record, FramePass::Live);
+	else PlayFrame(source.synced, FramePass::Live);
 	if (const std::optional<StepResult> stopped = role_->End(frame)) return stopped;
 	++run_.stats.advanced;
 	return std::nullopt;
@@ -140,11 +141,23 @@ void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 	const bool ignored = game_.InputsIgnored();
 	role_->TellInputsIgnored(ignored);
 	run_.lastInputs = synced;
-	// The inputs the game got, and the intro's skip: a pure function of this frame's synced prompts and the frame, so a
-	// replay or a watcher reads the same decision (IntroSkipPrompt.hxx).
-	const BattleFrame played = BattleInputs(synced, ignored, IntroSkipDecision(synced, Frame()));
-	// The synced inputs, prompt bits and ignored-frame pads included: a replay carries the asks its frames were played on.
-	run_.inputs.Played(Frame(), synced);
+	// What the frame gives the game: the pads (zeros on an ignored frame) and the frame's decisions, a pure function of
+	// its synced prompts and its frame number (IntroSkipPrompt.hxx, RematchPrompt.hxx), so a replay or a watcher that
+	// holds the frame's record plays it alike.
+	const BattleFrame played = BattleInputs(synced, ignored, DecidedBy(synced, Frame()));
+	PlayResolved(played, pass);
+}
+
+void RollbackSession::PlayRecorded(const FrameRecord& record, FramePass pass)
+{
+	run_.lastInputs = record.inputs;
+	PlayResolved(ReplayFrame(record), pass);
+}
+
+void RollbackSession::PlayResolved(const BattleFrame& played, FramePass pass)
+{
+	// The frame as it was played, final when every machine's input for it is in (InputHistory).
+	run_.inputs.Played(Frame(), RecordOf(played));
 	diag::ScopedTimer timer(diag::OP_ENGINE_BATTLE_UPDATE);
 	game_.Advance(played, pass);
 }

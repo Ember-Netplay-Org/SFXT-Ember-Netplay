@@ -61,7 +61,7 @@ private:
 	void Stop(std::string why);
 
 	Sink sink_;
-	std::vector<netplay::FrameInputs> held_;
+	std::vector<netplay::FrameRecord> held_;
 	int next_ = 0;    // the next frame to read from the history
 	int written_ = 0; // frames written
 	std::size_t checkpointsWritten_ = 0;

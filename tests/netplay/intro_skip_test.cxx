@@ -16,6 +16,7 @@
 
 using sfxt::netplay::BattleFrame;
 using sfxt::netplay::BattleInputs;
+using sfxt::netplay::DecidedBy;
 using sfxt::netplay::FrameInputs;
 using sfxt::netplay::IntroSkipAsked;
 using sfxt::netplay::IntroSkipDecision;
@@ -126,14 +127,15 @@ TEST_CASE("asks on both sides of the stamp's wrap wait for the younger one")
 TEST_CASE("the prompt bits never reach the game's pads, and an ignored frame's pads are zero")
 {
 	const FrameInputs synced = Synced({SkipIntroPrompt(5), SkipIntroPrompt(8)}, 0x0010);
-	const BattleFrame played = BattleInputs(synced, true, true);
-	CHECK(played.introSkip);
+	const BattleFrame played = BattleInputs(synced, true, DecidedBy(synced, 8 + kIntroSkipConfirmLag));
+	CHECK(played.decisions.introSkip);
 	for (const sfxt::netplay::SfxtInput& machine : played.inputs.machine) {
 		CHECK_EQ(machine.prompt, 0u);
 		CHECK_EQ(machine.pad[0], 0);
 	}
-	const BattleFrame fighting = BattleInputs(Synced({SkipIntroPrompt(5), SkipIntroPrompt(8)}, 0x0010), false, false);
-	CHECK_FALSE(fighting.introSkip);
+	const FrameInputs asking = Synced({SkipIntroPrompt(5), 0}, 0x0010);
+	const BattleFrame fighting = BattleInputs(asking, false, DecidedBy(asking, 30));
+	CHECK_FALSE(fighting.decisions.introSkip);
 	for (const sfxt::netplay::SfxtInput& machine : fighting.inputs.machine) {
 		CHECK_EQ(machine.prompt, 0u);
 		CHECK_EQ(machine.pad[0], 0x0010);

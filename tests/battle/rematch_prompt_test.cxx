@@ -1,7 +1,9 @@
-// The rematch prompt over a game's WIN (src/netplay/RematchPrompt.hxx): what the frame's prompt words decide, and when
-// the WIN is held. The bits are the library's (common/RematchInput.hxx), the same both machines read on a frame.
+// The rematch prompt over a game's WIN (src/netplay/RematchPrompt.hxx): what the frame's decision is, and when the WIN is
+// held. The bits are the library's (common/RematchInput.hxx), the same both machines read on a frame; the decision is
+// made from a frame's words once (netplay/IntroSkipPrompt.hxx's DecidedBy) and the prompt keeps it.
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "netplay/IntroSkipPrompt.hxx"
 #include "netplay/RematchPrompt.hxx"
 #include "netplay/SfxtInput.hxx"
 
@@ -18,10 +20,19 @@ RematchPrompt Offered() {
 	return prompt;
 }
 
+// One frame as the session plays it: the decision the two words make, and the choices the WIN shows.
+rematch::Win Frame(RematchPrompt& prompt, unsigned machine0, unsigned machine1)
+{
+	unsigned choices = 0;
+	if (machine0 & rematch::ChoiceBit) choices |= 1u;
+	if (machine1 & rematch::ChoiceBit) choices |= 2u;
+	return prompt.Frame(rematch::Decide(machine0, machine1), choices);
+}
+
 // No result held: every frame is Run, nothing is due, and the WIN is not held.
 void WithoutAResultNothingIsOffered() {
 	RematchPrompt prompt;
-	CHECK_EQ(prompt.Frame(rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::Run);
+	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::Run);
 	CHECK_FALSE(prompt.Due());
 	CHECK_FALSE(prompt.Holding());
 	CHECK_EQ(prompt.Choices(), 0u);
@@ -39,15 +50,15 @@ void AnOfferedResultOpensHeld() {
 // Neither fighter answering yet is Run once the asking time is over (their bits are gone): the WIN may leave.
 void NoBitsIsRun() {
 	RematchPrompt prompt = Offered();
-	CHECK_EQ(prompt.Frame(0, 0), rematch::Win::Run);
+	CHECK_EQ(Frame(prompt, 0, 0), rematch::Win::Run);
 	CHECK_FALSE(prompt.Holding());
 }
 
 // Either fighter still asked holds the WIN; their choice alone does not end it.
 void EitherAskingHolds() {
 	RematchPrompt prompt = Offered();
-	CHECK_EQ(prompt.Frame(rematch::AskingBit, 0), rematch::Win::Hold);
-	CHECK_EQ(prompt.Frame(rematch::ChoiceBit, rematch::AskingBit), rematch::Win::Hold);
+	CHECK_EQ(Frame(prompt, rematch::AskingBit, 0), rematch::Win::Hold);
+	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::AskingBit), rematch::Win::Hold);
 	CHECK(prompt.Holding());
 	CHECK_EQ(prompt.Choices(), 1u);
 }
@@ -55,7 +66,7 @@ void EitherAskingHolds() {
 // Both chose: End, and the next game starts in the battle.
 void BothChoseEnds() {
 	RematchPrompt prompt = Offered();
-	CHECK_EQ(prompt.Frame(rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::End);
+	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::End);
 	CHECK_EQ(prompt.Choices(), 3u);
 }
 
@@ -65,18 +76,18 @@ void AnUnopenedResultDoesNotHold() {
 	prompt.Result(false);
 	CHECK_FALSE(prompt.Due());
 	CHECK_FALSE(prompt.Holding());
-	CHECK_EQ(prompt.Frame(rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::Run);
+	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::Run);
 	CHECK_EQ(prompt.Choices(), 0u);
 }
 
 // The next game of the same battle is a new result: its own frames decide again.
 void EachGameDecidesForItself() {
 	RematchPrompt prompt = Offered();
-	CHECK_EQ(prompt.Frame(rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::End);
+	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::End);
 	prompt.Result(true);
 	CHECK_EQ(prompt.Decision(), rematch::Win::Hold);
 	CHECK_EQ(prompt.Choices(), 0u);
-	CHECK_EQ(prompt.Frame(0, rematch::AskingBit), rematch::Win::Hold);
+	CHECK_EQ(Frame(prompt, 0, rematch::AskingBit), rematch::Win::Hold);
 }
 
 // The bits ride beside the pads and never reach the game: a frame is shaped once, its prompts kept beside the pads it
@@ -85,15 +96,17 @@ void PromptsTravelBesideTheGameInputs() {
 	sfxt::netplay::FrameInputs synced;
 	synced.machine[0].pad[0] = 0x40;
 	synced.machine[0].prompt = rematch::ChoiceBit;
-	const sfxt::netplay::BattleFrame frame = sfxt::netplay::BattleInputs(synced, false, false);
+	synced.machine[1].prompt = rematch::ChoiceBit;
+	const sfxt::netplay::BattleFrame frame = sfxt::netplay::BattleInputs(synced, false, sfxt::netplay::DecidedBy(synced, 0));
 	CHECK_EQ(frame.prompts.machine[0], rematch::ChoiceBit);
 	CHECK_EQ(frame.inputs.machine[0].prompt, 0u);
 	CHECK_EQ(frame.inputs.machine[0].pad[0], 0x40);
+	CHECK_EQ(frame.decisions.rematch, rematch::Win::End);
 }
 
 } // namespace
 
-TEST_CASE("the rematch prompt decides from the frame's prompt words")
+TEST_CASE("the rematch prompt keeps the frame's decision")
 {
 	WithoutAResultNothingIsOffered();
 	AnOfferedResultOpensHeld();

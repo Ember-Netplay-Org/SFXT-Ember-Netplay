@@ -13,7 +13,7 @@
 using namespace sfxt::replay;
 using sfxt::battle::ReplayRecorder;
 using sfxt::netplay::Checkpoint;
-using sfxt::netplay::FrameInputs;
+using sfxt::netplay::FrameRecord;
 using sfxt::netplay::InputHistory;
 using testing::CheckSameHeader;
 using testing::SampleFrames;
@@ -27,7 +27,7 @@ constexpr int kRollbackDepth = 8; // GGPO's prediction window: no rollback goes 
 
 struct FakeSession {
 	InputHistory history;
-	std::vector<FrameInputs> frames;
+	std::vector<FrameRecord> frames;
 	std::vector<Checkpoint> checkpoints;
 	int played = 0;
 
@@ -38,8 +38,8 @@ struct FakeSession {
 	void Play(int count, int pending = 3)
 	{
 		for (int i = 0; i < count; ++i, ++played) {
-			FrameInputs guess = frames[static_cast<std::size_t>(played)];
-			guess.machine[1].pad[0] = 0x7777; // P2's input guessed wrong first
+			FrameRecord guess = frames[static_cast<std::size_t>(played)];
+			guess.inputs.machine[1].pad[0] = 0x7777; // P2's input guessed wrong first
 			history.Played(played, guess);
 		}
 		// The rollback: the unconfirmed frames played again on the real inputs.

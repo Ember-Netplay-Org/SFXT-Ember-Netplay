@@ -247,6 +247,12 @@ private:
 	void AdvanceFromRollback();
 	void Event(const GGPOEvent& info);
 
+	// The inputs of the frame a step plays: a peer's backend synchronises them, a replay has the frame as recorded.
+	struct FrameSource {
+		FrameInputs synced;
+		const FrameRecord* record = nullptr;
+	};
+
 	// The seat's part of the session (see the header comment). A role holds its
 	// own state and reaches the session it was made for through the frame
 	// machinery below; it lives from the Start that made it until the next
@@ -267,7 +273,7 @@ private:
 		// A live frame's parts: before its inputs are read, its inputs (nothing: go on; else the result that ends the
 		// step), and after the game played frame `frame` (the backend's advance, and any save it does not make).
 		virtual std::optional<StepResult> Begin(const SfxtInput& local) = 0;
-		virtual std::optional<StepResult> Inputs(FrameInputs& synced) = 0;
+		virtual std::optional<StepResult> Inputs(FrameSource& source) = 0;
 		virtual std::optional<StepResult> End(int frame) = 0;
 		// Tells the backend whether the game ignores this frame's inputs; a backend that never predicts needs no word.
 		virtual void TellInputsIgnored(bool) {}
@@ -311,6 +317,10 @@ private:
 	std::optional<StepResult> AdvanceLive(const SfxtInput& local);
 	// One frame on the synchronised inputs, live or replayed.
 	void PlayFrame(const FrameInputs& synced, FramePass pass);
+	// One frame as a replay recorded it: the game gets exactly the frame that was played.
+	void PlayRecorded(const FrameRecord& record, FramePass pass);
+	// What every pass shares: the frame recorded as played, then handed to the game.
+	void PlayResolved(const BattleFrame& played, FramePass pass);
 	// The save of each frame a role that never rolls back plays, which no GGPO
 	// backend makes for it: state `frame` into the slots in turn, its checkpoint
 	// hashed when one is due (RollbackSessionCallbacks.cxx).
