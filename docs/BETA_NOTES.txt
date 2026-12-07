@@ -1,22 +1,23 @@
-SFxT Ember Netplay Beta 16 (1.0.0-beta.16) - notes for the beta group
+SFxT Ember Netplay Beta 19 (1.0.0-beta.19) - notes for the beta group
 =====================================================================
 
-Beta 16 is SFxT Ember on the Ember library: the same netplay family as SF4 Ember and SFV Ember, with its own rollback
-netcode for Street Fighter X Tekken. It follows Beta 15 and replaces it (it was first handed round as 0.1.0 Beta 1
-and Beta 2). Rooms of Beta 15 and older, of the 0.1.0 betas and of Beta 16 do not meet: everyone moves to Beta 16.
+Beta 19 follows Beta 18 and replaces it. Rooms of Beta 18 and Beta 19 do not meet: everyone moves to Beta 19.
 
-Fixed since 0.1.0 Beta 1
-- Matches with Steve or Bob could end as a desync while both games were still in step. The check between the two PCs
-  compared something that is never the same on two machines; it no longer does.
-- Both players' names in the fight: Ember's bar at the bottom (score, ping, rollback, delay) or, in the split layout,
-  over the game's PLAYER1 / PLAYER2 labels, as in SF4 Ember.
+New in Beta 19
+- Rematch from the WIN: the Rematch choice is open as soon as the WIN screen shows, instead of after the characters'
+  closing scene. When both players choose it, the next game starts right away.
+- Fixed: a desync after the result when only one player pressed LK to skip the closing scene.
+- Looping sounds stop online: Alisa's chainsaw stance after she is hit out of it, and Pandora's sound after the round.
+- Fewer freezes on some PCs: the game no longer asks Windows about empty controller slots every few frames, which
+  on some PCs (some Wi-Fi and Bluetooth cards) froze the game for half a second now and then and showed the other
+  player a ping spike. Plugging a pad in mid-game still works; it is seen within a second.
 
 What is in it
 - Rollback netplay: a match is the game's own Versus, both teams, costumes and colours, the stage and its floors,
   checked frame by frame between the two PCs.
-- Ember's screens over the game (F10, or Start on a pad at the main menu): Online play, private rooms joined by
-  invitation (code or link) with tables, Arcade and King of the hill floors, your team in Ember's picker (with
-  pictures of every costume), chat in the room and in the fight, your input delay in Settings.
+- Ember's screens over the game (F10, or Start on a pad at the main menu): Online play, public rooms with Quick join,
+  private rooms joined by invitation (code or link) with tables, Arcade and King of the hill floors, your team in
+  Ember's picker (with pictures of every costume), chat in the room and in the fight, your input delay in Settings.
 - Stages with more than one floor play on All floors by default (the next floor after a round won by KO), or on the
   floor you choose.
 - Training: Home's Training row, the dummy's team, Ember's lab (F6 controls, F7 record, F8 play, F5 hides the meter),
@@ -34,8 +35,8 @@ What we would like you to try
 
 Known limits
 - The game: the Community "Complete PC Fix" v1.2 only (see README.txt, INSTALL).
-- Public rooms are not open yet for SFxT. Online play still lists Public rooms, and Create room offers a Public
-  visibility, but neither works in this beta: open a private room and send its invitation.
+- Some room matches with gems still desync in round 2 or 3. If it happens to you, send the match's replay from
+  Home > Replays.
 - Your name: the first start gives you one, "Player-" and four digits, so two new players can share a room. Change it
   in Settings (Player).
 - No ranks yet: the Battle Class needs the server side, which is not live for SFxT.
