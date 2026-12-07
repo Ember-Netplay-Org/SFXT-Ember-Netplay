@@ -164,13 +164,16 @@ as before.
 
 ### In SFxT Ember
 
-1. **The catalog says it can.** `ember::Catalog().rematchInPlace` is on (`SfxtCatalog.cxx`), so a table offers Instant
-   rematch and the shared post-match prompt and runtime rules apply.
+1. **The catalog says it can, and the exe has the message.** `ember::Catalog().rematchInPlace` is on
+   (`SfxtCatalog.cxx`), so a table offers Instant rematch and the shared post-match prompt and runtime rules apply. The
+   offer also needs the Restart message's vftable row: `GameBattle::RestartAvailable()` reads it from the process's
+   address table (`objects.systemMessage`), not from a bound battle, and `RoomBattle::Install` asks it once before any
+   battle has loaded. Without the row the offer is off (logged once) and the game's own Restart would be refused.
 2. **The prompt travels in the input.** `NetplayBattle::SetPromptSource` adds the library's
-   `NetplayFacade::LocalRematchPromptBits(due)` to each frame's `SfxtInput.prompt` (the app's PadIo is its own pad path),
-   from the result's WIN (`GameBattle::Prompt().Due()` and the battle's end, System vf9) until the battle's Restart. The
-   bits are part of the GGPO input, so both machines read the same ones on the same frame; `GameInputs` keeps them out of
-   what the game sees.
+   `NetplayFacade::LocalRematchPromptBits()` to each frame's `SfxtInput.prompt` (the app's PadIo is its own pad path); the
+   library asks the adapter for the WIN (`ResultHeld`, `ResultScreenShown`), so the bits run from the result's WIN until
+   the battle's Restart. The bits are part of the GGPO input, so both machines read the same ones on the same frame;
+   `GameInputs` keeps them out of what the game sees.
 3. **The decision is the frame's.** `GameBattle::Advance` runs `netplay::RematchPrompt::Frame` on the frame's two prompt
    words. When the result is held, both chose (`End`), and the battle reports its end, `game/VersusRematch` posts the
    game's own "Restart" **before that frame's update**, so the MatchRestart Request belongs to the frame: the same on
@@ -183,11 +186,16 @@ as before.
    main menu exactly as before.
 5. **The room hears it right.** The held result goes to the runtime with `NotifyRuntimeMatchResult(..., continued=true,
    game=n)` once the next game starts, and with `continued=false` at the match's end; `GamesPlayedInPlace` counts them,
-   and `RematchChoices` are the prompt's last frame. A watcher's battle restarts from the stream's bits and counts each
-   game it saw end (`NotifyRuntimeWatchedGame`).
-6. **One replay file per battle.** The recording runs through the restart: the frames keep the synced prompt words, so a
-   playback reaches the same choice and posts the same Restart at the same frame. The file's results list the games it
-   holds, one per game.
+   and `RematchChoices` are the prompt's last frame. The continuation is a decided event on the result's rule:
+   `GameBattle` keeps the Restart's frame (reset by `Bind`, taken back by a `Load` that restores at or before it) and
+   `RoomBattle` takes it only once `Session().LastConfirmedFrame()` confirms it, once per restart. So a rollback cannot
+   report a game that did not start, and a new room match starts with no continuation of the last one. A watcher's
+   battle restarts from the stream's bits and counts each game it saw end (`NotifyRuntimeWatchedGame`).
+6. **One replay file per battle.** The recording runs through the restart: the frames keep the decisions they played (replay format
+   3), so a playback reaches the same choice and posts the same Restart at the same frame. A playback's WIN is the recording's to
+   hold: with no room result behind it, `RoomBattle::Holding` stands on the replay seat and the prompt (`HoldsWin`), so
+   the recorded asking frames reach their End instead of the battle leaving at the first finished frame. The file's
+   results list the games it holds, one per game.
 7. **Changed payloads leave.** `rematch::GoesOnInPlace` (the library's, in `LocalRematchPromptBits`) sends no bits for a
    Rematch whose pick or seat payload differs from the battle's, so the WIN runs out and the room's Ready launches the
    next game with the new payload — the same rule SF4 Ember uses.
@@ -196,6 +204,7 @@ as before.
 
 The Restart's Request is expected to be taken by the same frame's System update (the post is synchronous and the
 RequestStrategy is serviced in that update). The post is edge-triggered once per game (`RematchPrompt::Restarted`, undone
-by a load that restores before the posting frame), so a lab run's logs should show one "game %d starts at frame" line per
-game; a pair that never went on shows none. The edge and its rollback are covered by the fake battle's test, and a
-battle's several games by the replay recorder's.
+by a load that restores at or before the posting frame), so a lab run's logs should show one "the next game starts at
+frame" line per game; a pair that never went on shows none. The edge, its rollback and the confirmed continuation are
+covered by the fake battle's tests, the install-time availability and a replay's held WIN by the NetplayBattle ones, and
+a battle's several games by the replay recorder's.

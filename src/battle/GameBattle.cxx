@@ -147,7 +147,11 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	fought_ = ringsChecked_ = false;
 	failure_.reset();
 	counts_ = {};
+	// Everything per battle starts clean: a second room match does not inherit the last one's prompt or its Restart.
 	result_.Begin(ReadTeamResults(extras_.TimeState()));
+	prompt_ = netplay::RematchPrompt{};
+	restartFrame_ = -1;
+	restartTaken_ = false;
 	sim_.StartBattle(seed);
 	modules_.sound.BeginBattle();
 	modules_.hud.BeginBattle();
@@ -190,6 +194,12 @@ SlotPads GameBattle::PadsFor(const netplay::FrameInputs& inputs) {
 
 std::optional<int> GameBattle::Round() const {
 	return result_.Round(ReadTeamResults(extras_.TimeState()));
+}
+
+std::optional<int> GameBattle::TakeConfirmedRestart(int lastConfirmedInput) {
+	if (restartTaken_ || restartFrame_ < 0 || !sf4e::statehash::IsConfirmedCheckpoint(restartFrame_, lastConfirmedInput)) return std::nullopt;
+	restartTaken_ = true;
+	return restartFrame_;
 }
 
 std::optional<BattleResult> GameBattle::TakeConfirmedResult(int lastConfirmedInput) {
@@ -301,10 +311,14 @@ bool GameBattle::Load(int slotIndex) {
 	sim_.Rewound();
 	held_ = slot->frame;
 	result_.Loaded(held_);
-	// A rollback that restores a frame before the one a Restart was posted at undoes that Restart's edge: the frame is
-	// played again and posts it again, exactly as it first did. The prompt's own latch is game state's shadow, so a
-	// restore before the decision must clear it.
-	if (prompt_.Restarted() && restartFrame_ >= 0 && held_ <= restartFrame_) prompt_.ClearRestart();
+	// A rollback that restores a frame at or before the one a Restart was posted at undoes that Restart: the frame is
+	// played again and posts it again, exactly as it first did, and the continuation is the room's to take only once
+	// confirmed. The prompt's own latch is game state's shadow, so a restore before the decision must clear it and the
+	// decision's frame.
+	if (restartFrame_ >= 0 && held_ <= restartFrame_) {
+		restartFrame_ = -1;
+		prompt_.ClearRestart();
+	}
 	++counts_.loads;
 	return true;
 }
@@ -346,8 +360,8 @@ void GameBattle::RestartInPlace() {
 	result_.Begin(ReadTeamResults(extras_.TimeState()));
 	prompt_.NoteRestart();
 	restartFrame_ = held_;
-	++gamesInPlace_;
-	netplay::Logf(log_, "game: rematch in place, game %d starts at frame %d", gamesInPlace_ + 1, held_);
+	restartTaken_ = false;
+	netplay::Logf(log_, "game: rematch in place, the next game starts at frame %d", held_);
 }
 
 // R33/R34: GGPO steps from the battle's first frame; every frame but a running round of Fight ignores the players.

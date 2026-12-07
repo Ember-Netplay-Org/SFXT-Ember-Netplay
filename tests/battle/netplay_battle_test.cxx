@@ -101,6 +101,9 @@ struct Machine {
 
 void ArmingBeforeTheBattleExistsHoldsItsFirstFrame() {
 	Machine m;
+	// The room's install asks whether this game can go on in place before any battle is bound: the row is the process's
+	// address table, not the battle's System (which is null there), so the answer must be yes.
+	CHECK(m.netplay.RestartAvailable());
 	CHECK(m.netplay.Arm(kSeed));
 	CHECK(!m.netplay.Arm(kSeed)); // one match at a time
 	std::string why;
@@ -377,6 +380,36 @@ void AStateFailureLatchesAndTheBattleLeaves() {
 }
 
 
+// The WIN belongs to the recording in a replay: no room result stands behind it, but its prompt is open and its frames
+// decide. A room match holds its WIN only over the result the room took, as it always leaves without one.
+void AReplaysWinIsHeldWithoutARoomResult() {
+	Machine replay("replay");
+	CHECK(replay.netplay.Arm(kSeed));
+	replay.Launch();
+	// The file's frames carry the prompt's ask, as the frames after a recorded WIN's first one do.
+	std::vector<sfxt::netplay::FrameInputs> frames(4);
+	for (sfxt::netplay::FrameInputs& frame : frames)
+		for (sfxt::netplay::SfxtInput& machine : frame.machine) machine.prompt = sf4e::rematch::AskingBit;
+	std::string why;
+	CHECK(replay.netplay.StartSession(sfxt::netplay::ReplaySeat{std::move(frames)}, &why));
+	replay.Update(); // frame 0: the file's own words are the decision
+	CHECK(replay.netplay.HoldsWin(false)); // no room result, and still the WIN's to hold
+	replay.netplay.Leave(LeaveReason::ReplayStopped);
+	replay.Update();
+	replay.Gone();
+
+	Machine room("synctest");
+	CHECK(room.netplay.Arm(kSeed));
+	room.Launch();
+	CHECK(room.netplay.StartSession(sfxt::netplay::SyncTestSeat{1}, &why));
+	room.netplay.OfferRematch(true);
+	CHECK(room.netplay.HoldsWin(true));   // the result the room took
+	CHECK(!room.netplay.HoldsWin(false)); // no result: a room match leaves at its WIN as it did before a rematch
+	room.netplay.Leave(LeaveReason::Aborted);
+	room.Update();
+	room.Gone();
+}
+
 // The replay's header as RoomBattle's recording writes it: the launch both machines made (the seed in it), the copy.
 sfxt::replay::Header ReplayHeader() {
 	sfxt::replay::Header header;
@@ -557,6 +590,7 @@ int main(int argc, char** argv) {
 		APlanWithNoRealSideIsRefused();
 		APeerThatNeverSynchronisesHoldsTheBattleUntilItIsLeft();
 		ABattleHeldForAMatchThatIsGoneLeaves();
+		AReplaysWinIsHeldWithoutARoomResult();
 	} else if (!std::strcmp(which, "match")) {
 		AWholeMatchFinishesAlikeOnBothMachines();
 	} else if (!std::strcmp(which, "failure")) {

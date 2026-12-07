@@ -186,7 +186,10 @@ differs by seat. A replay is the third role beside the fighter and the watcher.
    step answers `StepResult::Ended` and plays nothing: the end of the frames is a normal end, not a failure.
 3. **The battle side.** `NetplayBattle` arms a replay as it arms a room match (`Arm(seed)`, then
    `StartSession(ReplaySeat)` once its battle has loaded); its phases are unchanged, its result is taken on the frame it
-   is played. On `Ended` the battle leaves (`LeaveReason::ReplayEnded`): a finished match's file holds the outro to the
+   is played. The replay's WIN is the recording's to hold: `RoomBattle::Holding` (through `NetplayBattle::HoldsWin`)
+   stands on the replay seat with the prompt open although no room result exists, so the recorded asking frames reach
+   their End and the recorded Restart goes in instead of the battle leaving at the first finished frame. On `Ended` the
+   battle leaves (`LeaveReason::ReplayEnded`): a finished match's file holds the outro to the
    battle's end, an ended-early file stops where its frames stop, and the match flow takes the game back to the menu.
    The ending is `Finished` when the result was played, `Left` otherwise.
 4. **The copy check.** `replay::Unplayable(replay, here)` refuses before anything is armed, with the reason a player
