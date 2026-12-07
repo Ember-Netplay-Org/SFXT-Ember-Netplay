@@ -188,4 +188,5 @@ as before.
 The Restart's Request is expected to be taken by the same frame's System update (the post is synchronous and the
 RequestStrategy is serviced in that update). The post is edge-triggered once per game (`RematchPrompt::Restarted`, undone
 by a load that restores before the posting frame), so a lab run's logs should show one "game %d starts at frame" line per
-game; a pair that never went on shows none. The replay crossing a restart is covered by the fake battle's playback test.
+game; a pair that never went on shows none. The edge and its rollback are covered by the fake battle's test, and a
+battle's several games by the replay recorder's.
