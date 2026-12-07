@@ -218,8 +218,8 @@ public:
 		}
 		// A text field owns Enter and the arrows while it is active (as SfxtShell's key handlers gate them), so the menu
 		// did not move then: the navigation latch skips its keyboard bits.
-		const bool keyboardLast = navigation_.Note(
-			sfxt::devices::MenuNavigationBits(sf4e::ui::KeyboardMenuBits(), ImGui::GetIO().WantTextInput), PadMenuBits());
+		navigation_.Note(sfxt::devices::MenuNavigationBits(sf4e::ui::KeyboardMenuBits(), ImGui::GetIO().WantTextInput), PadMenuBits());
+		const bool keyboardLast = navigation_.Keyboard();
 		const sfxt::devices::MenuDevice chosen = sfxt::devices::ChooseMenuDevice(
 			keyboardLast, sfxt::pads::PressedLast(), std::span<const sfxt::devices::MenuPad>(menuPads.data(), count));
 		if (std::holds_alternative<sfxt::devices::Keyboard>(chosen)) return Keyboard();
