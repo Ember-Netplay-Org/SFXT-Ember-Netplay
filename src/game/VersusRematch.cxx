@@ -39,8 +39,8 @@ bool BattleFinished(void* system)
 
 bool PostBattleRestart(void* system, const BattleAddresses& addresses)
 {
-	const std::uintptr_t vftable = reinterpret_cast<std::uintptr_t>(Resolve(addresses.objects.systemMessage.va, MainImage()));
 	if (!system || !addresses.objects.systemMessage.Present()) return false;
+	const std::uintptr_t vftable = reinterpret_cast<std::uintptr_t>(Resolve(addresses.objects.systemMessage.va, MainImage()));
 	SystemMessage message{};
 	message.vftable = reinterpret_cast<void*>(vftable);
 	std::memcpy(message.text, "Restart", 7);
