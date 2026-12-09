@@ -125,7 +125,8 @@ inline constexpr SlotRows kSlots[] = {
 };
 // The point alone, as a player of one fighter's slot (a table of pairs).
 inline constexpr SlotRows kOneFighter[] = {
-	{Slot::Point, "slot-point", "point", "point-costume", "point-colour", "point-customize", &picks::SfxtTeam::point, words::kYourFighter, "YOU"},
+	{Slot::Point, "slot-point", "point", "point-costume", "point-colour", "point-customize", "point-gems", &picks::SfxtTeam::point,
+		words::kYourFighter, "YOU"},
 };
 // The slots the player fills: the team's two, or the one fighter they play at a table of pairs.
 inline std::span<const SlotRows> SlotsPlayed(bool oneFighter) {

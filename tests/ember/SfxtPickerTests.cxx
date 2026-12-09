@@ -281,13 +281,13 @@ TEST_CASE("at a table of pairs the player picks one fighter: the point alone, sa
 	sf4e::ui::MenuNavigation nav;
 	PickerState state;
 	Open(SelectionStart::Board, pick, nav, state);
-	const Outcome outcome = Answer(Activate(Card("GUL")), kBoard, nav, state, pick, rights, {});
+	const Outcome outcome = Answer(Activate(Card("GUL")), kBoard, nav, state, pick, rights, {}, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK(outcome.store->team.point.id == Id("GUL"));
 	CHECK(state.marked == Slot::Point);
 	CHECK(nav.Screen() == kTeam);
 	// The team page lists that fighter's rows alone.
-	for (const MenuEntry& row : TeamRows(*outcome.store, rights)) CHECK(SlotOfRow(row.id) != std::optional<Slot>(Slot::Partner));
+	for (const MenuEntry& row : TeamRows(*outcome.store, rights, kGemRows)) CHECK(SlotOfRow(row.id) != std::optional<Slot>(Slot::Partner));
 }
 
 TEST_CASE("the other slot's fighter is a taken tile: Select swaps the two, each in their own look")

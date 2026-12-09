@@ -90,7 +90,9 @@ public:
 			sfxt::Log("dev mesh: match %d ended (%s%s)", ++played_, sfxt::battle::Name(ending->kind), ending->sessionStarted ? "" : ", no session");
 			if (played_ == plan_.matches) sfxt::Log("dev mesh: done");
 		}
-		(void)battle.TakeResult(); // the room's fact; the checkpoints and the "result final" line say it here
+		// The games' results and restarts are the room's facts; the checkpoints and the "result final" line say them here.
+		while (battle.TakeEvent()) {
+		}
 	}
 
 private:
