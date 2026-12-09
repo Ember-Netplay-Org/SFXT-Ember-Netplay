@@ -1,16 +1,21 @@
-SFxT Ember Netplay Beta 19 (1.0.0-beta.19) - notes for the beta group
+SFxT Ember Netplay Beta 20 (1.0.0-beta.20) - notes for the beta group
 =====================================================================
 
-Beta 19 follows Beta 18 and replaces it. Rooms of Beta 18 and Beta 19 do not meet: everyone moves to Beta 19.
+Beta 20 follows Beta 19 and replaces it. Rooms of Beta 19 and Beta 20 do not meet: everyone moves to Beta 20.
+Beta 19 has no updater, so this one update is by hand; from Beta 20 on, Ember offers the next beta itself.
 
-New in Beta 19
-- Rematch from the WIN: the Rematch choice is open as soon as the WIN screen shows, instead of after the characters'
-  closing scene. When both players choose it, the next game starts right away.
-- Fixed: a desync after the result when only one player pressed LK to skip the closing scene.
-- Looping sounds stop online: Alisa's chainsaw stance after she is hit out of it, and Pandora's sound after the round.
-- Fewer freezes on some PCs: the game no longer asks Windows about empty controller slots every few frames, which
-  on some PCs (some Wi-Fi and Bluetooth cards) froze the game for half a second now and then and showed the other
-  player a ping spike. Plugging a pad in mid-game still works; it is seen within a second.
+New in Beta 20
+- 2v2: a private room's host sets Teams to Pairs (room rules). Each side is two players, each playing one fighter of
+  the side's team, on four PCs. The top of the screen names both players of each side with their own connection, and
+  the panel under the fight shows the game of the set, the set length, the rounds and time and the gem rule. Nobody
+  can watch a table of pairs, and 2v2 matches are not saved as replays yet.
+- Updates: when a new beta is out, Ember says so at the start and on Home (News), and Update now downloads it, checks
+  it and installs it over your copy, then starts it again. Your settings, saves, DLC, colour pictures and the game's
+  patch files stay as they are.
+- Clearer messages when a room or an invite will not open because the two PCs differ: they name the SFxT Ember version,
+  the Community Fix v1.2 game files and the voice language, the three things both players must share.
+- A desync report now names the part of the game that differed (a fighter, the camera, the effects, the gems and so
+  on), so one player's report is enough to find the cause.
 
 What is in it
 - Rollback netplay: a match is the game's own Versus, both teams, costumes and colours, the stage and its floors,
