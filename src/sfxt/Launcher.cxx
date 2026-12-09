@@ -696,7 +696,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	if (!renderPage.empty()) return RenderPage(renderPage, renderPng, renderWidth, renderHeight, sfxt::gamechoice::FolderOf(named), check);
 	// What this launcher starts finds the package's libraries along the PATH it inherits, first of all: the game resolves
 	// the sidecar's own imports (fmt, spdlog, zlib1) from its folder and PATH, not from the sidecar's, and Updater.exe runs
-	// from a copy in %TEMP% (SfxtLauncherUpdates.hxx) and imports zlib1 and the Visual C++ runtime the package carries.
+	// from a copy in %TEMP% (SfxtLauncherUpdates.hxx) and imports the Visual C++ runtime the package carries.
 	std::string path = std::string(dll, strrchr(dll, '\\') - dll) + ";";
 	if (const char* old = getenv("PATH")) path += old;
 	SetEnvironmentVariableA("PATH", path.c_str());

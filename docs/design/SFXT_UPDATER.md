@@ -63,11 +63,11 @@ that way. Start in the window goes on to an ordinary start.
   `dlc`, `SFxTEmber\`) is in no manifest, so the updater never touches it. The build names the inventory to the library
   (`EMBER_PACKAGE_INVENTORY`, `CMakeLists.txt`); the package carries it too, because an installed updater reads a newer
   package's own list for the files that package adds.
-- **Updater.exe's libraries.** SFxT Ember builds x86 against vcpkg's DLLs, so Updater.exe imports `zlib1.dll` and the
-  Visual C++ runtime the package carries, as SF4 Ember's x86 Updater.exe does. It runs from a copy in `%TEMP%`, and finds
-  them along PATH: the launcher puts its folder first on the PATH of everything it starts (it did so for the game
-  already; it now does so before the Updates window), as SF4 Ember's launcher does (`install::ConfigureDllSearch`). An
-  update replaces a loaded `zlib1.dll` by renaming it, as for SF4 Ember.
+- **Updater.exe's libraries.** Updater.exe imports Windows' own DLLs and the Visual C++ runtime (`MSVCP140.dll`,
+  `VCRUNTIME140.dll`), nothing of vcpkg's (checked with `llvm-readobj --coff-imports`). A PC without the x86 runtime
+  installed has it only in the package, and Updater.exe runs from a copy in `%TEMP%`, so it finds the runtime along
+  PATH: the launcher puts its folder first on the PATH of everything it starts (it did so for the game already; it now
+  does so before the Updates window), as SF4 Ember's launcher does (`install::ConfigureDllSearch`).
 - **The icon** is one resource, `src/sfxt/Icon.rc`, number 101 (the number the library's windows load), in the launcher
   and Updater.exe. Updater.exe's version resource is `sfxt_version_resource`'s, as xlive.dll's and the sidecar's.
 
@@ -86,12 +86,34 @@ that way. Start in the window goes on to an ordinary start.
   asset its digest. The tag must stay `v<x.y.z>[-beta.<n>]` and the zip's name `sfxt-ember-<version>.zip`, or the check
   finds nothing.
 
-## What is unproven
+## What is proven, and what is not
+
+Proven before publishing (2026-12-08, the laptop's cross build under Wine; `notes\sfxt\UPDATER-PROGRESS.md`):
+
+- the tests: `SfxtUpdates` (the repository and channel, a release list as the check reads it, the launcher's update
+  options as the game writes them, the package files allowed, the update words in five languages) with the rest of
+  SFxT's suite, and the library's updater tests that run under Wine (`EmberUpdate`, `UpdatePolicy`, `UpdaterRun`) at
+  the library commit SFxT builds on;
+- `scripts/package.ps1` on a real build: the folder passes the updater's rules, and the zip passes the library's
+  download check (extractor and rules) with its refusal fixtures;
+- Updater.exe, run from a copy outside the install with the install's folder on PATH, installs a next package over an
+  installed one: the changed file replaced, the new file its own inventory declares installed, the dropped file
+  removed, the manifest and inventory the next version's, no journal left, and the player's files (`SFxTEmber\`,
+  `sfxt.env`, `SfxtSidecar.run.dll`, `patch\overlay`, `dlc`, a custom colour's picture) untouched. A package with a
+  file no inventory names is refused.
+
+Not proven:
 
 - **Beta 19 players update by hand once.** Beta 19's game has the check and the prompt but an empty repository, and its
   package has no Updater.exe; only a player already on an updater build (Beta 20 on) is offered the next one. The first
   in-game update anyone sees is Beta 20 to Beta 21.
-- **No in-game update has run end to end against GitHub.** That needs a published release newer than the installed
-  one. The proofs before publishing are the tests (`SfxtUpdates`, the library's updater tests), the package script's
-  checks, and Updater.exe installing one local package over another under Wine (`notes\sfxt\UPDATER-PROGRESS.md`).
-- **The Updates window has not been seen in the game's own flow on Windows**; the launcher half was tested under Wine.
+- **No update has run end to end against GitHub**, from the prompt through the download to the restart: that needs a
+  published release newer than the installed one.
+- **The Updates window has not been seen** (no shot: SFxT has no render pipeline for the library's window, and the
+  laptop's display was another job's), nor has Updater.exe's restart of the launcher run (the proof used `-NoRestart`).
+- **The library's `windows_host` updater tests** (`PackageInstaller`'s recovery fixtures, `UpdaterDownloadValidation`
+  under Windows PowerShell) need Windows itself and did not run: no Windows PC was free. This work changes nothing in
+  the library. The download check's script did run, under pwsh, on SFxT's zip with SFxT's validator
+  (`scripts/package.ps1`).
+- **The runtime on PATH is unproven on a PC without the Visual C++ runtime**: Wine has its own, so the Wine run finds
+  it either way.

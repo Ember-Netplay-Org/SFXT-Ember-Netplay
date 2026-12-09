@@ -8,9 +8,9 @@
 // window (the library's ui/RecoverySurface) checks again, downloads, verifies and hands the package to Updater.exe, which
 // waits for this launcher to end, installs it and starts the launcher again, so the next start is the new version's. An
 // update that stopped part way is finished or undone before any start. Updater.exe runs from a copy in %TEMP% and finds the
-// package's libraries along the PATH the launcher gives it (Launcher.cxx), as SF4 Ember's does.
+// Visual C++ runtime the package carries along the PATH the launcher gives it (Launcher.cxx), as SF4 Ember's does.
 //
-// The options are read here (pure, tested without Windows); the window and the waits are SfxtLauncherUpdates.cxx.
+// The options are read here (pure; tests/launcher/updates_test.cxx); the window and the waits are SfxtLauncherUpdates.cxx.
 
 #include <cstdlib>
 #include <functional>
