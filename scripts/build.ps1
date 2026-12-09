@@ -228,7 +228,7 @@ $toolchain = if ($IsWindows) {
         linker = "$(& (Join-Path $env:SF4E_LLVM_BIN 'lld-link') --version | Select-Object -First 1)".Trim()
         splat = "xwin $((Get-Content -LiteralPath (Join-Path $env:SF4E_XWIN '.xwin-version') -Raw).Trim())" }
 }
-$binaryNames = @('sfxt/SfxtLauncher.exe', 'sfxt/SfxtSidecar.dll', 'sfxt/SfxtPatch.exe', 'sfxt/xlive.dll')
+$binaryNames = @('sfxt/SfxtLauncher.exe', 'sfxt/SfxtSidecar.dll', 'sfxt/SfxtPatch.exe', 'sfxt/xlive.dll', 'sfxt/Updater.exe', 'sfxt_package_check.exe')
 $receipt = [ordered]@{
     schema = 1
     product = 'SFxT Ember'

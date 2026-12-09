@@ -60,7 +60,10 @@ set(EMBER_APP_VERSION "${SFXT_EMBER_VERSION}")
 # SFxT's own bridge, for linked accounts, public rooms and rankings (docs/design/PUBLIC_ROOMS.md: the VPS kit that runs
 # it). A lab build may name a local one, -DEMBER_SERVICE=http://127.0.0.1:<port> (that document's "Testing").
 set(EMBER_SERVICE "https://sfxt-bridge.embernetplay.link" CACHE STRING "Origin of SFxT Ember's bridge")
-# EXCLUDE_FROM_ALL: what SFxT links is built with it; the library's runtime, launcher and updater are not SFxT's yet.
+# SFxT Ember's package, by which the library's updater, update check and package rules judge a package
+# (cmake/sfxt_82_updater.cmake, docs/design/SFXT_UPDATER.md).
+set(EMBER_PACKAGE_INVENTORY "${CMAKE_CURRENT_SOURCE_DIR}/src/ember/PackageInventory.inc" CACHE FILEPATH "" FORCE)
+# EXCLUDE_FROM_ALL: what SFxT links is built with it; the library's own launcher program is SF4's (SFxT's is src/sfxt).
 add_subdirectory("${SFXT_EMBER_ROOT}/cmake/ember-library" "${CMAKE_BINARY_DIR}/ember" EXCLUDE_FROM_ALL)
 # The library's headers as <common/...>, <netplay/...>, <ui/...> and by file name from common/, for what includes them
 # without linking the library, and for the sources that pick a library header by its file name.

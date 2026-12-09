@@ -1,4 +1,0 @@
-// The launcher's icon: the SFxT Ember mark (assets/brand, package DECK), 16 to 256 px. The first icon group is the
-// one Explorer, the taskbar, the Start menu and the installer's shortcuts show. The brand folder is on the resource
-// compiler's include path (cmake/sfxt_30_xlive_dll.cmake).
-1 ICON "sfxt-ember.ico"

@@ -47,6 +47,7 @@ $pairs = [ordered]@{
 	'sfxt/SfxtLauncher.exe' = @{ binary = Join-Path $BuildDir 'sfxt/SfxtLauncher.exe' }
 	'sfxt/SfxtSidecar.dll'  = @{ binary = Join-Path $BuildDir 'sfxt/SfxtSidecar.dll' }
 	'sfxt/xlive.dll'        = @{ binary = Join-Path $BuildDir 'sfxt/xlive.dll' }
+	'sfxt/Updater.exe'      = @{ binary = Join-Path $BuildDir 'sfxt/Updater.exe' }
 	'sf4-net.exe'           = @{ binary = Join-Path $HelperDir 'sf4-net-target/x86_64-pc-windows-msvc/release/sf4-net.exe' }
 	'GGPO.dll'              = @{ binary = Join-Path $vcpkg 'bin/GGPO.dll'; pdb = Join-Path $vcpkg 'lib/GGPO.pdb' }
 }
