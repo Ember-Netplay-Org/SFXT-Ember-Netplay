@@ -52,7 +52,6 @@
 #include "sf4e/sf4e__GameAdapter.hxx"
 #include "sf4e/sf4e__RuntimeEvents.hxx"
 
-#include <array>
 #include <atomic>
 #include <filesystem>
 #include <memory>
@@ -167,7 +166,7 @@ private:
 	sf4e::MatchTelemetry telemetry_;
 	// Each other fighter's round trip at the last telemetry poll, by GGPO player (Rift::pingByPlayer), for the HUD's
 	// own link per fighter (LinkSample::seats).
-	std::array<int, sfxt::netplay::kMaxMachines> seatPings_ = {-1, -1, -1, -1};
+	decltype(sfxt::netplay::RollbackSession::Rift::pingByPlayer) seatPings_ = sfxt::netplay::RollbackSession::Rift{}.pingByPlayer;
 	ReplayRecording replay_;
 	ReplayPlayback playback_;
 };
