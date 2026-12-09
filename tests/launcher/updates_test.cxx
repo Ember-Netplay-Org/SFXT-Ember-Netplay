@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cwchar>
 #include <string>
 #include <vector>
 
@@ -105,18 +106,23 @@ void TheLauncherReadsTheGamesUpdateOptions() {
 	CHECK(!ParseInstallOffer(after.offer));
 }
 
+void AllowedIs(const wchar_t* path, bool allowed) {
+	if (sf4e::package::IsAllowed(path) != allowed) std::fwprintf(stderr, L"%ls %ls\n", allowed ? L"refused" : L"allowed", path);
+	CHECK(sf4e::package::IsAllowed(path) == allowed);
+}
+
 // What of a package the updater takes beyond the inventory's list: the costumes' own pictures by their names, and the
 // library's button prompts and flags; nothing else in their folders, which is the player's.
 void ThePackageAllowsSfxtEmbersPictures() {
 	for (const wchar_t* path : {L"assets\\looks\\RYU-1.png", L"assets\\looks\\KAZ-3.cut.png", L"assets\\looks\\CMY-2.png",
 			L"assets\\input\\xbox_a.png", L"assets\\flags\\flags.json", L"Updater.exe", L"PackageInventory.inc", L"patch\\manifest.json"}) {
-		CHECK(sf4e::package::IsAllowed(path) || (std::fwprintf(stderr, L"refused %ls\n", path), false));
+		AllowedIs(path, true);
 	}
 	for (const wchar_t* path : {L"assets\\looks\\RYU-4.png", L"assets\\looks\\ryu-1.png", L"assets\\looks\\RYU-1.jpg",
 			L"assets\\looks\\c1\\RYU-1.png", L"assets\\looks\\RYU-1-c2-00000000000000000000.png",
 			L"assets\\looks\\mine.png", L"assets\\looks\\.png", L"assets\\selection\\RYU\\portrait.png", L"SfxtSidecar.run.dll",
 			L"sfxt.env", L"..\\SFTK.exe", L"\\Windows\\x.dll"}) {
-		CHECK(!sf4e::package::IsAllowed(path) || (std::fwprintf(stderr, L"allowed %ls\n", path), false));
+		AllowedIs(path, false);
 	}
 }
 

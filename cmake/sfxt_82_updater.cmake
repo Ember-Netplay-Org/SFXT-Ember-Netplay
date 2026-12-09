@@ -9,13 +9,15 @@
 #   - Updater.exe: the library's updater (ember_updater) under SFxT Ember's product, with the launcher's icon (Icon.rc)
 #     and a version of its own;
 #   - sfxt_package_check.exe: the updater's own package rules, for scripts/package.ps1.
-add_library(sfxt_package_files STATIC "${SFXT_EMBER_DIR}/SfxtPackageFiles.cxx")
+# An object library: its object goes into each program that links it, so Updater.exe, whose code is otherwise all
+# ember_updater's archive, has an object of its own to bring the C runtime its entry point is in.
+add_library(sfxt_package_files OBJECT "${SFXT_EMBER_DIR}/SfxtPackageFiles.cxx")
 target_link_libraries(sfxt_package_files PRIVATE sfxt_look_stamp sfxt_ember_headers)
 target_compile_options(sfxt_package_files PRIVATE /W4 /WX /permissive- "/d1trimfile:${SFXT_SOURCE_ROOT}")
 target_link_libraries(sfxt_ember PRIVATE sfxt_package_files)
 
 target_sources(sfxt_launcher_window PRIVATE "${SFXT_EMBER_DIR}/SfxtLauncherUpdates.cxx" "${SFXT_EMBER_ROOT}/src/ui/RecoverySurface.cxx")
-target_link_libraries(sfxt_launcher_window PUBLIC ember_d3d9_art sfxt_package_files)
+target_link_libraries(sfxt_launcher_window PRIVATE ember_d3d9_art sfxt_package_files)
 
 # A Windows program, as SF4 Ember's: its progress window is all a player sees. Its entry, wmain, is ember_updater's.
 add_executable(SfxtUpdater WIN32 "${SFXT_SRC}/Icon.rc")
