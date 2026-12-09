@@ -287,6 +287,8 @@ void CountsToTheFirstDrop()
 	CHECK(!mesh.Session(0).Failed());
 	// P3 went quiet at 3 s and is dropped near 11 s: about 4.5 s left. P2's countdown would be near 1.5 s.
 	CHECK(link.disconnectCountdownMs > 3500);
+	// The HUD's own link per fighter: P3 (GGPO player 2) still interrupted, P2 back.
+	CHECK(link.interrupted[2] && !link.interrupted[1] && !link.interrupted[3]);
 	std::printf("stagger: P1's countdown %d ms at 6.5 s, P3 cut at 3 s\n", link.disconnectCountdownMs);
 }
 

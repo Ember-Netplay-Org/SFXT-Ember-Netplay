@@ -183,7 +183,7 @@ void ReplayRecording::Session(const sfxt::netplay::Seat& seat)
 	session.side = fighter->Side();
 	session.inputDelay = fighter->inputDelay;
 	if (const auto& netplay = ember::RuntimeSession::netplay) {
-		for (std::size_t side = 0; side < 2; ++side) session.names[side] = netplay->matchSides[side].name;
+		for (std::size_t side = 0; side < 2; ++side) session.names[side] = netplay->matchSeats[side].name;
 	}
 	recorder_.Session(session);
 }

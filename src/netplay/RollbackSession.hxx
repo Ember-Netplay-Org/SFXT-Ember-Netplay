@@ -87,6 +87,7 @@
 
 #include <ggponet.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -123,10 +124,13 @@ public:
 	};
 	// GGPO's time-sync view of the other machines: how many frames each side
 	// sees itself behind the other (FramePacer's rift), and the round trip; with
-	// more than one other machine, their mean and the longest round trip.
+	// more than one other machine, their mean and the longest round trip. Each
+	// other fighter's own round trip too, by GGPO player (-1 for this machine's
+	// and any not read).
 	struct Rift {
 		double localFramesBehind = 0, remoteFramesBehind = 0;
 		int pingMs = -1;
+		std::array<int, kMaxMachines> pingByPlayer = {-1, -1, -1, -1};
 	};
 	// The link as the library's HUD reads it (LinkSample).
 	struct Link {
@@ -135,6 +139,7 @@ public:
 		int disconnectCountdownMs = -1; // while warned: time until GGPO drops the peer first interrupted
 		int appliedDelay = -1;          // the input delay GGPO took, -1 when it refused it (or the seat has none)
 		int pingMs = -1;
+		std::array<bool, kMaxMachines> interrupted{}; // by GGPO player: the fighters whose link is interrupted now
 	};
 	struct Stats {
 		std::uint64_t advanced = 0;    // frames Step played
@@ -290,6 +295,8 @@ private:
 		virtual void Closed() const {}
 		// Readings a seat without them answers with none.
 		virtual std::optional<Rift> ReadRift() const { return std::nullopt; }
+		// By GGPO player: the fighters whose link GGPO reports interrupted and not yet resumed.
+		virtual std::array<bool, kMaxMachines> Interrupted() const { return {}; }
 		virtual int AppliedDelay() const { return -1; }
 		virtual int Backlog() const { return -1; }
 		virtual std::optional<CatchUp> Catching() const { return std::nullopt; }

@@ -357,6 +357,7 @@ RollbackSession::Link RollbackSession::LinkState() const
 		run_.disconnectTimeoutMs, static_cast<std::uint32_t>(NowMs()));
 	link.appliedDelay = role_->AppliedDelay();
 	if (const std::optional<Rift> rift = ReadRift()) link.pingMs = rift->pingMs;
+	link.interrupted = role_->Interrupted();
 	return link;
 }
 

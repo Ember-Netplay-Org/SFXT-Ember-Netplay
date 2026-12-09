@@ -195,12 +195,19 @@ public:
 			mean.localFramesBehind += stats.timesync.local_frames_behind;
 			mean.remoteFramesBehind += stats.timesync.remote_frames_behind;
 			mean.pingMs = (std::max)(mean.pingMs, stats.network.ping);
+			mean.pingByPlayer[static_cast<std::size_t>(p)] = stats.network.ping;
 			++read;
 		}
 		if (!read) return std::nullopt;
 		mean.localFramesBehind /= read;
 		mean.remoteFramesBehind /= read;
 		return mean;
+	}
+	std::array<bool, kMaxMachines> Interrupted() const override
+	{
+		std::array<bool, kMaxMachines> interrupted{};
+		for (std::size_t p = 0; p < kMaxMachines; ++p) interrupted[p] = open_[p].has_value();
+		return interrupted;
 	}
 	int AppliedDelay() const override { return appliedDelay_; }
 	std::size_t ServedWatchers() const override { return watchers_.Count(); }

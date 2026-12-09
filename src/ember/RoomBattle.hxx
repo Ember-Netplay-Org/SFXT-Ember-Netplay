@@ -52,6 +52,7 @@
 #include "sf4e/sf4e__GameAdapter.hxx"
 #include "sf4e/sf4e__RuntimeEvents.hxx"
 
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <memory>
@@ -164,6 +165,9 @@ private:
 	unsigned gamesInPlace_ = 0;                            // the games of this battle the room heard
 	bool rematchAvailable_ = false;                        // the game's Restart address row is in this exe
 	sf4e::MatchTelemetry telemetry_;
+	// Each other fighter's round trip at the last telemetry poll, by GGPO player (Rift::pingByPlayer), for the HUD's
+	// own link per fighter (LinkSample::seats).
+	std::array<int, sfxt::netplay::kMaxMachines> seatPings_ = {-1, -1, -1, -1};
 	ReplayRecording replay_;
 	ReplayPlayback playback_;
 };

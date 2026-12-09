@@ -374,6 +374,9 @@ ember::game::LinkSample RoomBattle::Sample() const {
 	sample.disconnectCountdownMs = DisconnectCountdownMs();
 	sample.pingMs = telemetry_.Ping(GetTickCount64());
 	sample.appliedDelay = link.appliedDelay;
+	// GGPO's players are the match's seats in order (the room's TableSeats), so each fighter's own link is its seat's.
+	static_assert(sfxt::netplay::kMaxMachines == sf4e::MaxMatchSeats);
+	for (std::size_t seat = 0; seat < sf4e::MaxMatchSeats; ++seat) sample.seats[seat] = {seatPings_[seat], link.interrupted[seat]};
 	const sfxt::netplay::WatcherSeat* watcher = Watched();
 	sample.localFighter = !watcher;
 	if (watcher) {
@@ -406,6 +409,7 @@ void RoomBattle::PollTelemetry() {
 	if (!telemetry_.PollDue(now)) return;
 	const std::optional<sfxt::netplay::RollbackSession::Rift> rift = session->LinkState().warning ? std::nullopt : session->ReadRift();
 	telemetry_.Sample(now, rift ? rift->pingMs : -1);
+	seatPings_ = rift ? rift->pingByPlayer : sfxt::netplay::RollbackSession::Rift{}.pingByPlayer;
 }
 
 std::size_t RoomBattle::SpectatorStreams() const {
