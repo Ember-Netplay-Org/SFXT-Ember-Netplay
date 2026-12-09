@@ -32,13 +32,13 @@ msgid "runtime.open_shortcut"
 msgstr "SFxT Ember  /  F10 or Start"
 
 msgid "runtime.build_mismatch"
-msgstr "Build mismatch. Both players must use the same SFxT Ember build and the same game data."
+msgstr "Your games do not match. Both players need the same SFxT Ember version, the Community Fix v1.2 game files (not the Steam version alone) and the same voice language."
 
 msgid "runtime.room_join_failed"
-msgstr "Could not join the room. Check the invitation and that both players use the same SFxT Ember build."
+msgstr "Could not join the room. Check the invitation, and that both players use the same SFxT Ember version and the Community Fix v1.2 game files."
 
 msgid "runtime.invite_other_build"
-msgstr "The host is on a different SFxT Ember build. Both players need the same version and game data."
+msgstr "The host's game does not match yours. Both players need the same SFxT Ember version, the Community Fix v1.2 game files (not the Steam version alone) and the same voice language."
 
 msgid "home.offline_detail"
 msgstr "Versus, Arcade and the game's other offline modes."
