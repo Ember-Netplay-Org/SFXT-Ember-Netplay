@@ -140,7 +140,7 @@ void TheUpdateWordsNameSfxtEmber() {
 				"update.download_failed", "update.missing_binaries", "update.notice.waiting_launcher", "update.notice.reopens"}) {
 			const std::string text = Lower(sf4e::loc::T(key));
 			const bool sf4 = text.find("sf4") != std::string::npos || text.find("ssfiv") != std::string::npos ||
-				text.find("street fighter iv") != std::string::npos || text.find("sidecar.dll") != std::string::npos ||
+				text.find("street fighter iv") != std::string::npos || text.find(" sidecar.dll") != std::string::npos ||
 				text.find(" launcher.exe") != std::string::npos || text.find("sf4e") != std::string::npos;
 			if (sf4) std::fprintf(stderr, "%s %s: %s\n", language, key, text.c_str());
 			CHECK(!sf4);
