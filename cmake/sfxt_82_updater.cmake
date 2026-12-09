@@ -16,8 +16,12 @@ target_link_libraries(sfxt_package_files PRIVATE sfxt_look_stamp sfxt_ember_head
 target_compile_options(sfxt_package_files PRIVATE /W4 /WX /permissive- "/d1trimfile:${SFXT_SOURCE_ROOT}")
 target_link_libraries(sfxt_ember PRIVATE sfxt_package_files)
 
+# The system libraries the library's update code imports (its install paths, release client and package hashes), which
+# ember_neutral leaves to the program that links it, as the library's ember_launcher and ember_updater name them.
+set(SFXT_UPDATE_IMPORTS pathcch shlwapi bcrypt)
+
 target_sources(sfxt_launcher_window PRIVATE "${SFXT_EMBER_DIR}/SfxtLauncherUpdates.cxx" "${SFXT_EMBER_ROOT}/src/ui/RecoverySurface.cxx")
-target_link_libraries(sfxt_launcher_window PRIVATE ember_d3d9_art sfxt_package_files)
+target_link_libraries(sfxt_launcher_window PRIVATE ember_d3d9_art sfxt_package_files ${SFXT_UPDATE_IMPORTS})
 
 # A Windows program, as SF4 Ember's: its progress window is all a player sees. Its entry, wmain, is ember_updater's.
 add_executable(SfxtUpdater WIN32 "${SFXT_SRC}/Icon.rc")
@@ -30,5 +34,6 @@ target_link_libraries(SfxtUpdater PRIVATE ember_updater sfxt_ember_product sfxt_
 add_dependencies(SfxtLauncher SfxtUpdater)
 
 add_executable(sfxt_package_check "${SFXT_SRC}/PackageCheck.cxx")
-target_link_libraries(sfxt_package_check PRIVATE ember_neutral sfxt_ember_product sfxt_package_files sfxt_ember_headers)
+target_link_libraries(sfxt_package_check PRIVATE ember_neutral sfxt_ember_product sfxt_package_files sfxt_ember_headers
+    ${SFXT_UPDATE_IMPORTS})
 target_compile_options(sfxt_package_check PRIVATE /W4 /WX /permissive- "/d1trimfile:${SFXT_SOURCE_ROOT}")
