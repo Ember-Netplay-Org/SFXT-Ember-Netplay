@@ -27,8 +27,13 @@
 // Fast boot (FAST_BOOT.md, default on): the game goes straight to the main menu. --fast-boot on|off saves the player's
 // choice as SFXT_FAST_BOOT=1|0 in sfxt.env beside the launcher, for this start and the next ones.
 //
+// Updates (src/ember/SfxtLauncherUpdates.hxx, docs/design/SFXT_UPDATER.md): the game's Update now and Updater.exe start the
+// launcher with the library's update options, which open Ember's Updates window before anything else; before each start an
+// update that stopped part way is finished or undone.
+//
 // SfxtLauncher.exe [--game <folder>|<SFTK.exe> [--remember-game]] [--choose-game] [--patch-reference <folder>] [--no-patch]
 //                  [--fast-boot on|off] [--render-page <page> <png>]
+//                  [--updates [--update-error] [--locale <tag>] [--install-offer <channel> <tag> <sha256>] [--wait-pid <id>]]
 //   --remember-game  keeps the --game folder as the player's choice (without it --game is for this start only)
 //   --choose-game    opens the folder page first, to change the remembered folder
 //   --render-page    draws one of the launcher's pages into a PNG and ends (docs/guides/DEV_SWITCHES.md)
@@ -73,6 +78,7 @@
 #include "patch/Patch.hxx"
 #include "DropInCore.hxx"
 #include "ember/SfxtBackdrop.hxx"
+#include "ember/SfxtLauncherUpdates.hxx"
 #include "ember/SfxtLauncherWindow.hxx"
 #include "common/ReleaseVersion.hxx"
 #include "netplay/SettingsStore.hxx"
@@ -88,6 +94,7 @@ namespace {
 
 namespace gc = sfxt::gamecheck;
 namespace window = sfxte::launcherwindow;
+namespace launcherupdates = sfxte::launcherupdates;
 constexpr const wchar_t* kGameExe = sfxt::gamechoice::kGameExe;
 
 FILE* g_log;
@@ -664,6 +671,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 	Launch launch{self, g_dataDir};
 	bool rememberGame = false, chooseGame = false;
+	launcherupdates::Request updates;
 	const char* fastBoot = nullptr; // --fast-boot: "1" or "0" for sfxt.env
 	for (int i = 1; i < argc; i++) {
 		if (!wcscmp(argv[i], L"--patch-reference")) launch.reference = i + 1 < argc ? argv[++i] : L"";
@@ -679,18 +687,29 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		else if (!wcscmp(argv[i], sfxt::launcherlinks::kJoinLinkOption)) joinUri = i + 1 < argc ? sfxt::patch::Narrow(argv[++i]) : std::string();
 		else if (!wcscmp(argv[i], L"--render-page") && i + 2 < argc) renderPage = sfxt::patch::Narrow(argv[++i]), renderPng = argv[++i];
 		else if (!wcscmp(argv[i], L"--render-size") && i + 1 < argc) swscanf_s(argv[++i], L"%dx%d", &renderWidth, &renderHeight);
-		else named = wcscmp(argv[i], L"--game") ? argv[i] : i + 1 < argc ? argv[++i] : L"";
+		else if (!launcherupdates::ReadOption(argc, argv, i, updates)) named = wcscmp(argv[i], L"--game") ? argv[i] : i + 1 < argc ? argv[++i] : L"";
 	}
 	sfxt::patch::Manifest manifest;
 	std::string manifestError;
 	const bool haveManifest = sfxt::patch::LoadManifest(launch.self + L"patch\\manifest.json", manifest, manifestError);
 	const window::CheckFolder check = [&](const std::wstring& folder) { return CheckFolder(folder, haveManifest ? &manifest : nullptr); };
 	if (!renderPage.empty()) return RenderPage(renderPage, renderPng, renderWidth, renderHeight, sfxt::gamechoice::FolderOf(named), check);
+	// What this launcher starts finds the package's libraries along the PATH it inherits, first of all: the game resolves
+	// the sidecar's own imports (fmt, spdlog, zlib1) from its folder and PATH, not from the sidecar's, and Updater.exe runs
+	// from a copy in %TEMP% (SfxtLauncherUpdates.hxx) and imports zlib1 and the Visual C++ runtime the package carries.
+	std::string path = std::string(dll, strrchr(dll, '\\') - dll) + ";";
+	if (const char* old = getenv("PATH")) path += old;
+	SetEnvironmentVariableA("PATH", path.c_str());
+	const launcherupdates::Log logLine = [](const std::string& line) { Log(L"%hs", line.c_str()); };
+	// The Updates window comes first: the game that asked for it is still closing. Only Start goes on to a start.
+	if (updates.open)
+		if (const std::optional<int> ended = launcherupdates::OpenUpdates(updates, logLine)) return *ended;
 
 	const sf4e::launch_link::Link link = ReadLaunchLink(joinUri);
 	const bool severalGames = xlive::SeveralGamesMeant(Environment(L"SFXT_INSTANCE").c_str());
 	if (const std::optional<int> stopped = ClaimTheGame(link, severalGames)) return *stopped;
 	PassOnLaunchLink(link, severalGames);
+	if (const std::optional<int> ended = launcherupdates::FinishInterruptedUpdate(logLine)) return *ended;
 	char built[MAX_PATH];
 	strcpy_s(built, dll);
 	strcat_s(built, "SfxtSidecar.dll");
@@ -702,11 +721,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	strcat_s(dll, "SfxtSidecar.run.dll");
 	CopyFileA(built, dll, FALSE);
 	launch.sidecar = dll;
-	// The game resolves the sidecar's own imports (fmt, spdlog, zlib1) from its folder
-	// and PATH, not from the sidecar's: put this folder first on the PATH it inherits.
-	std::string path = std::string(dll, strrchr(dll, '\\') - dll) + ";";
-	if (const char* old = getenv("PATH")) path += old;
-	SetEnvironmentVariableA("PATH", path.c_str());
 	// I11: the game's sidecar is this launcher's, so an xlive.dll in a drop-in folder (ember.ini beside it) loads none.
 	SetEnvironmentVariableW(L"SFXT_LAUNCHED", L"1");
 	// I11: the DLC packs in Ember's own dlc folder win over the install's XLiveLessNess\dlc (Content.cxx), unless set.

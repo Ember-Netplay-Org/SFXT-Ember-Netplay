@@ -83,7 +83,7 @@ public:
 		wc.lpfnWndProc = WindowProc;
 		wc.hInstance = GetModuleHandleW(nullptr);
 		wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-		wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1)); // Launcher.rc's mark
+		wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(101)); // Icon.rc's mark
 		const std::wstring windowClass = ember::WindowClassName(L"Launcher");
 		wc.lpszClassName = windowClass.c_str();
 		RegisterClassW(&wc);

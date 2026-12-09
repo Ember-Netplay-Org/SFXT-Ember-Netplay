@@ -7,10 +7,10 @@
 // always been made (assets/brand, scripts/brand/build-sfxt-brand.py); the greys, the cream text and the status tones
 // (Ready green, Pending amber, LIVE) stay Ember's. The mark is that artwork's (assets/brand/sfxt-ember-mark.rgba).
 //
-// Nothing of SFxT Ember is published: no update repository, no short-link page, no outbound link, no Discord companion
-// and no Steam game (the game is delisted; most play the community build, which has no Steam). Its bridge is SFxT's own
-// (EMBER_SERVICE, cmake), which is not deployed yet: Ember's pages that need it say it cannot be reached. Friends stay on
-// that bridge too (no account service apart), so nothing of SFxT reaches another game's bridge.
+// Its releases are the pre-releases of its own repository, which the library's updater reads (docs/design/SFXT_UPDATER.md).
+// No outbound link, no Discord companion and no Steam game (the game is delisted; most play the community build, which
+// has no Steam). Its bridge is SFxT's own (EMBER_SERVICE, cmake); friends live on the account service every Ember game
+// shares (below).
 
 #include "common/ProductIdentity.hxx"
 #include "ember/SfxtRanks.hxx"
@@ -103,8 +103,11 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 	// The site's /x page opens SFxT Ember, as /j opens SF4 Ember and /v SFV Ember (the library's server/ember-short). It must be
 	// deployed before a build with this prefix ships.
 	"https://embernetplay.link/x#",
-	// No releases: no update check is made.
-	"",
+	// SFxT Ember's betas are pre-releases v1.0.0-beta.<n> of its public repository, each with sfxt-ember-<version>.zip, whose
+	// GitHub digest the updater checks (docs/design/SFXT_UPDATER.md). Its version is a beta, so the update channel it starts
+	// on is Beta, which reads this repository and takes pre-releases. No Nightly line: that channel has no repository, and
+	// its check offers nothing and makes no request.
+	"Ember-Netplay-Org/SFXT-Ember-Netplay",
 	"",
 	"sfxt-ember-",
 	L"sfxt-ember-update-",

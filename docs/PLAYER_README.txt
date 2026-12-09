@@ -22,7 +22,9 @@ Two mistakes to avoid:
   Started, an old copy cannot join the current rooms. The launcher moves Ember's files it finds there into
   ember-old-<date and time> in the game folder; delete that folder once the game runs.
 
-Updating: extract the new zip over your Ember folder. Never copy a new version into the game folder.
+Updating: when a new beta is out, Home offers it; Update now closes the game, installs it and starts SFxT Ember again.
+Your settings and saves stay. Updating by hand still works: extract the new zip over your Ember folder. Never copy a
+new version into the game folder.
 
 The first start asks "Where is Street Fighter X Tekken?": choose the folder that holds SFTK.exe (your Complete PC Fix
 copy). The launcher checks it at once, remembers it and starts the game; Ember never picks a copy by itself. When the

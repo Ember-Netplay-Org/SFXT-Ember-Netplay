@@ -1,0 +1,5 @@
+// SFxT Ember's mark (assets/brand, package DECK), 16 to 256 px, for the launcher and Updater.exe: Explorer, the taskbar,
+// the Start menu and the installer's shortcuts show a program's first icon group, and the launcher's windows (its own
+// and the library's Updates window, ui/RecoverySurface) load it by its number, 101, as SF4 Ember's do. The brand folder
+// is on the resource compiler's include path (cmake/sfxt_30_xlive_dll.cmake, cmake/sfxt_82_updater.cmake).
+101 ICON "sfxt-ember.ico"

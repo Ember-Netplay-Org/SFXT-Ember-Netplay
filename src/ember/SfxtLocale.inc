@@ -3,6 +3,8 @@
 // points) for Ember's account points, which the shared words call BP: in SFxT, BP is the game's own Battle Points, the
 // currency of its Battle Class, and Ember's points are not that. PO text, read by the library's Localization as a layer
 // over locales/en.po; an English word here stands in every language that has none of its own (LayerProductOverlays).
+// The updater's words (the launcher's Updates window, Updater.exe's notices, the game's update messages) name SFxT Ember,
+// its game, its files and its update log where the shared words name SF4's (docs/design/SFXT_UPDATER.md).
 constexpr char kEnglish[] = R"po(msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -85,4 +87,43 @@ msgstr "Save partner"
 
 msgid "points.account_label"
 msgstr "AP"
+
+msgid "launcher.update_failed"
+msgstr "The update could not be installed. Close the game and the launcher before retrying. See %TEMP%\\sfxt-ember-update.log; the replaced files are kept in .ember-update-backups."
+
+msgid "recovery.d3d_failed"
+msgstr "The updates window could not start Direct3D 9. To update by hand, extract the new zip over your SFxT Ember folder."
+
+msgid "updates.install_detail"
+msgstr "Close Street Fighter X Tekken before installing. The package is verified before installation. Your settings, saves and replays are kept."
+
+msgid "updates.close_detail"
+msgstr "Close the updater without starting Street Fighter X Tekken. Any running operation is cancelled."
+
+msgid "updates.start_game"
+msgstr "Start Street Fighter X Tekken"
+
+msgid "updates.start_game_detail"
+msgstr "Close the updater and start Street Fighter X Tekken with SFxT Ember."
+
+msgid "services.update_prepared"
+msgstr "Update prepared. Restarting SFxT Ember..."
+
+msgid "update.no_zip_asset"
+msgstr "Latest release has no SFxT Ember ZIP asset."
+
+msgid "update.close_sf4"
+msgstr "Close Street Fighter X Tekken before installing an update."
+
+msgid "update.download_failed"
+msgstr "Download failed ({0}). Manual download: {1} (details in %TEMP%\\sfxt-ember-update.log)"
+
+msgid "update.missing_binaries"
+msgstr "Downloaded package is missing sfxt-ember-launcher.exe or SfxtSidecar.dll."
+
+msgid "update.notice.waiting_launcher"
+msgstr "Waiting for SFxT Ember to close..."
+
+msgid "update.notice.reopens"
+msgstr "SFxT Ember opens again when it is done."
 )po";

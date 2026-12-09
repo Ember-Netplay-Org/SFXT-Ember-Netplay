@@ -10,14 +10,19 @@
 #   - was configured from another checkout, or whose checkout or library checkout moved or changed since (the library's
 #     Get-SourceFingerprint, fresh), or whose binaries no longer have the receipt's hashes.
 # The package holds none of the game's files: every staged file's hash is checked against the patch manifest's list of
-# the game's files.
+# the game's files. It is checked by the updater's own rules too, as Updater.exe and the update check will judge it
+# (sfxt_package_check, src/ember/PackageInventory.inc), the folder and then the zip (the library's
+# scripts/test-updater-download-validation.ps1: the updater's extractor, then its rules), so a release a player's
+# updater would refuse is never made (docs/design/SFXT_UPDATER.md).
 #
-# The package folder (the one list of what is in it is $layout below):
+# The package folder (the one list of what is in it is $layout below, and the updater's is src/ember/PackageInventory.inc):
 #   sfxt-ember-launcher.exe   starts the game (--game <folder>) with the sidecar in it; nothing is put in the game's folder
+#   Updater.exe               installs an update the launcher's Updates window downloaded and verified
 #   SfxtSidecar.dll xlive.dll sf4-net.exe   the sidecar, Ember's offline xlive.dll, Ember's network helper (x64)
 #   GGPO.dll fmt.dll spdlog.dll zlib1.dll   the build's own libraries; vcruntime140.dll msvcp140.dll: the Visual C++ runtime, app-local
 #   patch\   the Ember SFxT Patch's manifest and deltas (the launcher lines the game data up with it)
 #   assets\ notices\ README.txt BETA_NOTES.txt LICENSE.txt THIRD_PARTY_NOTICES.txt
+#   PackageInventory.inc   the updater's list of this package's files, which a player's updater reads from a newer package
 #   build-provenance.json BUILD_INFO.txt MANIFEST.txt   the receipt of this package
 param(
 	[Parameter(Mandatory)][string]$BuildDir,
@@ -76,6 +81,7 @@ $installed = Join-Path (Get-CacheValue 'VCPKG_INSTALLED_DIR') (Get-CacheValue 'V
 $roots = @{ build = $BuildDir; helper = $HelperDir; vcpkg = $installed; runtime = $RuntimeDir; repo = $repo; ember = $emberRoot }
 $layout = [ordered]@{
 	'sfxt-ember-launcher.exe'  = 'build:sfxt/SfxtLauncher.exe'
+	'Updater.exe'              = 'build:sfxt/Updater.exe'
 	'SfxtSidecar.dll'          = 'build:sfxt/SfxtSidecar.dll'
 	'xlive.dll'                = 'build:sfxt/xlive.dll'
 	'sf4-net.exe'              = 'helper:sf4-net.exe'
@@ -97,6 +103,7 @@ $layout = [ordered]@{
 	'notices/Inter-OFL.txt'            = 'ember:src/ui/fonts/OFL.txt'
 	'notices/NotoSansCJK-OFL.txt'      = 'ember:src/ui/fonts/NotoSansCJK-OFL.txt'
 	'notices/Dear-ImGui-MIT.txt'       = 'ember:src/ui/backends/LICENSE.txt'
+	'PackageInventory.inc'             = 'repo:src/ember/PackageInventory.inc'
 }
 
 New-Item -ItemType Directory -Path $destination | Out-Null
@@ -145,17 +152,39 @@ Set-Content -LiteralPath (Join-Path $destination 'BUILD_INFO.txt') -Encoding UTF
 	'See build-provenance.json for every binary''s hash and MANIFEST.txt for every file''s.')
 Write-HashManifest $destination 'MANIFEST.txt'
 
-# The zip, read back: every manifest line has its file in it, with the folder's name first and forward slashes.
-Compress-Archive -LiteralPath $destination -DestinationPath "$destination.zip"
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$archive = [IO.Compression.ZipFile]::OpenRead("$destination.zip")
+# The updater's own rules (sfxt_package_check, a Windows program of this build), on the folder and then on the zip (the
+# library's download check: the updater's extractor, then its rules). Off Windows it runs under the build's test emulator
+# (SFXT_TEST_EMULATOR, scripts/build.ps1) through a wrapper that hands it each path as Windows sees it there (Z: is /).
+$packageCheck = Join-Path $BuildDir 'sfxt_package_check.exe'
+$checkRoot = Join-Path ([IO.Path]::GetTempPath()) ('sfxt-package-check-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $checkRoot | Out-Null
 try {
-	$names = @($archive.Entries | Where-Object { $_.Name } | ForEach-Object { $_.FullName -replace '\\', '/' })
-	foreach ($line in Get-Content -LiteralPath (Join-Path $destination 'MANIFEST.txt')) {
-		$relative = ($line -replace '^[0-9a-f]{64}  ', '') -replace '\\', '/'
-		if ("sfxt-ember-$version/$relative" -notin $names) { throw "The zip lacks $relative" }
+	if (!$IsWindows) {
+		if (!$env:SFXT_TEST_EMULATOR) { throw 'Name the program that runs a Windows program (SFXT_TEST_EMULATOR), for the package check' }
+		$wrapper = Join-Path $checkRoot 'sfxt_package_check'
+		Set-Content -LiteralPath $wrapper -Encoding ascii -Value @(
+			'#!/usr/bin/env bash',
+			'args=(); for a in "$@"; do case "$a" in /*) a="Z:${a//\//\\}" ;; esac; args+=("$a"); done',
+			"exec '$($env:SFXT_TEST_EMULATOR)' '$packageCheck' `"`${args[@]}`"")
+		& chmod +x $wrapper
+		$packageCheck = $wrapper
 	}
-} finally { $archive.Dispose() }
+	& $packageCheck --validate $destination
+	if ($LASTEXITCODE) { throw "The package breaks the updater's rules (sfxt_package_check --validate, $LASTEXITCODE)" }
+
+	# The zip, read back: every manifest line has its file in it, with the folder's name first and forward slashes.
+	Compress-Archive -LiteralPath $destination -DestinationPath "$destination.zip"
+	Add-Type -AssemblyName System.IO.Compression.FileSystem
+	$archive = [IO.Compression.ZipFile]::OpenRead("$destination.zip")
+	try {
+		$names = @($archive.Entries | Where-Object { $_.Name } | ForEach-Object { $_.FullName -replace '\\', '/' })
+		foreach ($line in Get-Content -LiteralPath (Join-Path $destination 'MANIFEST.txt')) {
+			$relative = ($line -replace '^[0-9a-f]{64}  ', '') -replace '\\', '/'
+			if ("sfxt-ember-$version/$relative" -notin $names) { throw "The zip lacks $relative" }
+		}
+	} finally { $archive.Dispose() }
+	& (Join-Path $emberRoot 'scripts/test-updater-download-validation.ps1') -Validator $packageCheck -PackageZip "$destination.zip" | Out-Host
+} finally { Remove-Item -LiteralPath $checkRoot -Recurse -Force }
 $hash = Write-Sha256Sidecar "$destination.zip"
 Write-Output "SFxT Ember package: $destination.zip ($hash)"
 [pscustomobject]@{ zipPath = "$destination.zip"; folderPath = $destination; sha256 = $hash }
