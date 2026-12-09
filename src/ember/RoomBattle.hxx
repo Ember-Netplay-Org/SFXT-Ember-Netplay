@@ -127,7 +127,7 @@ public:
 	void ClearVerification() override {}
 
 private:
-	// The session's link as the player hears it: an unstable connection as it starts, its return, the other fighter gone.
+	// The session's link as the player hears it: an unstable connection as it starts, its return, a fighter gone.
 	void NoteLink();
 	void NoteSyncPhase(sf4e::GgpoSyncPhase phase);
 	// Back at the main menu after the match's end: the runtime hears it.

@@ -58,13 +58,16 @@ std::optional<std::string> Refusal(const Seat& seat)
 	}, seat);
 }
 
+std::string PlayerLabel(int player)
+{
+	const std::string lead = "P" + std::to_string(player % 2 + 1);
+	return player < 2 ? lead : lead + "'s partner";
+}
+
 std::string Label(const Seat& seat)
 {
 	return std::visit(Overloaded{
-		[](const FighterSeat& fighter) {
-			const std::string lead = "P" + std::to_string(fighter.Side() + 1);
-			return fighter.player == fighter.Side() ? lead : lead + "'s partner";
-		},
+		[](const FighterSeat& fighter) { return PlayerLabel(fighter.player); },
 		[](const WatcherSeat&) { return std::string("a watcher"); },
 		[](const SyncTestSeat&) { return std::string("the synctest"); },
 		[](const ReplaySeat&) { return std::string("a replay"); },

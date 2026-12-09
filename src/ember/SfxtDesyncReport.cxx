@@ -29,7 +29,7 @@ std::string FighterLine(const FighterFacts& fighter) {
 }
 
 std::string CopyLine(const Facts& facts) {
-	const std::string side = facts.side == 0 ? "P1" : facts.side == 1 ? "P2" : "side not known";
+	const std::string side = facts.seat.empty() ? "seat not known" : facts.seat;
 	if (facts.seen == shared::Seen::Test) return "This copy: " + side + "; a developer's forced desync (SFXT_DEV_DESYNC), not a field report";
 	if (facts.seen == shared::Seen::Watcher) return "This copy: a watcher; its view went on (a watcher's mismatch is a diagnostic only)";
 	return "This copy: " + side;

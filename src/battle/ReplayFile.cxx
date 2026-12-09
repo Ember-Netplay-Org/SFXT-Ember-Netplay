@@ -3,6 +3,7 @@
 
 #include "ReplaySlots.hxx"
 
+#include <cassert>
 #include <limits>
 #include <span>
 #include <utility>
@@ -14,14 +15,12 @@ namespace {
 // A replay holds a 1v1's two machines (P1's, P2's): a table of pairs' match is not recorded (ReplayRecording).
 constexpr std::size_t kReplayMachines = netplay::kMinMachines;
 
-// The machines of a frame a replay holds.
-std::span<netplay::SfxtInput, kReplayMachines> ReplayMachines(netplay::FrameInputs& inputs)
+// The machines of a frame a replay holds: a 1v1's, all of them (a frame of more is never recorded).
+template <typename Inputs>
+auto ReplayMachines(Inputs& inputs)
 {
-	return std::span(inputs.machine).first<kReplayMachines>();
-}
-std::span<const netplay::SfxtInput, kReplayMachines> ReplayMachines(const netplay::FrameInputs& inputs)
-{
-	return std::span(inputs.machine).first<kReplayMachines>();
+	assert(inputs.machines == static_cast<int>(kReplayMachines));
+	return std::span(inputs.machine).template first<kReplayMachines>();
 }
 
 // The bytes of a run in a Frames record: u16 count, per machine its two u16 pad words, then the u8 decisions (bit 0 the

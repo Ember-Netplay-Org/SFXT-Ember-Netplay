@@ -50,7 +50,7 @@ void RoomFacts(desync::Facts& facts, const sf4e::room::Snapshot& room) {
 desync::Facts Gather(const DesyncSite& site, int frame, std::uint64_t local, std::uint64_t remote) {
 	desync::Facts facts;
 	facts.seen = site.seen;
-	facts.side = site.battle.LocalSide();
+	facts.seat = site.battle.LocalSeat();
 	RoomFacts(facts, site.client.GetRoomSnapshot());
 	facts.round = site.battle.Round().value_or(0);
 	if (site.launched) LaunchFacts(facts, *site.launched);

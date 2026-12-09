@@ -31,7 +31,7 @@ struct TeamFacts {
 // Everything the game knows of a desync as it finds it.
 struct Facts {
 	sf4e::reports::desync::Seen seen = sf4e::reports::desync::Seen::Fighter;
-	int side = -1; // this copy's: 0 P1, 1 P2; -1 not known
+	std::string seat; // this copy's, as logs name it (netplay::Label): "P2", "P1's partner"; empty where not known
 	// The room's match (both players' copies share all of it; 0 where not known): the room's epoch, the table, the
 	// table's match generation, the game of the set (1 for the first) and the round of the match at the check.
 	std::uint64_t roomEpoch = 0;

@@ -180,6 +180,7 @@ void RoomBattle::OnSessionSynced() {
 	if (routeSession_ && !sfxt::netplay::ChangeOneLink(*seat_, routeSession_))
 		sfxt::Log("netplay: the lab's session route carries one link; this seat (%s) goes direct", sfxt::netplay::Label(*seat_).c_str());
 	const sfxt::netplay::GgpoLink link = *sfxt::netplay::LinkOf(*seat_); // a room's seat always has one
+	// The library's freeze diagnostics name this one end in their log (a table of pairs' other two are in the session's).
 	facade::ReportGgpoTransport(link.remote.host.c_str(), link.remote.port);
 	// The room's match session holds the local port until GGPO takes it.
 	facade::ReleaseRuntimePortToGgpo();
@@ -329,8 +330,8 @@ void RoomBattle::ReportResult(const sfxt::battle::BattleResult& result, bool con
 }
 
 bool RoomBattle::Holding() const {
-	// A live session keeps the WIN: its frames decide the prompt, a room match's and a replay's alike. If the other
-	// machine goes, the battle leaves as it did before a rematch existed (the session alone never releases on its own).
+	// A live session keeps the WIN: its frames decide the prompt, a room match's and a replay's alike. If another
+	// fighter's machine goes, the battle leaves as it did before a rematch existed (the session alone never releases on its own).
 	// Game thread: MenuFlow's UPDATE task.
 	return netplay_ && netplay_->HoldsWin();
 }

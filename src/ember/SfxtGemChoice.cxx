@@ -237,10 +237,10 @@ const char* EditHint(const Card& card)
 	return card.choice == gems::Choice::None ? nullptr : lines::kCopyToMine;
 }
 
-std::vector<std::pair<std::string, std::string>> FighterTabs(const PlayerPick& pick)
+std::vector<std::pair<std::string, std::string>> FighterTabs(const PlayerPick& pick, std::span<const pickpages::SlotRows> filled)
 {
 	std::vector<std::pair<std::string, std::string>> tabs;
-	for (const pickpages::SlotRows& slot : pickpages::kSlots)
+	for (const pickpages::SlotRows& slot : filled)
 		tabs.emplace_back(kFighterTab + std::to_string(pickpages::SlotIndex(slot.slot)),
 			std::string(slot.name) + gemtext::kSeparator + roster::FighterAt((pick.team.*slot.member).id)->name);
 	return tabs;
@@ -251,9 +251,9 @@ int TabOf(const Session& session)
 	return static_cast<int>(pickpages::SlotIndex(session.slot));
 }
 
-void Follow(Session& session, const std::string& focus)
+void Follow(Session& session, const std::string& focus, std::span<const pickpages::SlotRows> filled)
 {
-	for (const pickpages::SlotRows& slot : pickpages::kSlots)
+	for (const pickpages::SlotRows& slot : filled)
 		if (focus.starts_with(RowPrefix(slot.slot))) session.slot = slot.slot;
 }
 

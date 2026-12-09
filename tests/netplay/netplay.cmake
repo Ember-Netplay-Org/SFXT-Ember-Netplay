@@ -51,7 +51,7 @@ endforeach()
 # (docs/design/EMBER_2V2.md stage 2; mesh_session_test.cxx says what each case checks).
 sfxt_add_unit_test(NAME SfxtNetplayMeshSession LABELS ggpo SOURCES mesh_session_test.cxx
     LIBS sfxt_netplay_mock ws2_32 winmm STD 20 TIMEOUT 30 LOCKS loopback_udp_ports)
-foreach(row IN ITEMS "Config;config;20" "Delay0;delay0;90" "Delay2;delay2;90" "Disconnect;disconnect;40")
+foreach(row IN ITEMS "Config;config;20" "Delay0;delay0;90" "Delay2;delay2;90" "Disconnect;disconnect;40" "Stagger;stagger;40")
     list(GET row 0 name)
     list(GET row 1 case)
     list(GET row 2 timeout)

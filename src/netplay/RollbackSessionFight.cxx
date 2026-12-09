@@ -12,8 +12,9 @@
 
 #include <algorithm>
 #include <array>
-#include <bitset>
+#include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <string>
 
 namespace sfxt::netplay {
@@ -135,7 +136,7 @@ public:
 		for (int p = 0; p < seat_.machines; ++p) {
 			if (p == seat_.player) continue;
 			const Endpoint& peer = seat_.peers[static_cast<std::size_t>(p)];
-			peers += (peers.empty() ? "" : ", ") + std::string("P") + std::to_string(p + 1) + " " + peer.host + ":" + std::to_string(peer.port);
+			peers += (peers.empty() ? "" : ", ") + PlayerLabel(p) + " " + peer.host + ":" + std::to_string(peer.port);
 		}
 		Logf(Log(), "session: started as %s (player %d of %d), port %u -> %s, delay %d (%s), tolerance %d/%d ms, %zu watcher(s)",
 			Label(Seat{seat_}).c_str(), seat_.player + 1, seat_.machines, seat_.localPort, peers.c_str(), seat_.inputDelay,
@@ -166,9 +167,9 @@ public:
 			Disconnected(info.u.disconnected.player);
 			return true;
 		case GGPO_EVENTCODE_CONNECTION_INTERRUPTED:
-			// A watcher's link is not the fight's; draining, the other fighter's is no longer either.
+			// A watcher's link is not the fight's; draining, the fighters' are no longer either.
 			if (watchers_.Owns(info.u.connection_interrupted.player) || s_.Draining()) return true;
-			return Interrupted(info.u.connection_interrupted.player);
+			return Interrupted(info.u.connection_interrupted.player, info.u.connection_interrupted.disconnect_timeout);
 		case GGPO_EVENTCODE_CONNECTION_RESUMED:
 			if (watchers_.Owns(info.u.connection_resumed.player)) return true;
 			return Resumed(info.u.connection_resumed.player);
@@ -216,44 +217,72 @@ private:
 		return -1;
 	}
 	// With more than one other fighter the fight's link is interrupted while any of them is: the session's common
-	// handling (the gate, the countdown) hears only the first interruption and the last resumption; true swallows the rest.
-	bool Interrupted(GGPOPlayerHandle handle)
+	// handling (the gate) hears only the first interruption and the last resumption; true swallows the rest. Each
+	// fighter's interruption is kept, and the countdown (LinkState) runs to the one GGPO drops first of those still open.
+	bool Interrupted(GGPOPlayerHandle handle, int disconnectTimeoutMs)
 	{
-		const bool first = interrupted_.none();
-		if (const int p = PlayerOf(handle); p >= 0) interrupted_.set(static_cast<std::size_t>(p));
-		return !first;
+		const bool first = std::none_of(open_.begin(), open_.end(), [](const auto& open) { return open.has_value(); });
+		if (const int p = PlayerOf(handle); p >= 0)
+			open_[static_cast<std::size_t>(p)] = OpenInterruption{static_cast<std::uint32_t>(NowMs()), disconnectTimeoutMs};
+		if (first) return false;
+		CountToFirstDrop();
+		return true;
 	}
 	bool Resumed(GGPOPlayerHandle handle)
 	{
-		if (const int p = PlayerOf(handle); p >= 0) interrupted_.reset(static_cast<std::size_t>(p));
-		return interrupted_.any();
+		if (const int p = PlayerOf(handle); p >= 0) open_[static_cast<std::size_t>(p)].reset();
+		if (std::none_of(open_.begin(), open_.end(), [](const auto& open) { return open.has_value(); })) return false;
+		CountToFirstDrop();
+		return true;
+	}
+	// The countdown's start and length are the open interruption's that GGPO drops first.
+	void CountToFirstDrop()
+	{
+		const std::uint32_t now = static_cast<std::uint32_t>(NowMs());
+		const OpenInterruption* first = nullptr;
+		std::int64_t firstLeft = 0;
+		for (const std::optional<OpenInterruption>& open : open_) {
+			if (!open) continue;
+			const std::int64_t left = static_cast<std::int64_t>(open->timeoutMs) - static_cast<std::int64_t>(now - open->sinceMs);
+			if (!first || left < firstLeft) {
+				first = &*open;
+				firstLeft = left;
+			}
+		}
+		s_.run_.gate.connectionWarningStartedAtMs = first->sinceMs;
+		s_.run_.disconnectTimeoutMs = first->timeoutMs;
 	}
 
 	void Disconnected(GGPOPlayerHandle handle)
 	{
-		// A watcher's link is not the fight's; draining, the other fighter leaving is expected.
+		// A watcher's link is not the fight's; draining, a fighter leaving is expected.
 		if (watchers_.OnDisconnected(handle, Log())) return;
+		const std::string who = PlayerLabel(PlayerOf(handle));
 		if (s_.Draining()) {
-			Logf(Log(), "session: the other fighter left; the session stays for the watchers");
+			Logf(Log(), "session: %s left; the session stays for the watchers", who.c_str());
 			return;
 		}
 		s_.run_.disconnectTimeoutMs = 0;
 		// Any fighter dropped ends the session: a table of pairs plays on for nobody (EMBER_2V2.md section 2.4).
-		const std::string who = "P" + std::to_string(PlayerOf(handle) + 1);
 		// GGPO's send-errors patch: a send that failed for good disconnects the
-		// endpoint that sent, so the other machine may never have left.
+		// endpoint that sent, so that fighter may never have left.
 		int sendError = 0;
 		if (ggpo_get_send_error(Ggpo(), handle, &sendError) == GGPO_OK && sendError) {
 			s_.Fail(Failure::CannotSend, "this machine could not send to " + who + " (Winsock error " + std::to_string(sendError) + ")");
 		} else {
-			s_.Fail(Failure::PeerLeft, "the other machine (" + who + ") stopped answering");
+			s_.Fail(Failure::PeerLeft, who + "'s machine stopped answering");
 		}
 	}
 
 	const FighterSeat seat_;
 	WatcherStreams watchers_; // P1's
 	int appliedDelay_ = -1;
-	std::bitset<kMaxMachines> interrupted_; // by GGPO player: the other fighters GGPO reports interrupted
+	// A fighter's link interrupted and not resumed: since when, and GGPO's time until it drops it.
+	struct OpenInterruption {
+		std::uint32_t sinceMs = 0;
+		int timeoutMs = 0;
+	};
+	std::array<std::optional<OpenInterruption>, kMaxMachines> open_{}; // by GGPO player
 };
 
 class RollbackSession::SyncTestRole final : public GgpoPlayRole {

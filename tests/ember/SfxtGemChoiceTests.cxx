@@ -155,22 +155,33 @@ TEST_CASE("the table's rule: refused sets stay, dimmed with why; the set in use 
 		std::optional<std::string>("No gems in this set yet."));
 }
 
+TEST_CASE("at a table of pairs the page has the one fighter the player plays, and a partner's card is not followed")
+{
+	const PlayerPick pick = RyuAndKen();
+	const auto tabs = gemchoice::FighterTabs(pick, pickpages::kOneFighter);
+	REQUIRE(tabs.size() == 1);
+	CHECK(tabs[0].second == "Your fighter \xC2\xB7 Ryu");
+	gemchoice::Session session;
+	gemchoice::Follow(session, gemchoice::CardIdOf(Slot::Partner, gems::Choice::None), pickpages::kOneFighter);
+	CHECK(session.slot == Slot::Point);
+}
+
 TEST_CASE("a tab per fighter: the page shows the focused card's fighter, and a tab lands on its set in use")
 {
 	PlayerPick pick = RyuAndKen();
 	pick.team.partner.gems = gems::StandardChoice(2);
 	const gemchoice::TeamSets own = RyuOwnsOne();
-	const auto tabs = gemchoice::FighterTabs(pick);
+	const auto tabs = gemchoice::FighterTabs(pick, pickpages::kSlots);
 	REQUIRE(tabs.size() == 2);
 	CHECK(tabs[0].second == "Point \xC2\xB7 Ryu");
 	CHECK(tabs[1].second == "Partner \xC2\xB7 Ken");
 
 	gemchoice::Session session;
 	MenuNavigation nav = FromTeamPage(pick, Slot::Partner);
-	gemchoice::Follow(session, nav.Focus());
+	gemchoice::Follow(session, nav.Focus(), pickpages::kSlots);
 	CHECK(session.slot == Slot::Partner);
 	CHECK(gemchoice::TabOf(session) == 1);
-	gemchoice::Follow(session, gemchoice::kCopyButton); // the copy is no fighter's: the page stays
+	gemchoice::Follow(session, gemchoice::kCopyButton, pickpages::kSlots); // the copy is no fighter's: the page stays
 	CHECK(session.slot == Slot::Partner);
 
 	const std::vector<Card> ken = gemchoice::Cards(pick, own, gems::Rule::Casual, Slot::Partner);

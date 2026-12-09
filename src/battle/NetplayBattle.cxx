@@ -128,7 +128,7 @@ bool NetplayBattle::StartSession(const netplay::Seat& seat, std::string* why) {
 	const DirectorSlots slots = DirectorSlots::RoomSeats(sides);
 	game_.SetDirectorSlots(slots);
 	const auto* fighter = std::get_if<netplay::FighterSeat>(&seat);
-	localSide_ = fighter ? fighter->Side() : 0;
+	localSeat_ = netplay::Label(seat);
 	localSlot_ = fighter ? slots.slotOf[static_cast<std::size_t>(fighter->player)] : 0;
 	localFighter_ = fighter != nullptr;
 	if (padSource_) padSource_->BeginBattle(sides);

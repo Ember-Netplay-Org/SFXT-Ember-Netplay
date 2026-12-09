@@ -75,10 +75,12 @@ using Seat = std::variant<FighterSeat, WatcherSeat, SyncTestSeat, ReplaySeat>;
 
 // Why `seat` cannot start a session, or nothing.
 std::optional<std::string> Refusal(const Seat& seat);
-// "P1", "P2", "P1's partner", "a watcher", "the synctest", "a replay": how logs name this machine.
+// "P1", "P2", "P1's partner", "P2's partner": how logs name a fighter's GGPO player (FighterSeat::player).
+std::string PlayerLabel(int player);
+// A fighter's PlayerLabel, "a watcher", "the synctest", "a replay": how logs name this machine.
 std::string Label(const Seat& seat);
-// The seat's port and the end its link is reported by (a watcher's P1 stream, a fighter's fighter across), or nothing
-// (the synctest and a replay have none).
+// The seat's port and one link's far end (a watcher's P1 stream, a fighter's fighter across; a table of pairs' fighter
+// has two more), or nothing (the synctest and a replay have none).
 std::optional<GgpoLink> LinkOf(const Seat& seat);
 // Runs `change` on the seat's one link (a watcher's, or a 1v1 fighter's to the fighter across) and keeps what it made of
 // it: a lab build's route through a proxy. False, and nothing runs, for a seat with none or more than one (the synctest, a

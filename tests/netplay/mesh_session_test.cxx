@@ -7,6 +7,7 @@
 //                  machine, none deeper than GGPO's window, no failure, no input handed to a frame that ignores it, and
 //                  the pacer's rift (the mean over the three others) read on each.
 //   disconnect     one machine cut off at frame 400: the other three warn, then fail as PeerLeft within 8.5 s.
+//   stagger        P2 cut off, P3 3 s later, P2 back at 5 s: P1's countdown then runs to P3's drop, not P2's.
 
 #include "MeshLink.hxx"
 #include "MockBattle.hxx"
@@ -261,6 +262,34 @@ void LosesAPeer()
 	}
 }
 
+// Two interruptions that overlap: once the first fighter is back, P1's countdown is the one still open (P3's), which
+// GGPO drops last, not the countdown the first interruption started.
+void CountsToTheFirstDrop()
+{
+	SessionMesh mesh(Mesh::Shape{}, 0);
+	mesh.Synchronize();
+	CHECK(mesh.RunTo(400, std::chrono::seconds(30)));
+	mesh.link.CutOff(1);
+	const auto cut = Clock::now();
+	const auto tickTo = [&](double seconds) {
+		while (SecondsSince(cut) < seconds) {
+			mesh.Tick(std::numeric_limits<int>::max());
+			std::this_thread::sleep_for(kTickMs);
+		}
+	};
+	tickTo(3.0);
+	mesh.link.CutOff(2);
+	tickTo(5.0);
+	mesh.link.Restore(1);
+	tickTo(6.5);
+	const RollbackSession::Link link = mesh.Session(0).LinkState();
+	CHECK(link.warning);
+	CHECK(!mesh.Session(0).Failed());
+	// P3 went quiet at 3 s and is dropped near 11 s: about 4.5 s left. P2's countdown would be near 1.5 s.
+	CHECK(link.disconnectCountdownMs > 3500);
+	std::printf("stagger: P1's countdown %d ms at 6.5 s, P3 cut at 3 s\n", link.disconnectCountdownMs);
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -278,6 +307,7 @@ int main(int argc, char** argv)
 	else if (!std::strcmp(which, "clean-delay0")) PlaysInStep(0, kMachines, {}); // four machines, no impairment
 	else if (!std::strcmp(which, "noignore-delay0")) PlaysInStep(0, kMachines, kBadLinks, kInputsNeverIgnored); // GGPO's ignored inputs unused
 	else if (!std::strcmp(which, "disconnect")) LosesAPeer();
+	else if (!std::strcmp(which, "stagger")) CountsToTheFirstDrop();
 	else CHECK(!"unknown case");
 	timeEndPeriod(1);
 	WSACleanup();

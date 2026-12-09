@@ -27,6 +27,7 @@
 
 #include <array>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -78,12 +79,13 @@ struct Session {
 	gempages::Editing editing;
 	gempages::SaveState saved = gempages::SaveState::Untouched;
 };
-// The page's tabs (GameMenu::tabs): a fighter each, "Point · Ryu" then "Partner · Ken"; and the one shown.
-std::vector<std::pair<std::string, std::string>> FighterTabs(const PlayerPick& pick);
+// The page's tabs (GameMenu::tabs): a fighter each of the slots the player fills (pickpages::Fills), "Point · Ryu" then
+// "Partner · Ken", or "Your fighter · Ryu" alone at a table of pairs; and the one shown.
+std::vector<std::pair<std::string, std::string>> FighterTabs(const PlayerPick& pick, std::span<const pickpages::SlotRows> filled);
 int TabOf(const Session& session);
-// The page shows the fighter whose card has the focus (`focus`, an entry id): a page just opened on a card (Open) shows
-// that card's fighter. Any other focus (the copy) leaves it.
-void Follow(Session& session, const std::string& focus);
+// The page shows the filled fighter whose card has the focus (`focus`, an entry id): a page just opened on a card (Open)
+// shows that card's fighter. Any other focus (the copy) leaves it.
+void Follow(Session& session, const std::string& focus, std::span<const pickpages::SlotRows> filled);
 
 // What the gem pages answer against this frame: the pick, the fighters' own sets as stored, the table's rule, whether the
 // pick may change, and the shown fighter's cards built from them (Cards).

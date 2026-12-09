@@ -14,6 +14,7 @@
 
 #include "ui/GameMenu.hxx"
 
+#include <span>
 #include <string>
 #include <vector>
 
@@ -46,7 +47,7 @@ struct BoardView {
 	const Looks& looks;
 	bool editable;
 	const pickpages::GemRows& gems; // the stored team's sets, for the pane's gems line
-	bool oneFighter; // a table of pairs' player: the point alone (pickpages::SlotsPlayed)
+	std::span<const pickpages::SlotRows> filled; // the slots the player fills (pickpages::Fills)
 };
 // The board, and the team pane on its right: the two slots (the marked one shows the focused card's fighter while the
 // board has the focus) and "Team and stage". The pad moves by where each entry is drawn (PressEntry places it).
@@ -56,7 +57,8 @@ void DrawBoard(const std::vector<MenuEntry>& entries, MenuNavigation& nav, MenuA
 // (`focus`, an entry id): that fighter's look as SF4's and SFV Ember's look pages show one, the costume's full-body
 // picture over the fighter, the costume, the colours and a custom colour's chips (the owner's own: nothing of it reaches
 // another player outside the battle). Otherwise the team, then the stage's card.
-void DrawTeamPane(const PlayerPick& pick, const std::string& focus, const pickpages::GemRows& gemRows, bool oneFighter);
+void DrawTeamPane(const PlayerPick& pick, const std::string& focus, const pickpages::GemRows& gemRows,
+	std::span<const pickpages::SlotRows> filled);
 
 // The stage page: a picture card per entry, as large as all of them fit, the stored stage marked, and the focused stage
 // larger in the pane beside them with its floors.

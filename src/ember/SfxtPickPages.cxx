@@ -89,14 +89,14 @@ MenuEntry FighterCard(int fighter, const PlayerPick& pick, Slot marked, const Ri
 	MenuEntry card = sf4e::ui::Row(CardOf(fighter), roster::FighterAt(fighter)->name, std::string(), rights.editable);
 	card.key = static_cast<std::uint64_t>(fighter);
 	const bool mine = BoardIdOf(pick, marked) == fighter;
-	// A player of one fighter has no other slot to swap with.
-	const bool taken = !rights.oneFighter && BoardIdOf(pick, Other(marked)) == fighter;
-	card.hint = taken ? words::kSwap : rights.oneFighter ? words::kSaveFighter : marked == Slot::Point ? words::kSavePoint : words::kSavePartner;
-	card.detail = !rights.editable ? loc::T("selection.locked_detail") :
-		taken ? words::kSwaps :
-		mine ? words::kKeeps :
-		rights.oneFighter ? words::kSavesFighter :
-		marked == Slot::Point ? words::kSavesPoint : words::kSavesPartner;
+	// Taken: another slot the player fills holds the fighter (a player of one fighter has none to swap with).
+	const auto& filled = rights.fills.slots;
+	const bool taken = std::any_of(filled.begin(), filled.end(),
+		[&](const SlotRows& slot) { return slot.slot != marked && BoardIdOf(pick, slot.slot) == fighter; });
+	const SlotRows* rows = rights.fills.Of(marked);
+	const SlotRows& saving = rows ? *rows : RowsOf(marked);
+	card.hint = taken ? words::kSwap : saving.save;
+	card.detail = !rights.editable ? loc::T("selection.locked_detail") : taken ? words::kSwaps : mine ? words::kKeeps : saving.saves;
 	return card;
 }
 
@@ -129,14 +129,14 @@ void OpenTeamPage(MenuNavigation& nav)
 	nav.Prefer(kSlots[0].costume);
 }
 
-// After a slot is saved on the board: the point marks the partner, on its card; the partner (or a player of one fighter's
-// point) opens the team page, or closes a picker opened for it.
+// After a slot is saved on the board: the next slot the player fills is marked, on its card; after the last, the team
+// page opens, or a picker opened for it closes.
 Outcome AfterSaved(Slot slot, const PlayerPick& saved, MenuNavigation& nav, PickerState& state, const Rights& rights)
 {
 	Outcome outcome{saved, false};
-	if (slot == Slot::Point && !rights.oneFighter) {
-		state.marked = Slot::Partner;
-		nav.Prefer(CardOf(saved, Slot::Partner));
+	if (const SlotRows* next = rights.fills.After(slot)) {
+		state.marked = next->slot;
+		nav.Prefer(CardOf(saved, next->slot));
 	} else if (state.closesOnChoice) {
 		outcome.close = true;
 	} else {
@@ -149,7 +149,7 @@ Outcome AfterSaved(Slot slot, const PlayerPick& saved, MenuNavigation& nav, Pick
 Outcome AnswerBoard(const std::string& id, MenuNavigation& nav, PickerState& state, const PlayerPick& pick, const Rights& rights,
 	const Looks& looks)
 {
-	for (const SlotRows& slot : SlotsPlayed(rights.oneFighter)) {
+	for (const SlotRows& slot : rights.fills.slots) {
 		if (id != slot.card) continue;
 		state.marked = slot.slot;
 		nav.Prefer(CardOf(pick, slot.slot));
@@ -225,6 +225,25 @@ std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick, con
 }
 
 } // namespace
+
+const SlotRows* Fills::Of(Slot slot) const
+{
+	const auto at = std::find_if(slots.begin(), slots.end(), [slot](const SlotRows& rows) { return rows.slot == slot; });
+	return at == slots.end() ? nullptr : &*at;
+}
+
+const SlotRows* Fills::After(Slot slot) const
+{
+	const auto at = std::find_if(slots.begin(), slots.end(), [slot](const SlotRows& rows) { return rows.slot == slot; });
+	return at == slots.end() || at + 1 == slots.end() ? nullptr : &*(at + 1);
+}
+
+std::string FilledName(const PlayerPick& pick, const Fills& fills)
+{
+	std::string name;
+	for (const SlotRows& slot : fills.slots) name += (name.empty() ? "" : " & ") + NameOf(pick, slot.slot);
+	return name;
+}
 
 const SlotRows& RowsOf(Slot slot)
 {
@@ -304,9 +323,9 @@ art::Board BoardFor(Whose whose, art::Board board)
 	return board;
 }
 
-Rights RightsOf(Whose whose, bool editable, bool roomStage, bool oneFighter)
+Rights RightsOf(Whose whose, bool editable, bool roomStage, const Fills& fills)
 {
-	return {editable, RulesOf(whose).stage && roomStage, oneFighter};
+	return {editable, RulesOf(whose).stage && roomStage, fills};
 }
 
 std::string CardOf(int boardId)
@@ -345,13 +364,12 @@ std::vector<MenuEntry> BoardEntries(const art::Board& board, const PlayerPick& p
 		random.hint = words::kSavePoint;
 		entries.push_back(std::move(random));
 	}
-	for (const SlotRows& slot : SlotsPlayed(rights.oneFighter)) {
+	for (const SlotRows& slot : rights.fills.slots) {
 		MenuEntry card = sf4e::ui::Row(slot.card, slot.name, words::kMarksSlot);
 		card.value = NameOf(pick, slot.slot);
 		entries.push_back(std::move(card));
 	}
-	entries.push_back(rights.oneFighter ? sf4e::ui::Row(kTeamButton, words::kFighterAndStage, words::kFighterAndStageDetail)
-	                                    : sf4e::ui::Row(kTeamButton, words::kTeamAndStage, words::kTeamAndStageDetail));
+	entries.push_back(sf4e::ui::Row(kTeamButton, rights.fills.teamButton, rights.fills.teamButtonDetail));
 	return entries;
 }
 
@@ -372,9 +390,9 @@ BoardGeometry FitBoard(const art::Board& board, float x, float y, float width, f
 	return geometry;
 }
 
-const char* BadgeOf(const std::string& card, const PlayerPick& pick, bool oneFighter)
+const char* BadgeOf(const std::string& card, const PlayerPick& pick, std::span<const SlotRows> filled)
 {
-	for (const SlotRows& slot : SlotsPlayed(oneFighter))
+	for (const SlotRows& slot : filled)
 		if (card == CardOf(pick, slot.slot)) return slot.badge;
 	return nullptr;
 }
@@ -387,7 +405,7 @@ bool Changes(std::string_view id, const Rights& rights)
 std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights, const GemRows& gemRows)
 {
 	std::vector<MenuEntry> rows;
-	for (const SlotRows& slot : SlotsPlayed(rights.oneFighter)) {
+	for (const SlotRows& slot : rights.fills.slots) {
 		const picks::SfxtFighter& member = Member(pick, slot.slot);
 		const roster::Fighter& fighter = *roster::FighterAt(member.id);
 		rows.push_back(OpensRow(slot.fighter, loc::T("selection.fighter"), NameOf(pick, slot.slot), words::kOpensBoard, slot.name));

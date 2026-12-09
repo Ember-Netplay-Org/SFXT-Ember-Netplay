@@ -30,7 +30,7 @@ Facts Sample()
 	facts.generation = 7;
 	facts.game = 2;
 	facts.round = 1;
-	facts.side = 1;
+	facts.seat = "P2";
 	facts.teamsKnown = true;
 	facts.teams[0] = {Fighter("RYU", 1, 2, {3, 17, kEmpty, kEmpty, kEmpty}), Fighter("KEN", 0, 0, {kEmpty, kEmpty, kEmpty, kEmpty, kEmpty})};
 	facts.teams[1] = {Fighter("KAZ", 0, 5, {1, 2, 3, 4, 5}), Fighter("NIN", 2, 1, {kEmpty, kEmpty, kEmpty, kEmpty, kEmpty})};
@@ -110,7 +110,7 @@ TEST_CASE("what is not known says so")
 	const std::string comment = Comment(Facts{}, kBuild);
 	CHECK(FirstLine(comment) == "SFxT desync: build 0123456789ab match unknown");
 	CHECK(Has(comment, "Room not known\n"));
-	CHECK(Has(comment, "This copy: side not known\n"));
+	CHECK(Has(comment, "This copy: seat not known\n"));
 	CHECK(Has(comment, "Teams not known\n"));
 	CHECK(Has(comment, "Stage: not known\n"));
 }

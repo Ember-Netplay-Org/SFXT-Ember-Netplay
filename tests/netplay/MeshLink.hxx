@@ -57,6 +57,8 @@ public:
 	void Arm() { armed_ = true; }
 	// From now on nothing reaches machine `i` or leaves it: it is gone.
 	void CutOff(int i) { cutOff_[i] = true; }
+	// Machine `i`'s datagrams pass again.
+	void Restore(int i) { cutOff_[i] = false; }
 	std::uint64_t Passed() const { return passed_; }
 	std::uint64_t Dropped() const { return dropped_; }
 

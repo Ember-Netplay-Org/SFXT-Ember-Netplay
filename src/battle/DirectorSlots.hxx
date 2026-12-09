@@ -46,7 +46,7 @@ static_assert(DirectorSlots::RoomSeats(game::SidePlayers::Two).OnePerMachine(4))
 // Each machine's pad in the slot the map gives it; slots no machine plays read 0.
 constexpr std::array<std::uint16_t, netplay::kMaxMachines> SlotPadsOf(const netplay::FrameInputs& inputs, const DirectorSlots& slots) {
 	std::array<std::uint16_t, netplay::kMaxMachines> pads{};
-	for (int p = 0; p < inputs.machines && p < netplay::kMaxMachines; ++p)
+	for (int p = 0; p < inputs.machines; ++p)
 		pads[slots.slotOf[static_cast<std::size_t>(p)]] = inputs.machine[static_cast<std::size_t>(p)].pad[0];
 	return pads;
 }

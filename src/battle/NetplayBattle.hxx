@@ -169,8 +169,9 @@ public:
 	std::optional<Ending> TakeEnding();
 	// This battle's confirmed checkpoints so far, in frame order (the desync check's and the log's).
 	std::span<const netplay::Checkpoint> Checkpoints() const { return checkpoints_; }
-	// This machine's side (a fighter's FighterSeat::side, 0 otherwise) and the round of the match now, for a desync's report.
-	int LocalSide() const { return localSide_; }
+	// This machine's seat as logs name it (netplay::Label: "P2", "P1's partner", "a watcher") and the round of the match
+	// now, for a desync's report.
+	const std::string& LocalSeat() const { return localSeat_; }
 	std::optional<int> Round() const { return game_.Round(); }
 
 	// game::BattleDriver
@@ -219,7 +220,7 @@ private:
 	std::optional<game::LeaveReason> leave_; // Alone and leaving early
 	std::optional<Ending::Kind> endKind_;    // decided as it happened (result, failure, leave)
 	bool sessionStarted_ = false;
-	int localSide_ = 0;
+	std::string localSeat_;
 	int localSlot_ = 0;         // the director slot this machine's pad drives
 	bool localFighter_ = false; // this machine has a fighter in the match (a watcher or a replay has none)
 	bool fought_ = false;                    // a frame that reads the players' inputs has been played (X4's line)
