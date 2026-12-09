@@ -14,4 +14,7 @@ if(SFXT_LAB)
     target_compile_definitions(SfxtSidecar PRIVATE SFXT_WITH_LAB=1)
     target_sources(SfxtSidecar PRIVATE "${SFXT_EMBER_DIR}/DevRoom.cxx" "${SFXT_EMBER_DIR}/DevPublicRoom.cxx" "${SFXT_EMBER_DIR}/DevMesh.cxx" "${SFXT_EMBER_DIR}/DevTraining.cxx" "${SFXT_EMBER_DIR}/DevBridge.cxx" "${SFXT_SRC}/DevLaunch.cxx" "${SFXT_SRC}/PolledFile.cxx"
         "${SFXT_SRC}/DevGrab.cxx")
+    # A developer build's launcher sends no problem or desync reports: its games are the lab's (forced desyncs, bots),
+    # and the report intake is the players'.
+    target_compile_definitions(SfxtLauncher PRIVATE SFXT_WITH_LAB=1)
 endif()

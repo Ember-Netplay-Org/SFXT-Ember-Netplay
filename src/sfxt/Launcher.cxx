@@ -631,14 +631,19 @@ void PassOnLaunchLink(const sf4e::launch_link::Link& link, bool severalGames) {
 
 // The desync courier's setup (the library's DesyncCourier, docs/design/DESYNC_REPORTS.md in the library): the reports the
 // game writes down go out from here; problem reports are on unless the player turned them off. Nothing without a
-// settings folder.
+// settings folder, and nothing from a developer build (SFXT_LAB): its games are the lab's, never a player's report.
 std::optional<desync::CourierSetup> ReportCourierSetup() {
+#if SFXT_WITH_LAB
+	Log(L"problem reports: a developer build (SFXT_LAB) sends none");
+	return std::nullopt;
+#else
 	const std::wstring settingsDir = sf4e::netplay::SettingsStore::DefaultDirectory();
 	if (settingsDir.empty()) return std::nullopt;
 	if (!sf4e::reports::TurnReportsOnOnce(settingsDir, "sfxtProblemReportsOnByDefault"))
 		Log(L"problem reports: SFxT Ember's default (on) could not be applied; the saved setting stays as it is");
 	const char* channel = sf4e::reports::ReportChannel(sf4e::updates::ResolveUpdateChannel(std::nullopt, SFXT_EMBER_VERSION));
 	return desync::IntakeSetup(settingsDir, channel, [](const std::string& line) { Log(L"%hs", line.c_str()); });
+#endif
 }
 
 // One start (PlayFrom) with the courier sending during the game and, once it ends well, a last look for a desync written
