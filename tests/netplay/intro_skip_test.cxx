@@ -87,7 +87,7 @@ TEST_CASE("the prompt bits never reach the game's pads, and an ignored frame's p
 	const FrameInputs asking = Synced(kPromptSkipIntro, 0, 0x0010);
 	const BattleFrame fighting = BattleInputs(asking, false, DecidedBy(asking));
 	CHECK_FALSE(fighting.decisions.introSkip);
-	for (const sfxt::netplay::SfxtInput& machine : fighting.inputs.machine) {
+	for (const sfxt::netplay::SfxtInput& machine : Playing(fighting.inputs)) {
 		CHECK_EQ(machine.prompt, 0u);
 		CHECK_EQ(machine.pad[0], 0x0010);
 	}
