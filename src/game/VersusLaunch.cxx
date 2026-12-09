@@ -9,7 +9,8 @@
 //   +0x04 CPU level                Versus options +0x3C                            3 (the menu's default)       no CPU player exists, but the word is in the Setting
 //   +0x08 rounds                   Versus options +0x34                            launch.rounds (1/3/5/7)      the room's rule
 //   +0x0C round time, frames       Versus options +0x38                            launch.roundSeconds * 60     the room's rule (30/60/99 s)
-//   +0x18 two humans per side      Versus options +0x40 (team mode)                0                            1v1 of two-fighter teams
+//   +0x18 two humans per side      Versus options +0x40 (team mode)                the shape's (0, or 1 for     the launch's SidePlayers
+//                                                                                  two humans a side)
 //   +0x70 fighters' seed base      UI EmRandom seeded by the clock (Setting ctor)  launch.seed                  the room's seed
 //   +0x74 side records +0x00..0F   an empty name's unused inline bytes             0                            stack bytes differ per machine
 //                                                                                                               (two copies' second match, 2026-12-03)
@@ -18,10 +19,10 @@
 //   +0x74 side records +0x2F0      the word before its second vector, never        0                            (the F9 pair's dumps, 2026-12-03)
 //                                  written
 //   +0x74 side records +0x300      heap, never written                             0                            heap bytes differ per machine
-//   +0x84 player records: count    device-per-slot list + team mode option         2: the list reads            one player per side
-//                                                                                  kLaunchDeviceSlots and the
-//                                                                                  option kLaunchTeamModeIndex
-//                                                                                  while create-request runs
+//   +0x84 player records: count    device-per-slot list + team mode option         the shape's (2 or 4): the    one player per side, or two
+//                                                                                  list and option read the
+//                                                                                  launch's ShapeOf while
+//                                                                                  create-request runs
 //   +0x84 players +0x1C type       CPU (2) where a slot has no device              0, human                     netplay feeds both sides' pads
 //   +0x84 players +0x20 device     the device-per-slot list                        the player's index           the same on both machines
 //   +0x84 players +0x24 CPU level  Versus options +0x3C for a CPU player           -1, a human's                every player is human
@@ -95,7 +96,7 @@ void ForceSetting(std::uint8_t* data, const BattleLaunch& launch, std::span<cons
 	At<int>(data, 0x04) = kCpuLevel;
 	At<int>(data, 0x08) = launch.rounds;
 	At<int>(data, 0x0C) = launch.roundSeconds * kFramesPerSecond;
-	At<int>(data, 0x18) = 0;
+	At<int>(data, 0x18) = ShapeOf(launch.sidePlayers).twoHumansPerSide;
 	At<std::uint32_t>(data, 0x70) = launch.seed;
 	At<int>(data, 0xB8) = 1;
 	At<int>(data, 0xBC) = 1;
@@ -175,16 +176,16 @@ Launcher s_launcher;
 using RequestCreateFn = void(__stdcall*)(void* mode);
 using EventFn = void(__thiscall*)(void* mode, void* message);
 
-// create-request with this machine's inputs replaced: the device list (fill::ForcedDevices) and the team mode option
-// (written and put back around the call; the save is not marked changed).
-void CreateRequest(void* mode) {
+// create-request with this machine's inputs replaced by the launch's shape: the device list (fill::ForcedDevices) and the
+// team mode option (written and put back around the call; the save is not marked changed).
+void CreateRequest(void* mode, const LaunchShape& shape) {
 	const std::optional<std::uintptr_t> part = SavePart(kSaveOptions);
 	auto* options = part ? reinterpret_cast<std::uint8_t*>(*part) : nullptr;
 	const int teamMode = options ? At<int>(options, kOptionTeamMode) : 0;
-	if (options) At<int>(options, kOptionTeamMode) = kLaunchTeamModeIndex;
+	if (options) At<int>(options, kOptionTeamMode) = shape.teamModeIndex;
 	else GameLog("match: no game options to read the team mode from");
 	{
-		const fill::ForcedDevices devices(kLaunchDeviceSlots);
+		const fill::ForcedDevices devices(shape.devices);
 		reinterpret_cast<RequestCreateFn>(s_launcher.requestCreate)(mode);
 	}
 	if (options) At<int>(options, kOptionTeamMode) = teamMode;
@@ -201,7 +202,7 @@ namespace {
 // What the select screens' Finished handlers would have written: the Request from create-request, the cast (the four
 // fighters, the stage and its BGM), then every machine-local field forced, and the VS screen's list.
 void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
-	CreateRequest(mode);
+	CreateRequest(mode, ShapeOf(launch.sidePlayers));
 	const std::optional<fill::ModeRequest> made = fill::RequestMade(mode);
 	if (!made) {
 		GameLog("match: Versus's create-request made no Request: the game's own Versus follows");
@@ -235,14 +236,15 @@ void __fastcall StartedDetour(void* mode, void*, void* message) {
 		ForceSetting(data, *s_launcher.armed, Defaults());
 		for (const std::string& line : DescribeSetting(data)) GameLog("setting: %s", line.c_str());
 		const int players = PlayerRecords(data);
+		const int expected = ShapeOf(s_launcher.armed->sidePlayers).players;
 		s_launcher.battle = s_launcher.armed;
 		s_launcher.armed.reset();
 		s_launcher.filled = false;
 		s_launcher.startedPending = true;
 		LaunchedBattleStarting();
 		GameLog("match: players per side %d/%d", players / 2, players - players / 2);
-		if (players != kLaunchPlayers) {
-			GameLog("match: %d player records, not %d: the battle leaves", players, kLaunchPlayers);
+		if (players != expected) {
+			GameLog("match: %d player records, not %d: the battle leaves", players, expected);
 			RequestLeaveBattle(LeaveReason::LaunchFault);
 		}
 	}

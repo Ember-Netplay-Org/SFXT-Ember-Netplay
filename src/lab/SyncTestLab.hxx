@@ -91,6 +91,7 @@ private:
 	void* system_ = nullptr;
 	std::optional<netplay::SyncTester> tester_;
 	std::optional<LabBot> bot_;
+	game::SidePlayers sides_ = game::SidePlayers::One; // the bound battle's (its launch's)
 	int frame_ = 0;          // outer frames played in this battle (the synctest's and the reference's frame)
 	int fightFrames_ = 0;    // of them, frames that read the players' inputs
 	std::size_t nextDiscovery_ = 0;

@@ -35,8 +35,8 @@
 // frame over the budget gets a "hitch:" line naming its parts.
 //
 // This machine's pad is the director's slot 0 as the game reads it: the launch gives slot 0 the first device on every
-// machine (VersusLaunch kLaunchDeviceSlots), and GGPO then hands it to the side this machine plays (GameBattle::PadsFor:
-// GGPO player p is director slot p).
+// machine (VersusLaunch ShapeOf), and GGPO then hands it to the slot this machine plays (GameBattle::PadsFor, through the
+// seat's DirectorSlots: GGPO players in the room's seat order, the leads then each side's partner).
 //
 // This machine's prompt word rides beside that pad (LocalPrompt, the one place it is made): the intro's skip ask (a Start
 // press the menu pads' update saw, from then until the fight begins; netplay/IntroSkipPrompt.hxx) and the fighter's
@@ -58,6 +58,7 @@
 #include "game/BattleDriver.hxx"
 #include "game/FrameLimiter.hxx"
 #include "game/MenuFlow.hxx"
+#include "game/SidePlayers.hxx"
 #include "netplay/FramePacer.hxx"
 #include "netplay/NetplayLog.hxx"
 #include "netplay/RollbackSession.hxx"
@@ -90,15 +91,16 @@ struct MatchFlow {
 constexpr std::uint16_t kPadDirections = 0x000F;
 
 // Where this machine's pad comes from instead of its controller: a developer's bot (lab builds). Asked at every step with
-// the side this machine plays and the session frame the pad is for: a step that does not advance (synchronizing, a
-// prediction stall) asks again for the same frame and must get the same pad, so two copies' bots stay frame for frame
-// together whatever each copy's stalls (a mirrored pair stays a mirror). The battle that owns it says when a battle
-// begins (BeginBattle, before the battle's first PadFor); within one the frames asked never go back.
+// the director slot this machine plays and the session frame the pad is for: a step that does not advance
+// (synchronizing, a prediction stall) asks again for the same frame and must get the same pad, so the copies' bots stay
+// frame for frame together whatever each copy's stalls (a mirrored pair stays a mirror). The battle that owns it says
+// when a battle's session begins and how many input slots it has (BeginBattle, before the first PadFor); within one the
+// frames asked never go back.
 class PadSource {
 public:
 	virtual ~PadSource() = default;
-	virtual void BeginBattle() = 0;
-	virtual std::uint16_t PadFor(int side, int frame) = 0;
+	virtual void BeginBattle(game::SidePlayers sides) = 0;
+	virtual std::uint16_t PadFor(int slot, int frame) = 0;
 };
 
 class NetplayBattle final : public game::BattleDriver, public game::FrameEndClient {
@@ -218,6 +220,7 @@ private:
 	std::optional<Ending::Kind> endKind_;    // decided as it happened (result, failure, leave)
 	bool sessionStarted_ = false;
 	int localSide_ = 0;
+	int localSlot_ = 0;         // the director slot this machine's pad drives
 	bool localFighter_ = false; // this machine has a fighter in the match (a watcher or a replay has none)
 	bool fought_ = false;                    // a frame that reads the players' inputs has been played (X4's line)
 	bool introSkipAsked_ = false;            // this fighter pressed Start since the match was armed

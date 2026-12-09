@@ -12,6 +12,7 @@
 #include <thread>
 #include <utility>
 
+#include "game/VersusLaunch.hxx"
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/VfxCensus.hxx"
 #include "lab/CoverageAudit.hxx"
@@ -141,7 +142,10 @@ void SyncTestLab::Begin(void* system) {
 	frame_ = fightFrames_ = 0;
 	nextDiscovery_ = 0;
 	winner_.reset();
-	bot_.emplace(options_.bot, BotSeed());
+	// A bot per input slot: one a side, or two a side when the developer launch has two humans a side (SFXT_FORCE_PAIRS).
+	const game::BattleLaunch* launch = game::LaunchedBattle();
+	sides_ = launch ? launch->sidePlayers : game::SidePlayers::One;
+	bot_.emplace(options_.bot, BotSeed(), sides_, options_.botSlots);
 	control_[0] = control_[1] = 0xFFFFFFFFu;
 	WatchControl();
 	if (record_) {
@@ -153,8 +157,9 @@ void SyncTestLab::Begin(void* system) {
 	// Depth 0 is the reference run: every frame played and saved, none restored.
 	tester_.emplace(*probe_, netplay::SyncTester::Config{options_.distance, options_.scheduleSeed, options_.mispredict, 1, false, options_.inputsIgnoredToo});
 	if (tester_->FirstMismatch().verdict != netplay::SyncTester::Verdict::Clean) return Mismatch();
-	netplay::Logf(log_, "lab: battle %u bound (System %p): %s, battle seed %08x, bot seed %u", battles_, system,
-	              options_.distance ? "synctest" : "reference run", static_cast<unsigned>(BattleSeed()), static_cast<unsigned>(BotSeed()));
+	netplay::Logf(log_, "lab: battle %u bound (System %p): %s, battle seed %08x, bot seed %u, %d input slots", battles_, system,
+	              options_.distance ? "synctest" : "reference run", static_cast<unsigned>(BattleSeed()), static_cast<unsigned>(BotSeed()),
+	              bot_->Slots());
 }
 
 // The time state (its stage group is {stage +0xA4, floor +0xA8, 0, floor-change gate +0xB0}).
@@ -219,14 +224,16 @@ int SyncTestLab::Frame() {
 	}
 	const auto start = std::chrono::steady_clock::now();
 	const std::int32_t clockBefore = View().SpawnClock();
-	const std::array<std::uint16_t, LabBot::kSlots> pads = bot_->Next(TeamWatch::PointForwards(View()));
+	const std::array<std::uint16_t, LabBot::kMaxSlots> pads = bot_->Next(TeamWatch::SlotForwards(View(), sides_));
 	netplay::FrameInputs inputs{};
+	inputs.machines = bot_->Slots(); // the lab's battle: slot k is machine k (DirectorSlots::Identity)
 	for (std::size_t slot = 0; slot < pads.size(); ++slot) inputs.machine[slot].pad[0] = pads[slot];
 	const bool fight = !probe_->InputsIgnored();
 	// SFXT_LAB_INTRO_SKIP: the players' asks, on the ignored frames of the intro (as a Start during a fight's intro would
-	// send them). The skip lands on the first frame both are in.
-	for (std::size_t machine = 0; machine < inputs.machine.size(); ++machine)
-		if (!fight && options_.introSkip.Asks(machine)) inputs.machine[machine].prompt |= netplay::kPromptSkipIntro;
+	// send them), by each slot's side. The skip lands on the first frame every slot's is in.
+	for (int slot = 0; slot < inputs.machines; ++slot)
+		if (!fight && options_.introSkip.Asks(game::SideOfSlot(sides_, slot)))
+			inputs.machine[static_cast<std::size_t>(slot)].prompt |= netplay::kPromptSkipIntro;
 	if (!tester_->Step(inputs)) {
 		const int result = game_->LastUpdateResult();
 		Mismatch();

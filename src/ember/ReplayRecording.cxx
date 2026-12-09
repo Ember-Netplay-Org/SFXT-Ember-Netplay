@@ -173,8 +173,14 @@ void ReplayRecording::Session(const sfxt::netplay::Seat& seat)
 		Close(false);
 		return;
 	}
+	if (fighter->machines != sfxt::netplay::kMinMachines) {
+		sfxt::Log("replay: %s dropped: a replay holds a 1v1's two players, and this is a table of pairs' match",
+			path_.filename().string().c_str());
+		Close(false);
+		return;
+	}
 	replay::Session session;
-	session.side = fighter->side;
+	session.side = fighter->Side();
 	session.inputDelay = fighter->inputDelay;
 	if (const auto& netplay = ember::RuntimeSession::netplay) {
 		for (std::size_t side = 0; side < 2; ++side) session.names[side] = netplay->matchSides[side].name;

@@ -38,17 +38,33 @@ sfxt::game::LaunchTeam LaunchTeamOf(const picks::SeatTeam& seat) {
 		Fighter(seat.team.partner, seat.palettes[1], seat.units[1], seat.voices[1])};
 }
 
+namespace {
+
+// A side of two humans (docs/design/EMBER_2V2.md section 2.2): the lead's point, then the partner's point, each with its
+// own colours, gems and voice.
+sfxt::game::LaunchTeam PairTeamOf(const picks::SeatTeam& lead, const picks::SeatTeam& partner) {
+	return {Fighter(lead.team.point, lead.palettes[0], lead.units[0], lead.voices[0]),
+		Fighter(partner.team.point, partner.palettes[0], partner.units[0], partner.voices[0])};
+}
+
+} // namespace
+
 std::array<char, 4> StageCodeOf(const roster::StageFloor& stage) {
 	return Code(roster::StageAt(stage.stage)->code);
 }
 
 RoomLaunch BattleLaunchFromRoom(const RoomMatch& match) {
 	BattleLaunch launch;
-	for (std::size_t side = 0; side < 2; ++side) {
-		if (!picks::ValidSeat(match.picks[side], match.payloads[side], match.gameRule))
-			return LaunchRefused{EntryRefusal::UnsupportedMatch, "seat " + std::to_string(side + 1) + "'s team"};
-		launch.teams[side] = LaunchTeamOf(picks::FromSeat(match.picks[side], match.payloads[side]));
+	launch.sidePlayers = match.sidePlayers;
+	std::array<picks::SeatTeam, sfxt::game::SlotsOf(sfxt::game::SidePlayers::Two)> seats{};
+	for (int slot = 0; slot < match.Fighters(); ++slot) {
+		const auto at = static_cast<std::size_t>(slot);
+		if (!picks::ValidSeat(match.picks[at], match.payloads[at], match.gameRule))
+			return LaunchRefused{EntryRefusal::UnsupportedMatch, "seat " + std::to_string(slot + 1) + "'s pick"};
+		seats[at] = picks::FromSeat(match.picks[at], match.payloads[at]);
 	}
+	for (std::size_t side = 0; side < 2; ++side)
+		launch.teams[side] = match.sidePlayers == sfxt::game::SidePlayers::Two ? PairTeamOf(seats[side], seats[side + 2]) : LaunchTeamOf(seats[side]);
 	const std::optional<roster::StageFloor> stage = roster::StageFloorOf(match.stage);
 	if (!stage) return LaunchRefused{EntryRefusal::UnsupportedStage, "stage choice " + std::to_string(match.stage)};
 	launch.stage = StageCodeOf(*stage);

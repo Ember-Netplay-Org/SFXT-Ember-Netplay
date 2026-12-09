@@ -72,6 +72,8 @@ public:
 	// The netplay battle, for the desync check; null before Install, and while a replay plays (its checkpoints are no
 	// room match's).
 	const sfxt::battle::NetplayBattle* Netplay() const { return netplay_ && !playback_.Playing() ? &*netplay_ : nullptr; }
+	// The same, to drive: a lab build's developer mesh (DevMesh).
+	sfxt::battle::NetplayBattle* Netplay() { return netplay_ && !playback_.Playing() ? &*netplay_ : nullptr; }
 	// The match this copy entered last, as the game launched it (both teams, the stage), for a desync's report; none
 	// before the first.
 	const std::optional<sfxt::game::BattleLaunch>& Launched() const { return launched_; }

@@ -15,6 +15,7 @@
 
 #include "common/Localization.hxx"
 #include "common/MatchWireTypes.hxx"
+#include "session/RoomQueries.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 #include "ui/MenuRows.hxx"
 #include "ui/SelectionLabels.hxx"
@@ -46,6 +47,15 @@ constexpr double kNoticeSeconds = 5;
 std::string TeamName(const PlayerPick& pick)
 {
 	return pickpages::NameOf(pick, Slot::Point) + " & " + pickpages::NameOf(pick, Slot::Partner);
+}
+
+// This player sits at a table of pairs (docs/design/EMBER_2V2.md 2.2): they play one fighter, their pick's point.
+bool PlaysOneFighter(const PickSnapshot& snapshot)
+{
+	const auto& room = snapshot.Room();
+	const sf4e::room::Member* local = sf4e::room::FindMember(room, room.localMember);
+	const sf4e::room::Table* table = local ? sf4e::room::SeatTable(room, *local) : nullptr;
+	return table && sf4e::room::SeatCount(*table) == 4;
 }
 
 // The board `whose` pick is chosen on: the game's, once read; until then the roster eight across.
@@ -217,12 +227,12 @@ struct PickFrame {
 PageView TeamPage(const PickFrame& frame, sf4e::ui::MenuNavigation&)
 {
 	PageView view;
-	view.title = TeamName(frame.pick);
+	view.title = frame.rights.oneFighter ? pickpages::NameOf(frame.pick, Slot::Point) : TeamName(frame.pick);
 	view.status = loc::T(frame.rights.editable ? "selection.status_adjust" : "selection.locked_detail");
 	view.entries = pickpages::TeamRows(frame.pick, frame.rights, frame.gemRows);
 	view.hints = frame.hints;
 	view.paneWidth = pickdraw::kPaneWidth;
-	view.detail = [&frame](const std::string& focus) { pickdraw::DrawTeamPane(frame.pick, focus, frame.gemRows); };
+	view.detail = [&frame](const std::string& focus) { pickdraw::DrawTeamPane(frame.pick, focus, frame.gemRows, frame.rights.oneFighter); };
 	return view;
 }
 
@@ -250,7 +260,7 @@ PageView BoardPage(const PickFrame& frame, sf4e::ui::MenuNavigation& nav)
 	view.body = [&frame](const std::vector<MenuEntry>& cards, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
 	                     const sf4e::ui::MenuVisualFeedback&) {
 		pickdraw::DrawBoard(cards, navigation, action, height,
-		                    {frame.board, frame.pick, frame.marked, frame.looks, frame.rights.editable, frame.gemRows});
+		                    {frame.board, frame.pick, frame.marked, frame.looks, frame.rights.editable, frame.gemRows, frame.rights.oneFighter});
 	};
 	return view;
 }
@@ -373,22 +383,23 @@ void SfxtPicker::FollowRandom(const PickSnapshot& snapshot)
 
 // The shell fills its view each frame it is shown: the picker warms its pictures then (decoded off the frame, made
 // textures a few milliseconds a frame), so it opens with every one of them ready.
-void SfxtPicker::FillView(const PickSnapshot&, sf4e::ui::ShellView& view)
+void SfxtPicker::FillView(const PickSnapshot& snapshot, sf4e::ui::ShellView& view)
 {
 	overlay::Pictures().Prefetch();
 	const PlayerPick& pick = CurrentPick(Whose::Player);
-	const char* partner = roster::FighterAt(pick.team.partner.id)->name;
+	// At a table of pairs the player plays their point alone: no partner to name or step.
+	const bool oneFighter = PlaysOneFighter(snapshot);
 	view.selectedPick = picks::ToPick(savegems::RoomTeam(pick.team));
 	view.selectedRandom = pick.random;
-	view.fighterName = TeamName(pick);
+	view.fighterName = oneFighter ? pickpages::NameOf(pick, Slot::Point) : TeamName(pick);
 	view.appearanceName = pickpages::LookName(pick.team.point);
 	view.selectionSummary = view.fighterName + " / " + view.appearanceName;
 	view.stageName = sf4e::ui::StageLabel(static_cast<int>(pick.stage), nullptr);
 	view.colorSteps = true;
-	// The table page's Ultra row is the partner (SfxtLocale.inc calls it Partner). The fighters' options are their gem
-	// sets: a button of the room's bar (FillGems), not a row of the table options.
-	view.ultraName = partner;
-	view.ultraSteps = true;
+	// The table page's Ultra row is the partner (SfxtLocale.inc calls it Partner); a table of pairs' player has none. The
+	// fighters' options are their gem sets: a button of the room's bar (FillGems), not a row of the table options.
+	view.ultraName = oneFighter ? std::string() : std::string(roster::FighterAt(pick.team.partner.id)->name);
+	view.ultraSteps = !oneFighter;
 	view.fighterOptions = false;
 	FillGems(pick, view);
 }
@@ -415,7 +426,7 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	auto& nav = menu_.navigation;
 	// The room lets this player choose the stage out of a room, or as P1 in one.
 	const bool roomStage = snapshot.session.room == sf4e::netplay::RoomState::Idle || snapshot.localSlot == 0;
-	const pickpages::Rights rights = pickpages::RightsOf(whose_, snapshot.canEditSelection, roomStage);
+	const pickpages::Rights rights = pickpages::RightsOf(whose_, snapshot.canEditSelection, roomStage, PlaysOneFighter(snapshot));
 	const sf4e::ui::EmbeddedReturn& embedded = sf4e::ui::EmbeddedReturnContext();
 	if (sf4e::ui::TakeEmbeddedFresh()) pickpages::Open(embedded.openOn, CurrentPick(whose_), nav, state_);
 	menu_.rootName = loc::T("screen.selection");

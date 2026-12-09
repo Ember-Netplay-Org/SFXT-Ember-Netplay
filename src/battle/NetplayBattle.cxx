@@ -123,9 +123,15 @@ bool NetplayBattle::StartSession(const netplay::Seat& seat, std::string* why) {
 	if (saveWatchOpen_) game_.Watch()->Begin(++sessions_, seat);
 	sessionStarted_ = true;
 	times_.Begin(); // after the session's start, which starts the diagnostics' counts over (ResetForMatch)
+	// GGPO's players are in the room's seat order; the map puts each one's pad in its fighter's input slot.
+	const game::SidePlayers sides = game::SidePlayersOfSlots(netplay::MachinesOf(seat));
+	const DirectorSlots slots = DirectorSlots::RoomSeats(sides);
+	game_.SetDirectorSlots(slots);
 	const auto* fighter = std::get_if<netplay::FighterSeat>(&seat);
-	localSide_ = fighter ? fighter->side : 0;
+	localSide_ = fighter ? fighter->Side() : 0;
+	localSlot_ = fighter ? slots.slotOf[static_cast<std::size_t>(fighter->player)] : 0;
 	localFighter_ = fighter != nullptr;
+	if (padSource_) padSource_->BeginBattle(sides);
 	pacer_.Reset();
 	phase_ = BattlePhase::Synchronizing;
 	return true;
@@ -196,7 +202,6 @@ void NetplayBattle::Begin(void* system) {
 		return;
 	}
 	phase_ = BattlePhase::Loaded;
-	if (padSource_) padSource_->BeginBattle();
 	fought_ = false;
 	checkpoints_.clear();
 	nextPaceLine_ = kPaceLineFrames;
@@ -207,7 +212,7 @@ void NetplayBattle::Begin(void* system) {
 int NetplayBattle::Step() {
 	const int frame = session_.Frame();
 	netplay::SfxtInput local;
-	local.pad[0] = padSource_ ? padSource_->PadFor(localSide_, frame) : game_.ReadLocalPad(kLocalPadSlot);
+	local.pad[0] = padSource_ ? padSource_->PadFor(localSlot_, frame) : game_.ReadLocalPad(kLocalPadSlot);
 	if (localHold_) local.pad[0] = static_cast<std::uint16_t>(local.pad[0] & ~localHold_());
 	local.prompt = LocalPrompt();
 	const bool fightFrame = !game_.InputsIgnored();

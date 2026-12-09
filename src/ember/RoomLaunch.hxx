@@ -25,17 +25,21 @@
 
 namespace sfxte {
 
-// The room's match as the session client holds it: the two seats' picks and payloads (P1 first), the stage choice, the
-// rules and the seed.
+// The room's match as the session client holds it: each fighter's pick and payload in the match's order (P1, P2, then at
+// a table of pairs each side's partner: the library's TableSeats), the stage choice, the rules and the seed. One human a
+// side plays their pick's whole team; two a side each play their pick's point, the lead's as the side's point.
 struct RoomMatch {
-	std::array<sf4e::selection::Pick, 2> picks{};
-	std::array<sf4e::selection::SeatPayload, 2> payloads{};
+	sfxt::game::SidePlayers sidePlayers = sfxt::game::SidePlayers::One;
+	std::array<sf4e::selection::Pick, sfxt::game::SlotsOf(sfxt::game::SidePlayers::Two)> picks{};
+	std::array<sf4e::selection::SeatPayload, sfxt::game::SlotsOf(sfxt::game::SidePlayers::Two)> payloads{};
 	std::int64_t stage = -1;
 	int rounds = 3;
 	int roundSeconds = 99;
 	std::uint32_t seed = 0;
 	// The table's gem rule (room::Rules::gameRule, gems::Rule).
 	std::uint8_t gameRule = 0;
+	// How many of picks and payloads are the match's.
+	int Fighters() const { return sfxt::game::SlotsOf(sidePlayers); }
 };
 
 // A match the game cannot play, with the runtime's reason and the log's.

@@ -1,7 +1,8 @@
 // RollbackSession: the roles that play through GGPO's predicting backends (RollbackSession.hxx, "Seats and roles"). A
-// fighter plays GGPO's peer backend against the other fighter, and P1 serves the room's watchers beside it; the synctest
-// plays GGPO's own synctest backend with both players local. Both add this machine's input, take both machines' inputs
-// back (predicted where the other's has not come), and let GGPO's advance save the frame and roll back.
+// fighter plays GGPO's peer backend against the other fighters (one in a 1v1, three at a table of pairs:
+// docs/design/EMBER_2V2.md section 3), and P1 of a 1v1 serves the room's watchers beside it; the synctest plays GGPO's
+// own synctest backend with both players local. Both add this machine's input, take every playing machine's input back
+// (predicted where another's has not come), and let GGPO's advance save the frame and roll back.
 
 #include "RollbackSession.hxx"
 
@@ -9,8 +10,11 @@
 #include "WatcherStreams.hxx"
 #include "sf4e__RollbackDiagnostics.hxx"
 
+#include <algorithm>
 #include <array>
+#include <bitset>
 #include <cstdio>
+#include <string>
 
 namespace sfxt::netplay {
 
@@ -42,11 +46,10 @@ public:
 	std::optional<RollbackSession::StepResult> Play() override
 	{
 		FrameInputs synced;
-		int disconnectFlags = 0;
 		GGPOErrorCode result;
 		{
 			diag::ScopedTimer timer(diag::OP_SYNC_INPUT);
-			result = ggpo_synchronize_input(Ggpo(), synced.machine.data(), static_cast<int>(sizeof(synced.machine)), &disconnectFlags);
+			result = s_.Synchronize(synced);
 		}
 		if (const auto refused = Refusal(result, "synchronize_input", diag::CALL_SYNC_INPUT)) return refused;
 		s_.PlayFrame(synced, FramePass::Live);
@@ -110,27 +113,32 @@ public:
 
 	const char* Open(GGPOSessionCallbacks& callbacks) override
 	{
-		if (ggpo_start_session(&s_.session_, &callbacks, kGameName, kMaxMachines, sizeof(SfxtInput), seat_.link.localPort) !=
-				GGPO_OK ||
+		if (ggpo_start_session(&s_.session_, &callbacks, kGameName, seat_.machines, sizeof(SfxtInput), seat_.localPort) != GGPO_OK ||
 			!s_.session_) {
 			s_.session_ = nullptr;
 			return "ggpo_start_session failed (is the local port free?)";
 		}
 		// Before the players: GGPO gives each link the settings current when it is added.
 		sf4e::GgpoDisconnectTolerance::Apply(Ggpo());
-		for (int p = 0; p < kMaxMachines; ++p) {
-			if (const char* refused = AddPlayer(p, p == seat_.side, seat_.link.remote)) return refused;
+		for (int p = 0; p < seat_.machines; ++p) {
+			if (const char* refused = AddPlayer(p, p == seat_.player, seat_.peers[static_cast<std::size_t>(p)])) return refused;
 		}
-		// Only P1 streams to the watchers, after both fighters.
-		if (seat_.side == 0) watchers_.Add(Ggpo(), seat_.watchers, seat_.watcherSyncDeadlineMs, NowMs(), Log());
-		const GGPOErrorCode delayed = ggpo_set_frame_delay(Ggpo(), handles_[static_cast<std::size_t>(seat_.side)], seat_.inputDelay);
+		// Only P1 streams to the watchers, after every fighter (a seat with watchers is a 1v1's: SessionSeat's Refusal).
+		if (seat_.player == 0) watchers_.Add(Ggpo(), seat_.watchers, seat_.watcherSyncDeadlineMs, NowMs(), Log());
+		const GGPOErrorCode delayed = ggpo_set_frame_delay(Ggpo(), handles_[static_cast<std::size_t>(seat_.player)], seat_.inputDelay);
 		appliedDelay_ = GGPO_SUCCEEDED(delayed) ? seat_.inputDelay : -1;
 		return nullptr;
 	}
 	void Started() override
 	{
-		Logf(Log(), "session: started as P%d, port %u -> %s:%u, delay %d (%s), tolerance %d/%d ms, %zu watcher(s)", seat_.side + 1,
-			seat_.link.localPort, seat_.link.remote.host.c_str(), seat_.link.remote.port, seat_.inputDelay,
+		std::string peers;
+		for (int p = 0; p < seat_.machines; ++p) {
+			if (p == seat_.player) continue;
+			const Endpoint& peer = seat_.peers[static_cast<std::size_t>(p)];
+			peers += (peers.empty() ? "" : ", ") + std::string("P") + std::to_string(p + 1) + " " + peer.host + ":" + std::to_string(peer.port);
+		}
+		Logf(Log(), "session: started as %s (player %d of %d), port %u -> %s, delay %d (%s), tolerance %d/%d ms, %zu watcher(s)",
+			Label(Seat{seat_}).c_str(), seat_.player + 1, seat_.machines, seat_.localPort, peers.c_str(), seat_.inputDelay,
 			appliedDelay_ < 0 ? "refused" : "taken", sf4e::GgpoDisconnectTolerance::TimeoutMs, sf4e::GgpoDisconnectTolerance::NotifyMs,
 			watchers_.Count());
 	}
@@ -159,9 +167,11 @@ public:
 			return true;
 		case GGPO_EVENTCODE_CONNECTION_INTERRUPTED:
 			// A watcher's link is not the fight's; draining, the other fighter's is no longer either.
-			return watchers_.Owns(info.u.connection_interrupted.player) || s_.Draining();
+			if (watchers_.Owns(info.u.connection_interrupted.player) || s_.Draining()) return true;
+			return Interrupted(info.u.connection_interrupted.player);
 		case GGPO_EVENTCODE_CONNECTION_RESUMED:
-			return watchers_.Owns(info.u.connection_resumed.player);
+			if (watchers_.Owns(info.u.connection_resumed.player)) return true;
+			return Resumed(info.u.connection_resumed.player);
 		default:
 			return false;
 		}
@@ -172,19 +182,52 @@ public:
 		return ggpo_get_last_confirmed_frame(Ggpo(), &frame) == GGPO_OK ? frame : -1;
 	}
 	bool InputsIn(int frame) const override { return LastConfirmed() >= frame; }
+	// With more than one other machine, the mean of their views (a full mesh paced towards its mean converges on one
+	// clock; EMBER_2V2.md section 3.1) and the longest round trip.
 	std::optional<Rift> ReadRift() const override
 	{
-		GGPONetworkStats stats{};
-		if (ggpo_get_network_stats(Ggpo(), handles_[static_cast<std::size_t>(1 - seat_.side)], &stats) != GGPO_OK) return std::nullopt;
-		return Rift{static_cast<double>(stats.timesync.local_frames_behind), static_cast<double>(stats.timesync.remote_frames_behind),
-			stats.network.ping};
+		Rift mean{0.0, 0.0, -1};
+		int read = 0;
+		for (int p = 0; p < seat_.machines; ++p) {
+			GGPONetworkStats stats{};
+			if (p == seat_.player || ggpo_get_network_stats(Ggpo(), handles_[static_cast<std::size_t>(p)], &stats) != GGPO_OK) continue;
+			mean.localFramesBehind += stats.timesync.local_frames_behind;
+			mean.remoteFramesBehind += stats.timesync.remote_frames_behind;
+			mean.pingMs = (std::max)(mean.pingMs, stats.network.ping);
+			++read;
+		}
+		if (!read) return std::nullopt;
+		mean.localFramesBehind /= read;
+		mean.remoteFramesBehind /= read;
+		return mean;
 	}
 	int AppliedDelay() const override { return appliedDelay_; }
 	std::size_t ServedWatchers() const override { return watchers_.Count(); }
 	std::vector<std::size_t> TakeDroppedWatchers() override { return watchers_.TakeDropped(); }
 
 private:
-	int LocalPlayer() const override { return seat_.side; }
+	int LocalPlayer() const override { return seat_.player; }
+
+	// The GGPO player of a fighter's handle, or -1 for none of the fight's (a watcher's).
+	int PlayerOf(GGPOPlayerHandle handle) const
+	{
+		for (int p = 0; p < seat_.machines; ++p)
+			if (handles_[static_cast<std::size_t>(p)] == handle) return p;
+		return -1;
+	}
+	// With more than one other fighter the fight's link is interrupted while any of them is: the session's common
+	// handling (the gate, the countdown) hears only the first interruption and the last resumption; true swallows the rest.
+	bool Interrupted(GGPOPlayerHandle handle)
+	{
+		const bool first = interrupted_.none();
+		if (const int p = PlayerOf(handle); p >= 0) interrupted_.set(static_cast<std::size_t>(p));
+		return !first;
+	}
+	bool Resumed(GGPOPlayerHandle handle)
+	{
+		if (const int p = PlayerOf(handle); p >= 0) interrupted_.reset(static_cast<std::size_t>(p));
+		return interrupted_.any();
+	}
 
 	void Disconnected(GGPOPlayerHandle handle)
 	{
@@ -195,19 +238,22 @@ private:
 			return;
 		}
 		s_.run_.disconnectTimeoutMs = 0;
+		// Any fighter dropped ends the session: a table of pairs plays on for nobody (EMBER_2V2.md section 2.4).
+		const std::string who = "P" + std::to_string(PlayerOf(handle) + 1);
 		// GGPO's send-errors patch: a send that failed for good disconnects the
 		// endpoint that sent, so the other machine may never have left.
 		int sendError = 0;
 		if (ggpo_get_send_error(Ggpo(), handle, &sendError) == GGPO_OK && sendError) {
-			s_.Fail(Failure::CannotSend, "this machine could not send to the other (Winsock error " + std::to_string(sendError) + ")");
+			s_.Fail(Failure::CannotSend, "this machine could not send to " + who + " (Winsock error " + std::to_string(sendError) + ")");
 		} else {
-			s_.Fail(Failure::PeerLeft, "the other machine stopped answering");
+			s_.Fail(Failure::PeerLeft, "the other machine (" + who + ") stopped answering");
 		}
 	}
 
 	const FighterSeat seat_;
 	WatcherStreams watchers_; // P1's
 	int appliedDelay_ = -1;
+	std::bitset<kMaxMachines> interrupted_; // by GGPO player: the other fighters GGPO reports interrupted
 };
 
 class RollbackSession::SyncTestRole final : public GgpoPlayRole {
@@ -218,12 +264,13 @@ public:
 	{
 		char name[sizeof(kGameName)];
 		std::snprintf(name, sizeof(name), "%s", kGameName); // the synctest's API takes a mutable name
-		if (ggpo_start_synctest(&s_.session_, &callbacks, name, kMaxMachines, sizeof(SfxtInput), seat_.distance) != GGPO_OK ||
+		// Two machines: the backend keeps every player's input in one GameInput of two machines' (GAMEINPUT_MAX_BYTES 9 x 2).
+		if (ggpo_start_synctest(&s_.session_, &callbacks, name, kMinMachines, sizeof(SfxtInput), seat_.distance) != GGPO_OK ||
 			!s_.session_) {
 			s_.session_ = nullptr;
 			return "ggpo_start_synctest failed";
 		}
-		for (int p = 0; p < kMaxMachines; ++p) {
+		for (int p = 0; p < kMinMachines; ++p) {
 			if (const char* refused = AddPlayer(p, true, {})) return refused;
 		}
 		return nullptr;

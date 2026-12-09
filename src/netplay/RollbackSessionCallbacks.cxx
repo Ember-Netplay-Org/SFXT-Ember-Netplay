@@ -169,6 +169,14 @@ void RollbackSession::FreeBuffer(const void* buffer)
 	}
 }
 
+GGPOErrorCode RollbackSession::Synchronize(FrameInputs& synced)
+{
+	synced = FrameInputs{};
+	synced.machines = MachinesOf(config_.seat);
+	int disconnectFlags = 0; // a dropped machine ends the session (the role's Disconnected), so its erased input is never played on
+	return ggpo_synchronize_input(session_, synced.machine.data(), synced.machines * static_cast<int>(sizeof(SfxtInput)), &disconnectFlags);
+}
+
 void RollbackSession::AdvanceFromRollback()
 {
 	Scope scope(run_.latch);
@@ -176,9 +184,7 @@ void RollbackSession::AdvanceFromRollback()
 	if (diag::Enabled()) diag::G().OnRollbackCallback(diag::NowMs());
 	if (!Inert()) {
 		FrameInputs synced;
-		int disconnectFlags = 0;
-		const GGPOErrorCode result =
-			ggpo_synchronize_input(session_, synced.machine.data(), static_cast<int>(sizeof(synced.machine)), &disconnectFlags);
+		const GGPOErrorCode result = Synchronize(synced);
 		if (GGPO_SUCCEEDED(result)) {
 			PlayFrame(synced, FramePass::Resim);
 			++run_.stats.resimulated;

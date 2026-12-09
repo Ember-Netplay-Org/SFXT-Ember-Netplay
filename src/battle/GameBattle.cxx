@@ -142,6 +142,7 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	if (const FlowBind bound = flow_.Bind(s, kMaxSlots); bound != FlowBind::Bound) return refuse(game::Describe(bound));
 	system_ = system;
 	slots_ = {};
+	directorSlots_ = DirectorSlots::Identity();
 	held_ = 0;
 	lastRestorable_ = -game::kRollbackReach - 1;
 	fought_ = ringsChecked_ = false;
@@ -182,10 +183,10 @@ std::uint16_t GameBattle::ReadLocalPad(int slot) {
 	return system_ ? modules_.pads.ReadLocal(extras_.InputDetail(), slot) : 0;
 }
 
-SlotPads GameBattle::PadsFor(const netplay::FrameInputs& inputs) {
-	SlotPads pads;
-	for (std::size_t machine = 0; machine < inputs.machine.size(); ++machine) pads.pad[machine] = inputs.machine[machine].pad[0];
-	return pads;
+static_assert(sizeof(SlotPads::pad) == netplay::kMaxMachines * sizeof(std::uint16_t), "a director slot for every playing machine");
+
+SlotPads GameBattle::PadsFor(const netplay::FrameInputs& inputs) const {
+	return SlotPads{SlotPadsOf(inputs, directorSlots_)};
 }
 
 std::optional<int> GameBattle::Round() const {

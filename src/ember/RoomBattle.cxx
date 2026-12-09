@@ -42,9 +42,11 @@ std::optional<RoomMatch> RoomMatchNow() {
 	const auto& lobby = netplay->client._lobbyData;
 	const auto& match = netplay->client._matchData;
 	RoomMatch room;
-	room.picks[0] = sf4e::selection::FromNative(match.chara[0]);
-	room.picks[1] = sf4e::selection::FromNative(match.chara[1]);
-	room.payloads = match.seatPayload;
+	room.sidePlayers = sfxt::game::SidePlayersOfSlots(static_cast<int>(match.Fighters())); // two a side at a table of pairs
+	for (std::size_t slot = 0; slot < match.Fighters(); ++slot) {
+		room.picks[slot] = sf4e::selection::FromNative(match.CharaOf(slot));
+		room.payloads[slot] = match.PayloadOf(slot);
+	}
 	room.stage = match.stageID;
 	room.rounds = lobby.roundCount;
 	room.roundSeconds = lobby.roundTime.integral;
@@ -174,8 +176,10 @@ void RoomBattle::OnSessionSynced() {
 	std::string refused;
 	seat_ = roomwatch::SeatFor(endpoints_, &refused);
 	if (!seat_) return leave(refused.c_str());
-	sfxt::netplay::GgpoLink& link = *sfxt::netplay::LinkOf(*seat_); // a room's seat always has one
-	if (routeSession_) routeSession_(link);
+	// The lab's route moves one link; a table of pairs' fighter has three and goes direct.
+	if (routeSession_ && !sfxt::netplay::ChangeOneLink(*seat_, routeSession_))
+		sfxt::Log("netplay: the lab's session route carries one link; this seat (%s) goes direct", sfxt::netplay::Label(*seat_).c_str());
+	const sfxt::netplay::GgpoLink link = *sfxt::netplay::LinkOf(*seat_); // a room's seat always has one
 	facade::ReportGgpoTransport(link.remote.host.c_str(), link.remote.port);
 	// The room's match session holds the local port until GGPO takes it.
 	facade::ReleaseRuntimePortToGgpo();
@@ -195,8 +199,9 @@ void RoomBattle::OnSessionSynced() {
 	}
 	const auto& fighter = std::get<sfxt::netplay::FighterSeat>(*seat_);
 	telemetry_.AppliedDelay(fighter.inputDelay, true);
-	sfxt::Log("netplay: room match as P%d, local port %u, the other fighter's port %u, delay %d, %zu watcher(s)", fighter.side + 1,
-	          link.localPort, link.remote.port, fighter.inputDelay, fighter.watchers.size());
+	sfxt::Log("netplay: room match as %s (fighter %d of %d), local port %u, the fighter across's port %u, delay %d, %zu watcher(s)",
+	          sfxt::netplay::Label(*seat_).c_str(), fighter.player + 1, fighter.machines, link.localPort, link.remote.port,
+	          fighter.inputDelay, fighter.watchers.size());
 }
 
 void RoomBattle::Poll() {

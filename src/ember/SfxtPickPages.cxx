@@ -84,16 +84,18 @@ Slot Other(Slot slot)
 }
 
 // The board's card for one of its fighters, as Select on it with `marked` would treat it.
-MenuEntry FighterCard(int fighter, const PlayerPick& pick, Slot marked, bool editable)
+MenuEntry FighterCard(int fighter, const PlayerPick& pick, Slot marked, const Rights& rights)
 {
-	MenuEntry card = sf4e::ui::Row(CardOf(fighter), roster::FighterAt(fighter)->name, std::string(), editable);
+	MenuEntry card = sf4e::ui::Row(CardOf(fighter), roster::FighterAt(fighter)->name, std::string(), rights.editable);
 	card.key = static_cast<std::uint64_t>(fighter);
 	const bool mine = BoardIdOf(pick, marked) == fighter;
-	const bool taken = BoardIdOf(pick, Other(marked)) == fighter;
-	card.hint = taken ? words::kSwap : marked == Slot::Point ? words::kSavePoint : words::kSavePartner;
-	card.detail = !editable ? loc::T("selection.locked_detail") :
+	// A player of one fighter has no other slot to swap with.
+	const bool taken = !rights.oneFighter && BoardIdOf(pick, Other(marked)) == fighter;
+	card.hint = taken ? words::kSwap : rights.oneFighter ? words::kSaveFighter : marked == Slot::Point ? words::kSavePoint : words::kSavePartner;
+	card.detail = !rights.editable ? loc::T("selection.locked_detail") :
 		taken ? words::kSwaps :
 		mine ? words::kKeeps :
+		rights.oneFighter ? words::kSavesFighter :
 		marked == Slot::Point ? words::kSavesPoint : words::kSavesPartner;
 	return card;
 }
@@ -127,12 +129,12 @@ void OpenTeamPage(MenuNavigation& nav)
 	nav.Prefer(kSlots[0].costume);
 }
 
-// After a slot is saved on the board: the point marks the partner, on its card; the partner opens the team page, or
-// closes a picker opened for it.
-Outcome AfterSaved(Slot slot, const PlayerPick& saved, MenuNavigation& nav, PickerState& state)
+// After a slot is saved on the board: the point marks the partner, on its card; the partner (or a player of one fighter's
+// point) opens the team page, or closes a picker opened for it.
+Outcome AfterSaved(Slot slot, const PlayerPick& saved, MenuNavigation& nav, PickerState& state, const Rights& rights)
 {
 	Outcome outcome{saved, false};
-	if (slot == Slot::Point) {
+	if (slot == Slot::Point && !rights.oneFighter) {
 		state.marked = Slot::Partner;
 		nav.Prefer(CardOf(saved, Slot::Partner));
 	} else if (state.closesOnChoice) {
@@ -147,7 +149,7 @@ Outcome AfterSaved(Slot slot, const PlayerPick& saved, MenuNavigation& nav, Pick
 Outcome AnswerBoard(const std::string& id, MenuNavigation& nav, PickerState& state, const PlayerPick& pick, const Rights& rights,
 	const Looks& looks)
 {
-	for (const SlotRows& slot : kSlots) {
+	for (const SlotRows& slot : SlotsPlayed(rights.oneFighter)) {
 		if (id != slot.card) continue;
 		state.marked = slot.slot;
 		nav.Prefer(CardOf(pick, slot.slot));
@@ -161,11 +163,11 @@ Outcome AnswerBoard(const std::string& id, MenuNavigation& nav, PickerState& sta
 	if (id == kRandomCard && state.marked == Slot::Point) {
 		PlayerPick random = pick;
 		random.random = true;
-		return AfterSaved(Slot::Point, random, nav, state);
+		return AfterSaved(Slot::Point, random, nav, state, rights);
 	}
 	const std::optional<int> fighter = sf4e::ui::RowKey<int>(id, kFighterCard);
 	if (!fighter || !roster::FighterAt(*fighter)) return {};
-	return AfterSaved(state.marked, WithFighter(pick, state.marked, *fighter, looks), nav, state);
+	return AfterSaved(state.marked, WithFighter(pick, state.marked, *fighter, looks), nav, state, rights);
 }
 
 Outcome AnswerTeam(const std::string& id, MenuNavigation& nav, PickerState& state, const PlayerPick& pick, const Rights& rights)
@@ -302,9 +304,9 @@ art::Board BoardFor(Whose whose, art::Board board)
 	return board;
 }
 
-Rights RightsOf(Whose whose, bool editable, bool roomStage)
+Rights RightsOf(Whose whose, bool editable, bool roomStage, bool oneFighter)
 {
-	return {editable, RulesOf(whose).stage && roomStage};
+	return {editable, RulesOf(whose).stage && roomStage, oneFighter};
 }
 
 std::string CardOf(int boardId)
@@ -333,7 +335,7 @@ std::vector<MenuEntry> BoardEntries(const art::Board& board, const PlayerPick& p
 	std::vector<MenuEntry> entries;
 	for (const art::BoardCell& cell : board.cells) {
 		if (cell.id != art::kRandomCell) {
-			entries.push_back(FighterCard(cell.id, pick, marked, rights.editable));
+			entries.push_back(FighterCard(cell.id, pick, marked, rights));
 			continue;
 		}
 		const bool point = marked == Slot::Point;
@@ -343,12 +345,13 @@ std::vector<MenuEntry> BoardEntries(const art::Board& board, const PlayerPick& p
 		random.hint = words::kSavePoint;
 		entries.push_back(std::move(random));
 	}
-	for (const SlotRows& slot : kSlots) {
+	for (const SlotRows& slot : SlotsPlayed(rights.oneFighter)) {
 		MenuEntry card = sf4e::ui::Row(slot.card, slot.name, words::kMarksSlot);
 		card.value = NameOf(pick, slot.slot);
 		entries.push_back(std::move(card));
 	}
-	entries.push_back(sf4e::ui::Row(kTeamButton, words::kTeamAndStage, words::kTeamAndStageDetail));
+	entries.push_back(rights.oneFighter ? sf4e::ui::Row(kTeamButton, words::kFighterAndStage, words::kFighterAndStageDetail)
+	                                    : sf4e::ui::Row(kTeamButton, words::kTeamAndStage, words::kTeamAndStageDetail));
 	return entries;
 }
 
@@ -369,9 +372,9 @@ BoardGeometry FitBoard(const art::Board& board, float x, float y, float width, f
 	return geometry;
 }
 
-const char* BadgeOf(const std::string& card, const PlayerPick& pick)
+const char* BadgeOf(const std::string& card, const PlayerPick& pick, bool oneFighter)
 {
-	for (const SlotRows& slot : kSlots)
+	for (const SlotRows& slot : SlotsPlayed(oneFighter))
 		if (card == CardOf(pick, slot.slot)) return slot.badge;
 	return nullptr;
 }
@@ -384,7 +387,7 @@ bool Changes(std::string_view id, const Rights& rights)
 std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights, const GemRows& gemRows)
 {
 	std::vector<MenuEntry> rows;
-	for (const SlotRows& slot : kSlots) {
+	for (const SlotRows& slot : SlotsPlayed(rights.oneFighter)) {
 		const picks::SfxtFighter& member = Member(pick, slot.slot);
 		const roster::Fighter& fighter = *roster::FighterAt(member.id);
 		rows.push_back(OpensRow(slot.fighter, loc::T("selection.fighter"), NameOf(pick, slot.slot), words::kOpensBoard, slot.name));

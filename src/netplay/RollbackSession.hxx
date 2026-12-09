@@ -36,10 +36,11 @@
 // its state, its whole step and the parts of a live frame, its poll, its share
 // of GGPO's events, which frames it has confirmed, its link's readings. The
 // session itself has no seat of its own to branch on.
-//   Fighter   GGPO's peer backend: this machine's input in, both fighters'
-//             out, predicted and rolled back. P1 also streams every confirmed
-//             frame to the room's watchers (WatcherStreams), whose links never
-//             touch the fight (RollbackSessionFight.cxx).
+//   Fighter   GGPO's peer backend: this machine's input in, every fighter's
+//             out (two machines, or four at a table of pairs), predicted and
+//             rolled back. P1 of a 1v1 also streams every confirmed frame to
+//             the room's watchers (WatcherStreams), whose links never touch the
+//             fight (RollbackSessionFight.cxx).
 //   Watcher   GGPO's spectator backend on P1's stream (docs/design/
 //             EMBER_SPECTATE.md, "The watching session"): the same confirmed
 //             inputs, so the same states. It saves every frame as a fighter's
@@ -120,17 +121,18 @@ public:
 		StateLost,   // the game could not save or restore faithfully, or the saves ran out
 		Aborted,     // the host aborted (Abort)
 	};
-	// GGPO's time-sync view of the other machine: how many frames each side
-	// sees itself behind the other (FramePacer's rift), and the round trip.
+	// GGPO's time-sync view of the other machines: how many frames each side
+	// sees itself behind the other (FramePacer's rift), and the round trip; with
+	// more than one other machine, their mean and the longest round trip.
 	struct Rift {
 		double localFramesBehind = 0, remoteFramesBehind = 0;
 		int pingMs = -1;
 	};
 	// The link as the library's HUD reads it (LinkSample).
 	struct Link {
-		bool warning = false;           // GGPO reported the peer interrupted, not yet resumed
+		bool warning = false;           // GGPO reported a peer interrupted, not every one resumed yet
 		bool stalled = false;           // the last step hit GGPO's prediction barrier
-		int disconnectCountdownMs = -1; // while warned: time until GGPO drops the peer
+		int disconnectCountdownMs = -1; // while warned: time until GGPO drops the peer first interrupted
 		int appliedDelay = -1;          // the input delay GGPO took, -1 when it refused it (or the seat has none)
 		int pingMs = -1;
 	};
@@ -311,6 +313,8 @@ private:
 	// The frame machinery the roles share.
 	// One live frame from the role: nothing when it was played, else the result that ends the step.
 	std::optional<StepResult> AdvanceLive(const SfxtInput& local);
+	// ggpo_synchronize_input into `synced`: the seat's playing machines' inputs (MachinesOf), the rest zero.
+	GGPOErrorCode Synchronize(FrameInputs& synced);
 	// One frame on the synchronised inputs, live or replayed.
 	void PlayFrame(const FrameInputs& synced, FramePass pass);
 	// One frame as a replay recorded it: the game gets exactly the frame that was played.

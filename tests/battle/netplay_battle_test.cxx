@@ -149,16 +149,21 @@ void AMatchDroppedBeforeItsBattleIsNotPlayed() {
 	CHECK_EQ(m.battle.updates, 1);
 }
 
-// A seat whose side is not 0 or 1 is refused before anything indexes GGPO's players by it; the battle still waits.
+// A seat whose player is not among its machines, or whose machines are not 2 or 4, is refused before anything indexes
+// GGPO's players or the pads by it; the battle still waits.
 void APlanWithNoRealSideIsRefused() {
 	Machine m;
 	CHECK(m.netplay.Arm(kSeed));
 	m.Launch();
 	FighterSeat plan;
-	plan.side = 2;
+	plan.player = 2;
 	std::string why;
 	CHECK(!m.netplay.StartSession(plan, &why));
-	CHECK(why.find("local side 2") != std::string::npos);
+	CHECK(why.find("as player 3 of 2") != std::string::npos);
+	plan.player = 0;
+	plan.machines = 3;
+	CHECK(!m.netplay.StartSession(plan, &why));
+	CHECK(why.find("of 3 machines") != std::string::npos);
 	CHECK(m.netplay.Phase() == BattlePhase::Loaded);
 	m.netplay.Leave(LeaveReason::Aborted);
 	m.Gone();
@@ -170,8 +175,9 @@ void APeerThatNeverSynchronisesHoldsTheBattleUntilItIsLeft() {
 	m.Launch();
 	ImpairedLink nobody({0, 0, 0}); // its relay answers nothing: no peer behind it
 	FighterSeat plan;
-	plan.side = 1;
-	plan.link = {nobody.PeerPort(1), {"127.0.0.1", nobody.PeerPort(0)}};
+	plan.player = 1;
+	plan.localPort = nobody.PeerPort(1);
+	plan.peers[0] = {"127.0.0.1", nobody.PeerPort(0)};
 	std::string why;
 	CHECK(m.netplay.StartSession(plan, &why));
 	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
@@ -222,8 +228,9 @@ void ABattleHeldForAMatchThatIsGoneLeaves() {
 	m.Launch();
 	ImpairedLink nobody({0, 0, 0});
 	FighterSeat plan;
-	plan.side = 0;
-	plan.link = {nobody.PeerPort(0), {"127.0.0.1", nobody.PeerPort(1)}};
+	plan.player = 0;
+	plan.localPort = nobody.PeerPort(0);
+	plan.peers[1] = {"127.0.0.1", nobody.PeerPort(1)};
 	std::string why;
 	CHECK(m.netplay.StartSession(plan, &why));
 	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
@@ -254,9 +261,10 @@ struct Pair {
 			CHECK(m.netplay.Arm(kSeed));
 			m.Launch();
 			FighterSeat plan;
-			plan.side = side;
+			plan.player = side;
 			plan.inputDelay = delay;
-			plan.link = {link.PeerPort(side), {"127.0.0.1", link.RelayPort()}};
+			plan.localPort = link.PeerPort(side);
+			plan.peers[static_cast<std::size_t>(1 - side)] = {"127.0.0.1", link.RelayPort()};
 			std::string why;
 			CHECK(m.netplay.StartSession(plan, &why));
 		}

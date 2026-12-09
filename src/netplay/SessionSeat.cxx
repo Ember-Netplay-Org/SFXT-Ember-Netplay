@@ -31,9 +31,16 @@ std::optional<std::string> Refusal(const Seat& seat)
 {
 	return std::visit(Overloaded{
 		[](const FighterSeat& fighter) -> std::optional<std::string> {
-			if (fighter.side != 0 && fighter.side != 1) return "a fighter's seat with local side " + std::to_string(fighter.side) + " (0 or 1)";
+			if (fighter.machines != kMinMachines && fighter.machines != kMaxMachines)
+				return "a fighter's seat of " + std::to_string(fighter.machines) + " machines (2, or 4 at a table of pairs)";
+			if (fighter.player < 0 || fighter.player >= fighter.machines)
+				return "a fighter's seat as player " + std::to_string(fighter.player + 1) + " of " + std::to_string(fighter.machines);
 			if (fighter.inputDelay < 0 || fighter.inputDelay > sf4e::InputDelayWireCeiling) return "input delay out of range";
-			if (!Usable(fighter.link.remote)) return "player " + std::to_string(2 - fighter.side) + " has no usable address";
+			for (int p = 0; p < fighter.machines; ++p)
+				if (p != fighter.player && !Usable(fighter.peers[static_cast<std::size_t>(p)]))
+					return "player " + std::to_string(p + 1) + " has no usable address";
+			// GGPO's spectator stream carries every fighter's input in one GameInput of two machines' (EMBER_2V2.md 2.5).
+			if (fighter.machines != kMinMachines && !fighter.watchers.empty()) return "a table of pairs has no watchers";
 			return WatchersRefusal(fighter.watchers);
 		},
 		[](const WatcherSeat& watcher) -> std::optional<std::string> {
@@ -54,21 +61,48 @@ std::optional<std::string> Refusal(const Seat& seat)
 std::string Label(const Seat& seat)
 {
 	return std::visit(Overloaded{
-		[](const FighterSeat& fighter) { return "P" + std::to_string(fighter.side + 1); },
+		[](const FighterSeat& fighter) {
+			const std::string lead = "P" + std::to_string(fighter.Side() + 1);
+			return fighter.player == fighter.Side() ? lead : lead + "'s partner";
+		},
 		[](const WatcherSeat&) { return std::string("a watcher"); },
 		[](const SyncTestSeat&) { return std::string("the synctest"); },
 		[](const ReplaySeat&) { return std::string("a replay"); },
 	}, seat);
 }
 
-GgpoLink* LinkOf(Seat& seat)
+std::optional<GgpoLink> LinkOf(const Seat& seat)
 {
 	return std::visit(Overloaded{
-		[](FighterSeat& fighter) -> GgpoLink* { return &fighter.link; },
-		[](WatcherSeat& watcher) -> GgpoLink* { return &watcher.link; },
-		[](SyncTestSeat&) -> GgpoLink* { return nullptr; },
-		[](ReplaySeat&) -> GgpoLink* { return nullptr; },
+		[](const FighterSeat& fighter) -> std::optional<GgpoLink> {
+			return GgpoLink{fighter.localPort, fighter.peers[static_cast<std::size_t>(fighter.Across())]};
+		},
+		[](const WatcherSeat& watcher) -> std::optional<GgpoLink> { return watcher.link; },
+		[](const SyncTestSeat&) -> std::optional<GgpoLink> { return std::nullopt; },
+		[](const ReplaySeat&) -> std::optional<GgpoLink> { return std::nullopt; },
 	}, seat);
+}
+
+bool ChangeOneLink(Seat& seat, void (*change)(GgpoLink& link))
+{
+	if (auto* watcher = std::get_if<WatcherSeat>(&seat)) {
+		change(watcher->link);
+		return true;
+	}
+	auto* fighter = std::get_if<FighterSeat>(&seat);
+	if (!fighter || fighter->machines != kMinMachines) return false;
+	Endpoint& across = fighter->peers[static_cast<std::size_t>(fighter->Across())];
+	GgpoLink link{fighter->localPort, across};
+	change(link);
+	fighter->localPort = link.localPort;
+	across = link.remote;
+	return true;
+}
+
+int MachinesOf(const Seat& seat)
+{
+	const FighterSeat* fighter = std::get_if<FighterSeat>(&seat);
+	return fighter ? fighter->machines : kMinMachines;
 }
 
 } // namespace sfxt::netplay

@@ -2,7 +2,9 @@
 
 // Who this machine is in a session: the one typed answer, from the room's side (ember/RoomWatch's SeatFor) down to the
 // session's role (RollbackSession). Each seat carries only its own fields:
-//   FighterSeat   this machine fights as GGPO player `side` over `link`; P1 (side 0) also streams to the room's watchers
+//   FighterSeat   this machine fights as GGPO player `player` of `machines` (two in a 1v1, four at a table of pairs:
+//                 docs/design/EMBER_2V2.md), each other machine at its endpoint in `peers`; P1 of a 1v1 also streams to
+//                 the room's watchers
 //   WatcherSeat   this machine watches: `link` reaches P1's stream (docs/design/EMBER_SPECTATE.md, "The watching session")
 //   SyncTestSeat  GGPO's own synctest backend over the session's callbacks, both players local (the tests and the lab)
 //   ReplaySeat    a replay played again: the inputs of each frame as recorded, with no GGPO and no peer
@@ -14,6 +16,7 @@
 
 #include "SpectatorPolicy.hxx"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -27,19 +30,29 @@ struct Endpoint {
 	std::uint16_t port = 0;
 };
 
-// This machine's GGPO port and the other end: the other fighter, or P1's stream.
+// This machine's GGPO port and one other end: a watcher's P1 stream, or the fighter across a fighter's (LinkOf).
 struct GgpoLink {
 	std::uint16_t localPort = 0;
 	Endpoint remote;
 };
 
 struct FighterSeat {
-	int side = 0;       // this machine's GGPO player: 0 P1, 1 P2
-	int inputDelay = 2; // frames, 0 .. sf4e::InputDelayWireCeiling
-	GgpoLink link;
-	// P1's: the room's watchers it streams to, and how long it waits for one to synchronize once a fighter has.
+	// This machine's GGPO player, in the room's seat order (the library's TableSeats): 0 P1 and 1 P2, then at a table of
+	// pairs 2 P1's partner and 3 P2's partner. Its side is player % 2.
+	int player = 0;
+	int machines = kMinMachines; // the playing machines: 2, or 4 at a table of pairs
+	int inputDelay = 2;          // frames, 0 .. sf4e::InputDelayWireCeiling
+	std::uint16_t localPort = 0;
+	// Each other playing machine's endpoint, by GGPO player; this machine's and those from `machines` on unused.
+	std::array<Endpoint, kMaxMachines> peers{};
+	// P1's in a 1v1: the room's watchers it streams to, and how long it waits for one to synchronize once a fighter has.
+	// A table of pairs is not watched: GGPO's spectator stream holds two machines' inputs (Refusal).
 	std::vector<WatcherStreams::Watcher> watchers;
 	std::uint64_t watcherSyncDeadlineMs = sf4e::SpectatorPolicy::SyncDeadlineMs;
+
+	int Side() const { return player % 2; }
+	// The player across: the other side's player in this one's place (the leads face each other, so do the partners).
+	int Across() const { return player ^ 1; }
 };
 
 struct WatcherSeat {
@@ -62,9 +75,16 @@ using Seat = std::variant<FighterSeat, WatcherSeat, SyncTestSeat, ReplaySeat>;
 
 // Why `seat` cannot start a session, or nothing.
 std::optional<std::string> Refusal(const Seat& seat);
-// "P1", "P2", "a watcher", "the synctest", "a replay": how logs name this machine.
+// "P1", "P2", "P1's partner", "a watcher", "the synctest", "a replay": how logs name this machine.
 std::string Label(const Seat& seat);
-// The seat's link to the other end, or null (the synctest and a replay have none).
-GgpoLink* LinkOf(Seat& seat);
+// The seat's port and the end its link is reported by (a watcher's P1 stream, a fighter's fighter across), or nothing
+// (the synctest and a replay have none).
+std::optional<GgpoLink> LinkOf(const Seat& seat);
+// Runs `change` on the seat's one link (a watcher's, or a 1v1 fighter's to the fighter across) and keeps what it made of
+// it: a lab build's route through a proxy. False, and nothing runs, for a seat with none or more than one (the synctest, a
+// replay, a table of pairs' fighter).
+bool ChangeOneLink(Seat& seat, void (*change)(GgpoLink& link));
+// The playing machines the seat's session synchronizes: a fighter's, else two (a watched or replayed game is a 1v1).
+int MachinesOf(const Seat& seat);
 
 } // namespace sfxt::netplay

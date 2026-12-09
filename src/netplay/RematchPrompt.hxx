@@ -6,8 +6,8 @@
 // netplay/SfxtInput.hxx's prompt word.
 //
 // The WIN's frames are ones the battle ignores, where the other machine's word may be a stale guess of GGPO's, so the
-// decision follows netplay/ConfirmedPrompts.hxx's rules: it is made only from both machines' words (End: both chose
-// Rematch; Hold: both are on the prompt, asked or chosen; Run otherwise), and a frame this machine's word carries the
+// decision follows netplay/ConfirmedPrompts.hxx's rules: it is made only from every playing machine's word (End: every
+// fighter chose Rematch; Hold: every one is on the prompt, asked or chosen; Run otherwise), and a frame this machine's word carries the
 // bits on plays on confirmed inputs. The decision is the words' alone: the room's offer and its taken result are wall-clock
 // events that come on different frames on the two machines, and they reach the decision only through the bits each
 // machine's own runtime sends (none without a held result). Game thread.
@@ -19,12 +19,16 @@ namespace sfxt::netplay {
 
 namespace rematch = sf4e::rematch;
 
-// What a frame's two words decide for the WIN.
+// What a frame's words, one per playing machine, decide for the WIN.
 constexpr rematch::Win RematchDecision(const FrameInputs& inputs)
 {
-	const std::uint32_t p1 = inputs.machine[0].prompt, p2 = inputs.machine[1].prompt;
-	if ((p1 & rematch::ChoiceBit) && (p2 & rematch::ChoiceBit)) return rematch::Win::End;
-	return (p1 & rematch::Bits) && (p2 & rematch::Bits) ? rematch::Win::Hold : rematch::Win::Run;
+	bool chosen = true, onPrompt = true;
+	for (const SfxtInput& machine : Playing(inputs)) {
+		chosen = chosen && (machine.prompt & rematch::ChoiceBit);
+		onPrompt = onPrompt && (machine.prompt & rematch::Bits);
+	}
+	if (chosen) return rematch::Win::End;
+	return onPrompt ? rematch::Win::Hold : rematch::Win::Run;
 }
 
 class RematchPrompt {
@@ -38,25 +42,25 @@ public:
 		return decision_;
 	}
 
-	// The fighters who chose Rematch in a frame's synchronised prompt words: bit 0 machine 0, bit 1 machine 1. What the
+	// The fighters who chose Rematch in a frame's synchronised prompt words: bit m machine m. What the
 	// WIN shows; nothing decides on it.
 	static unsigned ChoicesIn(const FramePrompts& prompts)
 	{
 		unsigned choices = 0;
-		if (prompts.machine[0] & rematch::ChoiceBit) choices |= 1u;
-		if (prompts.machine[1] & rematch::ChoiceBit) choices |= 2u;
+		for (std::size_t machine = 0; machine < prompts.machine.size(); ++machine)
+			if (prompts.machine[machine] & rematch::ChoiceBit) choices |= 1u << machine;
 		return choices;
 	}
 
-	// Both chose (End), both are still on the prompt (Hold), or the WIN runs as the game has it (Run).
+	// Every fighter chose (End), every one is still on the prompt (Hold), or the WIN runs as the game has it (Run).
 	rematch::Win Decision() const { return decision_; }
-	// The fighters who chose Rematch on the last frame: bit 0 machine 0, bit 1 machine 1.
+	// The fighters who chose Rematch on the last frame: bit m machine m.
 	unsigned Choices() const { return choices_; }
 	// The prompt holds the WIN: its last wait does not run out and the battle does not leave.
 	bool Holding() const { return decision_ != rematch::Win::Run; }
 
 	// The game refused the Restart (its message table is absent): a hold could never end, so the prompt decides Run for
-	// the rest of the battle, on both machines alike (the same exe refuses on the same frame).
+	// the rest of the battle, on every machine alike (the same exe refuses on the same frame).
 	void Refuse() { refused_ = true; }
 
 private:

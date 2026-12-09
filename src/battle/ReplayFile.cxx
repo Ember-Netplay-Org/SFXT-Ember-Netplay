@@ -4,15 +4,29 @@
 #include "ReplaySlots.hxx"
 
 #include <limits>
+#include <span>
 #include <utility>
 
 namespace sfxt::replay {
 
 namespace {
 
+// A replay holds a 1v1's two machines (P1's, P2's): a table of pairs' match is not recorded (ReplayRecording).
+constexpr std::size_t kReplayMachines = netplay::kMinMachines;
+
+// The machines of a frame a replay holds.
+std::span<netplay::SfxtInput, kReplayMachines> ReplayMachines(netplay::FrameInputs& inputs)
+{
+	return std::span(inputs.machine).first<kReplayMachines>();
+}
+std::span<const netplay::SfxtInput, kReplayMachines> ReplayMachines(const netplay::FrameInputs& inputs)
+{
+	return std::span(inputs.machine).first<kReplayMachines>();
+}
+
 // The bytes of a run in a Frames record: u16 count, per machine its two u16 pad words, then the u8 decisions (bit 0 the
 // intro's skip, bits 1-2 the WIN's rematch answer).
-constexpr std::size_t kRunBytes = 2 + netplay::kMaxMachines * (2 * 2) + 1;
+constexpr std::size_t kRunBytes = 2 + kReplayMachines * (2 * 2) + 1;
 
 constexpr std::uint8_t kIntroSkipBit = 1u << 0;
 constexpr unsigned kRematchShift = 1;
@@ -160,7 +174,7 @@ const char* ReadFrames(std::string_view payload, Replay* replay)
 		std::uint16_t count = 0;
 		netplay::FrameRecord frame;
 		reader.Get(&count);
-		for (netplay::SfxtInput& machine : frame.inputs.machine) {
+		for (netplay::SfxtInput& machine : ReplayMachines(frame.inputs)) {
 			reader.Get(&machine.pad[0]);
 			reader.Get(&machine.pad[1]);
 		}
@@ -299,7 +313,7 @@ std::string EncodeFrames(int first, std::span<const netplay::FrameRecord> frames
 		std::size_t end = at + 1;
 		while (end < frames.size() && end - at < (std::numeric_limits<std::uint16_t>::max)() && frames[at] == frames[end]) ++end;
 		Put<std::uint16_t>(runs, static_cast<std::uint16_t>(end - at));
-		for (const netplay::SfxtInput& machine : frames[at].inputs.machine) {
+		for (const netplay::SfxtInput& machine : ReplayMachines(frames[at].inputs)) {
 			Put<std::uint16_t>(runs, machine.pad[0]);
 			Put<std::uint16_t>(runs, machine.pad[1]);
 		}

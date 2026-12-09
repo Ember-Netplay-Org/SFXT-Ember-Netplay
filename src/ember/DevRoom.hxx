@@ -13,6 +13,9 @@
 //   both   Ready with the picker's pick (the shell's own AddPick: the team and stage the copy's picker holds), again after
 //          each match, until SFXT_DEV_ROOM's count of matches has been played; then "dev room: done"
 //
+// SFXT_DEV_ROOM=<role>,<matches>,<seat>: the seat a P1 or P2 role takes in place of its own (0 to 3).
+// SFXT_DEV_TEAMS=pairs: the room's owner first makes the room one of pairs (docs/design/EMBER_2V2.md), whose seats 2 and 3
+// are each side's partner, and every copy readies once all four seats are filled: four copies, four humans.
 // SFXT_DEV_ROOM_TYPE=classic|arcade|king: the host opens a room of that type (the units board of a team game is Arcade's
 // and King's). SFXT_DEV_LEAVE=<seconds>|seat:<seconds>: this copy leaves the room that long into its first match (a player who
 // walks out mid-round; the other copy sees its opponent go), or that long after taking its seat (the room closes on a
@@ -51,7 +54,7 @@ namespace sfxte {
 // Every Ember tick once the runtime runs (EmberHost).
 void TickDevRoom();
 
-// The session's link, moved for SFXT_DEV_GGPO_PROXY when it is set (RoomBattle, before the session starts).
+// The session's one link, moved for SFXT_DEV_GGPO_PROXY when it is set (RoomBattle, before the session starts).
 void RouteThroughDevProxy(sfxt::netplay::GgpoLink& link);
 
 // SFXT_PACE=<dead zone frames>,<gain>,<smoothing> (rung R5): the pacer's knobs, once at the install; unset, the

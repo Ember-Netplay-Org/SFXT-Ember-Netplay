@@ -5,7 +5,8 @@
 // a watcher's), and what a watcher and P1 tell the runtime of the streams. RoomBattle asks it; the streams themselves are
 // netplay/WatcherStreams (P1) and the watcher's role (netplay/RollbackSessionWatch.cxx).
 //
-// The room's match gives each member a slot: 0 and 1 fight, every later one watches (a table's watchers and its queue,
+// The room's match gives each member a slot: the fighters first (0 and 1, then at a table of pairs 2 and 3, each side's
+// partner: the library's TableSeats; MatchData::Fighters), every later one watches (a table's watchers and its queue,
 // which waits the game out as its watchers: the library's room model, BeginMatch). The library's runtime opens a link from
 // P1 to each of them before the battles load, and enters this copy's battle for a watched game as for a fought one.
 // Game thread.
@@ -21,11 +22,8 @@ namespace sfxte::roomwatch {
 
 using Endpoints = sf4e::NetplayFacade::RuntimeMatchEndpoints;
 
-// The room's slots that fight; every later one watches.
-constexpr std::size_t kFighterSlots = 2;
-
 // This copy's seat in the room's match, from the runtime's endpoints: a fighter's (its pad bound to its side, the delay
-// the room granted it, and on P1 the watchers: every later slot whose link came up before the start, one without
+// the room granted it, every other fighter's link, and on P1 the watchers: every later slot whose link came up before the start, one without
 // sitting this game out rather than holding the fighters, as SF4's StartRuntimeGgpo has it), or a watcher's (P1's stream,
 // and the fighters' delay for its HUD). Both reach the other end through the room's link. Nothing, *why saying why, when
 // this copy cannot take its seat; a watcher P1 left out (its link did not come up before the start) watches the next game.

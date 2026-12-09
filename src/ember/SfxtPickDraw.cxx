@@ -203,7 +203,7 @@ void DrawBoardPane(const std::vector<MenuEntry>& entries, MenuNavigation& nav, M
 		ImVec2(room.max.x, room.min.y + 2 * (slotHeight + kSlotGap * s) + note)};
 	for (const MenuEntry& e : entries) {
 		const bool focused = e.id == nav.Focus();
-		for (const pickpages::SlotRows& rows : kSlots) {
+		for (const pickpages::SlotRows& rows : pickpages::SlotsPlayed(view.oneFighter)) {
 			if (e.id != rows.card) continue;
 			const v2::Box b = v2::CutTop(room, slotHeight, kSlotGap * s);
 			const bool hovered = sf4e::ui::PressEntry(nav, entries, e, b, action).hovered;
@@ -232,7 +232,7 @@ void DrawTile(ImDrawList* draw, const MenuEntry& e, v2::Box b, bool focused, boo
 	if (e.id == pickpages::kRandomCard) RandomMark(draw, inside, .7f, view.pick.random ? colours.accent : e.enabled ? colours.text : colours.muted);
 	else DrawFace(draw, inside, static_cast<int>(e.key), Missing::Name);
 	if (!view.editable) draw->AddRectFilled(b.min, b.max, v2::color::Alpha(colours.ink, kLockedShade));
-	if (const char* badge = pickpages::BadgeOf(e.id, view.pick)) {
+	if (const char* badge = pickpages::BadgeOf(e.id, view.pick, view.oneFighter)) {
 		const float tall = ImGui::GetFontSize() + 2 * s;
 		sf4e::ui::DrawCardBadge(ImVec2(b.min.x + kFaceInset * s, b.max.y - tall - 4 * s), b.W() - 2 * kFaceInset * s, badge, "team-badge");
 	}
@@ -356,7 +356,7 @@ void DrawGemPane(ImDrawList* draw, v2::Box room, const PlayerPick& pick, Slot sl
 
 } // namespace
 
-void DrawTeamPane(const PlayerPick& pick, const std::string& focus, const pickpages::GemRows& gemRows)
+void DrawTeamPane(const PlayerPick& pick, const std::string& focus, const pickpages::GemRows& gemRows, bool oneFighter)
 {
 	const float s = S();
 	ImDrawList* draw = ImGui::GetWindowDrawList();
@@ -369,7 +369,7 @@ void DrawTeamPane(const PlayerPick& pick, const std::string& focus, const pickpa
 	}
 	v2::SectionHeading(draw, room.min, v2::Capitals(words::kTeam));
 	v2::CutTop(room, kHeadingRoom * s);
-	for (const pickpages::SlotRows& rows : kSlots)
+	for (const pickpages::SlotRows& rows : pickpages::SlotsPlayed(oneFighter))
 		DrawSlot(draw, v2::CutTop(room, kSummarySlotHeight * s, kSlotGap * s), ViewOf(pick, rows, false), false, false);
 	v2::CutTop(room, 8 * s);
 	v2::SectionHeading(draw, room.min, v2::Capitals(loc::T("selection.stage")));

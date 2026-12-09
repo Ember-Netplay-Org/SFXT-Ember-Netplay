@@ -20,6 +20,10 @@
 //                   back. Only the seat that owns the stage chooses (out of a room, or P1 in one); the other sees why.
 //
 // Every change is stored at once (SfxtPickStore), as in SF4 and SFV Ember: there is nothing to confirm.
+//
+// At a table of pairs (two humans a side, docs/design/EMBER_2V2.md 2.2) a player plays one fighter, their pick's point:
+// the picker then has the one slot, "Your fighter" (SlotsPlayed), saving it is the whole pick, and the team page lists
+// that fighter's rows alone. The pick keeps its partner, which such a table does not play.
 
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtSaveGems.hxx"
@@ -31,6 +35,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -89,6 +94,11 @@ constexpr const char* kShowsSets = " Select shows every set.";
 
 constexpr const char* kCostume = "Costume";
 constexpr const char* kColour = "Colours";
+constexpr const char* kYourFighter = "Your fighter";
+constexpr const char* kSaveFighter = "Save fighter";
+constexpr const char* kSavesFighter = "Select saves your fighter.";
+constexpr const char* kFighterAndStage = "Fighter and stage";
+constexpr const char* kFighterAndStageDetail = "Your fighter's costume and color, and the stage.";
 } // namespace words
 
 enum class Slot { Point, Partner };
@@ -113,6 +123,14 @@ inline constexpr SlotRows kSlots[] = {
 	{Slot::Partner, "slot-partner", "partner", "partner-costume", "partner-colour", "partner-customize", "partner-gems",
 		&picks::SfxtTeam::partner, "Partner", "PARTNER"},
 };
+// The point alone, as a player of one fighter's slot (a table of pairs).
+inline constexpr SlotRows kOneFighter[] = {
+	{Slot::Point, "slot-point", "point", "point-costume", "point-colour", "point-customize", &picks::SfxtTeam::point, words::kYourFighter, "YOU"},
+};
+// The slots the player fills: the team's two, or the one fighter they play at a table of pairs.
+inline std::span<const SlotRows> SlotsPlayed(bool oneFighter) {
+	return oneFighter ? std::span<const SlotRows>(kOneFighter) : std::span<const SlotRows>(kSlots);
+}
 const SlotRows& RowsOf(Slot slot);
 // The slot whose rows (fighter, costume, colour, customize, gems) the team page's entry `id` is, if any.
 std::optional<Slot> SlotOfRow(std::string_view id);
@@ -124,14 +142,17 @@ std::string ColourName(int colour);
 // A member's look in words: "Swap · Custom 2".
 std::string LookName(const picks::SfxtFighter& member);
 
-// What may change this frame: the pick (the runtime's canEditSelection) and the stage (out of a room, or as P1 in one).
+// What may change this frame: the pick (the runtime's canEditSelection) and the stage (out of a room, or as P1 in one);
+// and whether the player plays one fighter (a table of pairs) rather than a team.
 struct Rights {
 	bool editable = true;
 	bool stageMine = true;
+	bool oneFighter = false;
 };
 // The rights `whose` pick has this frame (RulesOf): the pick may change while the runtime lets it (`editable`); the stage
-// is its own only where it has one and the room lets this player choose it (`roomStage`).
-Rights RightsOf(Whose whose, bool editable, bool roomStage);
+// is its own only where it has one and the room lets this player choose it (`roomStage`); one fighter where this player's
+// table is one of pairs (`oneFighter`).
+Rights RightsOf(Whose whose, bool editable, bool roomStage, bool oneFighter);
 
 // What the picker keeps beside its navigation's pages.
 struct PickerState {
@@ -169,8 +190,9 @@ struct BoardGeometry {
 	sf4e::ui::MenuRect Tile(const art::BoardCell& cell) const;
 };
 BoardGeometry FitBoard(const art::Board& board, float x, float y, float width, float height, float gap);
-// "POINT" or "PARTNER" on the card of a member of the team (Random's card for a Random point); null on any other.
-const char* BadgeOf(const std::string& card, const PlayerPick& pick);
+// "POINT" or "PARTNER" on the card of a member of the team (Random's card for a Random point), "YOU" on a player of one
+// fighter's; null on any other.
+const char* BadgeOf(const std::string& card, const PlayerPick& pick, bool oneFighter);
 
 // --- The team and stage pages ---
 

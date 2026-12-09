@@ -151,6 +151,39 @@ void CorrectGamePassesRandomSchedules()
 	}
 }
 
+// Four machines (a 2v2, EMBER_2V2.md): every depth, a random schedule and mispredicted stretches stay clean, and the
+// machines past the first two do play (their fighters' duel changes the outcome).
+FrameInputs FourMachineInputs(int frame)
+{
+	FrameInputs inputs = ScriptedInputs(frame);
+	inputs.machines = kMaxMachines;
+	return inputs;
+}
+
+void FourMachinesPassEveryDistance()
+{
+	for (int distance = 1; distance <= SyncTester::kMaxDistance; ++distance) {
+		MockBattle mock;
+		SyncTester tester(mock, {.distance = distance});
+		CHECK_EQ(Play(tester, kFrames, FourMachineInputs), kFrames);
+		CHECK(tester.FirstMismatch().verdict == SyncTester::Verdict::Clean);
+		CHECK_EQ(tester.Statistics().deepest, distance);
+		CHECK_EQ(mock.InputViolations(), 0);
+		CHECK(mock.RoundsWon(0) + mock.RoundsWon(1) >= 3);
+	}
+	for (bool mispredict : {false, true}) {
+		MockBattle mock;
+		SyncTester tester(mock, {.distance = 8, .scheduleSeed = 777, .mispredict = mispredict});
+		CHECK_EQ(Play(tester, kFrames, FourMachineInputs), kFrames);
+		CHECK(tester.FirstMismatch().verdict == SyncTester::Verdict::Clean);
+	}
+	MockBattle two, four;
+	SyncTester twoTester(two, {.distance = 0}), fourTester(four, {.distance = 0});
+	CHECK_EQ(Play(twoTester, 2000), 2000);
+	CHECK_EQ(Play(fourTester, 2000, FourMachineInputs), 2000);
+	CHECK(two.LiveHash(HashScope::Local) != four.LiveHash(HashScope::Local));
+}
+
 // The same seed plays the same schedule: the game sees the same saves, loads and frames. Another seed does not.
 void ScheduleRepeatsWithItsSeed()
 {
@@ -272,6 +305,7 @@ int main()
 	CorrectGamePassesEveryDistance();
 	DistanceZeroChecksNothing();
 	CorrectGamePassesRandomSchedules();
+	FourMachinesPassEveryDistance();
 	ScheduleRepeatsWithItsSeed();
 	FindsStateOutsideTheSaveAtDistanceOne();
 	FindsANonInputReadAtDistanceOne();

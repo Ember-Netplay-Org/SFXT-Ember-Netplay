@@ -65,9 +65,10 @@ struct SessionPair {
 		const int delays[2] = {delayP1, delayP2};
 		for (int side = 0; side < 2; ++side) {
 			FighterSeat seat;
-			seat.side = side;
+			seat.player = side;
 			seat.inputDelay = delays[side];
-			seat.link = {link.PeerPort(side), {"127.0.0.1", link.RelayPort()}};
+			seat.localPort = link.PeerPort(side);
+			seat.peers[static_cast<std::size_t>(1 - side)] = {"127.0.0.1", link.RelayPort()};
 			seat.watchers = watchers;
 			seat.watcherSyncDeadlineMs = watcherSyncDeadlineMs;
 			const RollbackSession::Config config{seat, StderrLog(side ? "P2" : "P1")};

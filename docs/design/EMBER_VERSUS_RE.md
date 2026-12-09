@@ -542,7 +542,7 @@ During a room battle, press Start (pad and Enter) on copy A for 3 s. Pass:
 - **Per-character voice** (chara info +0x18, the local `SoundSettings` vector). `game/VoiceOptions` reads it for
   each seat's fighters, the seat's payload carries both choices (SfxtPick), and `fill::WriteFighters` writes them into
   the Request on both machines (the same writer for Versus and Training). Part of the forced set through
-  `kVersusSettingFormat` (`versus-setting/4`), and so a room-compatibility (BuildId) input.
+  `kVersusSettingFormat` (`versus-setting/4`, `/5` once the team mode word follows the launch's side players), and so a room-compatibility (BuildId) input.
 - **Voices in the sim** (`voiceHumanTest` patched or not, `;sim=stock`). Already in the fingerprint.
 - **Rules, CPU level, team mode, seed, screen group, +0x104** (Q1). Machine-local but forced by the sidecar from
   room data, so they belong in the Request, not in BuildId. If any of the Q1 writes is ever skipped (a build

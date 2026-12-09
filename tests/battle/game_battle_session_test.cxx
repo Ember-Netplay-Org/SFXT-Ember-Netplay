@@ -66,9 +66,10 @@ struct Pair {
 			CHECK(battles[side].Game().Bind(battles[side].System(), 0xC0FFEE, &why));
 			battles[side].Game().SetStepClock(&afterFrames[side]);
 			sfxt::netplay::FighterSeat seat;
-			seat.side = side;
+			seat.player = side;
 			seat.inputDelay = delay;
-			seat.link = {link.PeerPort(side), {"127.0.0.1", link.RelayPort()}};
+			seat.localPort = link.PeerPort(side);
+			seat.peers[static_cast<std::size_t>(1 - side)] = {"127.0.0.1", link.RelayPort()};
 			const RollbackSession::Config config{seat, {}};
 			std::string error;
 			CHECK(sessions[side].Start(config, &error));

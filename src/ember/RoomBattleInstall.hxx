@@ -26,7 +26,7 @@ struct NetplayDevelopment {
 	sfxt::battle::SaveWatch* (*watchSaves)(sfxt::battle::GameBattle& game) = nullptr; // null, or null back: no watch
 	bool soundDetail = false; // the sound module's detail lines (one per play, real start and stop), not only its tallies
 	void (*tuneBattle)(sfxt::battle::NetplayBattle& battle) = nullptr;   // once, at the install: the pacer's knobs
-	void (*routeSession)(sfxt::netplay::GgpoLink& link) = nullptr;       // each match's link before its session starts
+	void (*routeSession)(sfxt::netplay::GgpoLink& link) = nullptr;       // each match's one link before its session starts
 	int desyncFrom = -1; // a forced desync: this copy's checkpoint hashes from this GGPO frame on are changed; -1 none
 };
 

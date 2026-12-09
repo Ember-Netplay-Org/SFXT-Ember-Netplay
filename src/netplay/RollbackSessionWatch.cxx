@@ -28,7 +28,7 @@ public:
 		char game[] = "sfxt-ember";
 		char host[sizeof(GGPOPlayer{}.u.remote.ip_address)];
 		std::snprintf(host, sizeof(host), "%s", seat_.link.remote.host.c_str());
-		if (ggpo_start_spectating(&s_.session_, &callbacks, game, kMaxMachines, sizeof(SfxtInput), seat_.link.localPort, host,
+		if (ggpo_start_spectating(&s_.session_, &callbacks, game, kMinMachines, sizeof(SfxtInput), seat_.link.localPort, host,
 				seat_.link.remote.port) != GGPO_OK ||
 			!s_.session_) {
 			s_.session_ = nullptr;
@@ -77,9 +77,7 @@ public:
 	std::optional<StepResult> Play() override
 	{
 		FrameInputs synced;
-		int disconnectFlags = 0;
-		const GGPOErrorCode result =
-			ggpo_synchronize_input(s_.session_, synced.machine.data(), static_cast<int>(sizeof(synced.machine)), &disconnectFlags);
+		const GGPOErrorCode result = s_.Synchronize(synced);
 		if (s_.DrainPendingAbort()) return StepResult::Failed;
 		// The spectator backend answers these for a frame P1 has not sent yet: it never predicts.
 		if (result == GGPO_ERRORCODE_NOT_SYNCHRONIZED) return StepResult::Waiting;

@@ -126,7 +126,7 @@ every step):
 | RoomBattle | Recording |
 |---|---|
 | `Enter`, the launch armed and Versus entered | `Begin`: a new file `<data folder>\replays\<local time>_<P1 point>-<P2 point>.sfxtreplay` (`_2`... when taken) with the header |
-| `OnSessionSynced`, the session started and the runtime noted the sides | `Session`: the side, delay and names |
+| `OnSessionSynced`, the session started and the runtime noted the sides | `Session`: the side, delay and names. A table of pairs' match (four machines, `EMBER_2V2.md`) is dropped here and leaves no file: the Frames record holds a 1v1's two machines, and 1v1 files stay as they are |
 | `Poll`, every tick | `Follow`: the frames and checkpoints made final |
 | `Poll`, the result taken | `Result` |
 | `Close`, the main menu back after the match's end | `Finish`: the end (`Ending::Kind` to `EndKind`, a failure's reason) and the file closed; a match with no frame recorded (dropped before its battle, a session that never ran) leaves no file |

@@ -8,7 +8,7 @@
 //     previous of side 0, then side 1; the fighter's own index, 0/1 on side 0 and 2/3 on side 1). The game moves it on a
 //     tag, a Cross Assault's start and a Pandora, and its HUD undo takes it back with a rollback (HudUndo.hxx). A change
 //     on a live frame of the Fight scene is counted as "tag side N". It agrees with the fighters' tag-out flag +0x1ACC
-//     going 0 to 1 (f1-uwz-n1-tags, 12-04: 23 and 23); the HUD's index also names the point fighter (PointForwards).
+//     going 0 to 1 (f1-uwz-n1-tags, 12-04: 23 and 23); the HUD's index also names the point fighter (SlotForwards).
 //   - each fighter (Chara::Detail::Actor) +0x1C30 its index (vf15),
 //     +0x1AD0 its Cross Assault role (2 the one who started it, 1 the partner; S 0x8DEBB0), +0x94 the flags of the move
 //     it performs (SkillState::vf15 S 0x8A9EA0 writes the move record's +0x12, or 0x1000, and ORs 0x200 in a Cross
@@ -48,10 +48,12 @@ public:
 	// The battle's counts as coverage keys ("tag side 0" 12, "assault entry" 2, "gauge bars max team 0" 3).
 	std::map<std::string, int> Counts() const;
 
-	// Each side's forward: its point fighter's facing (+0x1A90, set by S 0x8D54A0: 1 turns the model round, facing left;
-	// 0 facing right). The point fighter is index 2 * side + the cockpit's point index of the side (fighters 0 and 1 are
-	// side 0's: the two Cross Assault starters at round start are 0 and 2), or the side's first before any tag.
-	static std::array<Forward, 2> PointForwards(const game::BattleSystem& s);
+	// Each input slot's forward, for a battle of `sides`' slots (game::SlotsOf): a fighter's facing (+0x1A90, set by
+	// S 0x8D54A0: 1 turns the model round, facing left; 0 facing right). With one human a side (2 slots) slot s is side s,
+	// whose point fighter is index 2 * s + the cockpit's point index of the side (fighters 0 and 1 are side 0's: the two
+	// Cross Assault starters at round start are 0 and 2), or the side's first before any tag. With two a side (4 slots)
+	// slot k plays fighter k (docs/design/EMBER_2V2.md). The slots past the battle's read Unknown.
+	static std::array<Forward, LabBot::kMaxSlots> SlotForwards(const game::BattleSystem& s, game::SidePlayers sides);
 
 	// SFXT_LAB_GAUGE=full: every team's gauge to three bars, or its cap when that is lower.
 	static void FillGauges(const game::BattleSystem& s);

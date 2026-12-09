@@ -89,18 +89,19 @@ std::map<std::string, int> TeamWatch::Counts() const {
 	return counts;
 }
 
-std::array<Forward, 2> TeamWatch::PointForwards(const game::BattleSystem& s) {
-	const std::optional<std::array<std::uint32_t, 2>> points = CockpitPoints(s);
-	std::array<Forward, 2> forward{};
+std::array<Forward, LabBot::kMaxSlots> TeamWatch::SlotForwards(const game::BattleSystem& s, game::SidePlayers sides) {
+	std::array<Forward, kFighters> facing{};
 	s.ForEachActor([&](void* actor) {
 		if (!s.Is(actor, s.Addresses().objects.charaActor)) return;
 		const auto index = Read<std::uint32_t>(actor, kIndex);
-		if (index >= kFighters) return;
-		const std::size_t side = index / 2;
-		const std::uint32_t point = points ? (*points)[side] & 1u : 0u;
-		if (index != 2 * side + point) return;
-		forward[side] = Read<std::uint32_t>(actor, kFacing) ? Forward::Left : Forward::Right;
+		if (index < kFighters) facing[index] = Read<std::uint32_t>(actor, kFacing) ? Forward::Left : Forward::Right;
 	});
+	static_assert(kFighters == LabBot::kMaxSlots, "with two humans a side, slot k plays fighter k");
+	if (sides == game::SidePlayers::Two) return facing;
+	const std::optional<std::array<std::uint32_t, 2>> points = CockpitPoints(s);
+	std::array<Forward, LabBot::kMaxSlots> forward{};
+	for (std::size_t side = 0; side < static_cast<std::size_t>(kTeams); ++side)
+		forward[side] = facing[2 * side + (points ? (*points)[side] & 1u : 0u)];
 	return forward;
 }
 
