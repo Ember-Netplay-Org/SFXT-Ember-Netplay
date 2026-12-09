@@ -1,5 +1,6 @@
 // SFxT's desync report text (src/ember/SfxtDesyncReport): the match id that pairs both players' reports, the title
-// that is the comment's first line, and the body, from a full fixture and from one that knows nothing.
+// that is the comment's first line, the body, from a full fixture and from one that knows nothing, and the parts whose
+// sums differ with every part's sums as the detail lines.
 
 #include "ember/SfxtDesyncReport.hxx"
 #include "ember/SfxtVerification.hxx"
@@ -103,6 +104,34 @@ TEST_CASE("the body names both teams, their gems and the checkpoint")
 	CHECK(Has(comment, "Checkpoint 1200: 00000000000000aa here, 00000000000000bb at the other player; confirmed to 1210\n"));
 	CHECK(Has(comment, "Input delay 2; 40 rollbacks, the deepest 7 frames\n"));
 	CHECK(Has(comment, "Match build sfxt/0.1.0-beta.3/0123456789abcdef\n"));
+}
+
+TEST_CASE("the parts that differ are named, and every part's sums are the detail")
+{
+	using Outcome = sfxt::netplay::PartsCompared::Outcome;
+	Facts facts = Sample();
+	facts.parts.outcome = Outcome::Compared;
+	facts.parts.here = facts.parts.there = 3;
+	facts.parts.parts = {{"Chara::Detail::Actor", 0x11, 0x11}, {"E12 camera", 0x22, 0x23}, {"sim stream", 0x33, 0x34}};
+	CHECK(Has(Comment(facts, kBuild), "\nParts that differ: E12 camera, sim stream\n"));
+	CHECK(PartsDetail(1200, facts.parts) ==
+	      "Part sums at checkpoint 1200, here and at the other copy:\n"
+	      "00000011 00000011 Chara::Detail::Actor\n"
+	      "00000022 00000023 E12 camera (differs)\n"
+	      "00000033 00000034 sim stream (differs)\n");
+	facts.parts.parts[1].there = 0x22;
+	facts.parts.parts[2].there = 0x33;
+	CHECK(PartsLine(facts.parts) == "Parts that differ: none; every part's sum is equal, only the hash differs");
+
+	PartsFacts other;
+	other.outcome = Outcome::OtherLists;
+	other.here = 35;
+	other.there = 34;
+	CHECK(PartsLine(other) == "Parts that differ: not known; the copies list 35 and 34 parts");
+	CHECK(PartsDetail(1200, other).empty());
+	other.outcome = Outcome::NoneThere;
+	CHECK(PartsLine(other) == "Parts that differ: not known; the other copy sent no part sums");
+	CHECK(PartsLine(PartsFacts{}) == "Parts that differ: not known; this copy kept no part sums for the checkpoint");
 }
 
 TEST_CASE("what is not known says so")

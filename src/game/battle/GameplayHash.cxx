@@ -132,12 +132,20 @@ std::span<const MaskGroup> RegionGroups(RegionKind kind) {
 	return {};
 }
 
-// What one class (or the gap regions) contributed: the sum of its finished entry hashes, so the order objects are met in
+// What one part (HashPart) contributed: the sum of its finished entry or region hashes, so the order objects are met in
 // does not matter, and its counts.
 struct Contribution {
 	std::uint64_t sum = 0;
 	std::uint32_t entries = 0, stale = 0;
 };
+
+// A part's own sum (HashedSave::Parts): its counts and its sum, mixed as the value's words are, cut to 32 bits.
+std::uint32_t PartSum(const Contribution& c) {
+	WordHash h;
+	h.Word(std::uint64_t{c.stale} << 32 | c.entries);
+	h.Word(c.sum);
+	return static_cast<std::uint32_t>(h.Finish());
+}
 
 } // namespace
 
@@ -158,9 +166,39 @@ void GameplayHash::NoteGap(HashGap gap, std::uintptr_t vtable) {
 	if (gapCount_ < gaps_.size()) gaps_[gapCount_++] = {gap, vtable};
 }
 
+std::size_t GameplayHash::PartCount() const {
+	return SimStreamPart() + 1;
+}
+
+HashPart GameplayHash::PartAt(std::size_t part) const {
+	assert(part < PartCount());
+	const std::size_t rings = RingClassCount(*addresses_);
+	if (part < rings) return {HashPart::Kind::RingClass, part};
+	if (part < UnrecordedPart()) return {HashPart::Kind::Region, part - rings};
+	return {part == UnrecordedPart() ? HashPart::Kind::Unrecorded : HashPart::Kind::SimStream, 0};
+}
+
+std::string GameplayHash::PartName(std::size_t part) const {
+	const HashPart p = PartAt(part);
+	switch (p.kind) {
+	case HashPart::Kind::RingClass:
+		if (const char* name = RingClassName(p.index)) return name;
+		return "ring class " + std::to_string(p.index);
+	case HashPart::Kind::Region: return Describe(static_cast<ExtraPart>(p.index));
+	case HashPart::Kind::Unrecorded: return "objects with no RING row";
+	case HashPart::Kind::SimStream: return "sim stream";
+	}
+	return {};
+}
+
+std::size_t GameplayHash::RegionPart(ExtraPart part) const {
+	assert(static_cast<std::size_t>(part) < kExtraParts);
+	return RingClassCount(*addresses_) + static_cast<std::size_t>(part);
+}
+
 HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, HashScope scope, HashPartSink* sink) {
 	HashedSave result;
-	std::array<Contribution, kMaxRingClasses> classes{};
+	std::array<Contribution, kMaxHashParts> contributions{}; // by part (PartAt); a ring class's part is its index
 	std::array<ByteRange, kMaxHashedParts> parts;
 	std::array<VectorDigest, kMaxHashedVectors> digests;
 	std::array<std::span<const std::uint8_t>, kMaxHashedVectors> elements;
@@ -172,7 +210,7 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 			NoteGap(HashGap::NoRingRow, addresses_->objects.mementos[s.MementoClassOf(e.object)->index].vftable);
 			return;
 		}
-		Contribution& c = classes[e.ring.ringClass];
+		Contribution& c = contributions[e.ring.ringClass];
 		if (e.status == Recorded::Stale) {
 			++result.stale;
 			++c.stale;
@@ -205,27 +243,39 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 		++result.entries;
 	});
 
-	Contribution regions;
 	for (const ExtraRegion& r : save.extras.regions) {
 		const std::size_t n = HashedParts(RegionGroups(r.kind), scope, false, {0, r.size}, parts);
 		const std::span<const std::uint8_t> bytes = save.extras.bytes.subspan(r.offset, r.size);
 		const std::uint64_t hash = HashParts(bytes, std::span(parts).first(n), static_cast<std::uint64_t>(r.kind));
 		if (sink) sink->Region(r, hash, bytes, std::span(parts).first(n));
-		regions.sum += hash;
-		++regions.entries;
+		Contribution& c = contributions[RegionPart(r.part)];
+		c.sum += hash;
+		++c.entries;
 	}
-	result.regions = static_cast<int>(regions.entries);
+	result.regions = static_cast<int>(save.extras.regions.size());
+	contributions[UnrecordedPart()].entries = static_cast<std::uint32_t>(result.unknown);
+	contributions[SimStreamPart()].sum = save.simStream;
 
+	// The value: each ring class, then the objects with no RING row, every gap region together and the sim stream.
 	WordHash total;
 	for (std::size_t ring = 0; ring < RingClassCount(*addresses_); ++ring) {
-		total.Word(std::uint64_t{classes[ring].stale} << 32 | classes[ring].entries);
-		total.Word(classes[ring].sum);
+		total.Word(std::uint64_t{contributions[ring].stale} << 32 | contributions[ring].entries);
+		total.Word(contributions[ring].sum);
 	}
-	total.Word(static_cast<std::uint64_t>(result.unknown));
+	Contribution regions;
+	for (std::size_t row = 0; row < kExtraParts; ++row) {
+		const Contribution& c = contributions[RegionPart(static_cast<ExtraPart>(row))];
+		regions.sum += c.sum;
+		regions.entries += c.entries;
+	}
+	total.Word(contributions[UnrecordedPart()].entries);
 	total.Word(regions.entries);
 	total.Word(regions.sum);
-	total.Word(save.simStream);
+	total.Word(contributions[SimStreamPart()].sum);
 	result.value = total.Finish();
+
+	result.partCount = PartCount();
+	for (std::size_t part = 0; part < result.partCount; ++part) result.partSums[part] = PartSum(contributions[part]);
 	return result;
 }
 

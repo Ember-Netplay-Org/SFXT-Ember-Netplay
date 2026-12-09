@@ -43,6 +43,7 @@
 // rematch bits (SetPromptSource; netplay/RematchPrompt.hxx). The session carries the word as it is given; both asks
 // follow netplay/ConfirmedPrompts.hxx there.
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -169,6 +170,12 @@ public:
 	std::optional<Ending> TakeEnding();
 	// This battle's confirmed checkpoints so far, in frame order (the desync check's and the log's).
 	std::span<const netplay::Checkpoint> Checkpoints() const { return checkpoints_; }
+	// The part sums of one of the latest kRecentParts confirmed checkpoints (netplay/CheckpointParts.hxx), null once it is
+	// older or not one; and each part's name (GameBattle::CheckpointPartName). The desync check sends them with the
+	// checkpoint and compares them when the hashes differ: the room client buffers no more of a sender's hashes than this.
+	static constexpr std::size_t kRecentParts = 64;
+	const netplay::PartSums* RecentParts(int frame) const;
+	std::string CheckpointPartName(std::size_t part) const { return game_.CheckpointPartName(part); }
 	// This machine's seat as logs name it (netplay::Label: "P2", "P1's partner", "a watcher") and the round of the match
 	// now, for a desync's report.
 	const std::string& LocalSeat() const { return localSeat_; }
@@ -229,6 +236,7 @@ private:
 	std::deque<GameEvent> events_;           // taken from the game, not yet handed over
 	std::optional<Ending> ending_;           // not yet handed over
 	std::vector<netplay::Checkpoint> checkpoints_;
+	std::array<netplay::HashedCheckpoint, kRecentParts> recentParts_{}; // checkpoint n at n % kRecentParts; frame -1: none
 	int nextPaceLine_ = 0;
 	unsigned sessions_ = 0;                  // sessions started by this process (the save watch's battle number)
 	bool saveWatchOpen_ = false;             // the save watch has begun this session's battle

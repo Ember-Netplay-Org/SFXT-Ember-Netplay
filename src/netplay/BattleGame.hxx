@@ -14,6 +14,7 @@
 // session names a slot by its index (0 .. slots - 1 of PrepareSlots) and GGPO
 // only ever holds a pointer to the session's SavePool entry for it.
 
+#include "CheckpointParts.hxx"
 #include "SfxtInput.hxx"
 
 #include <cstdint>
@@ -75,6 +76,13 @@ public:
 	// The hash of what Save(slot) recorded, in `scope`. Called right after that
 	// Save, before any other Save or Load.
 	virtual std::uint64_t HashSlot(int slot, HashScope scope) const = 0;
+	// A checkpoint's hash: HashSlot(slot, Peers) and the sums of the parts it
+	// folds (CheckpointParts.hxx), called where that would be. A game that
+	// names no parts hands the hash alone.
+	virtual CheckpointHash HashCheckpoint(int slot) const
+	{
+		return {HashSlot(slot, HashScope::Peers), {}};
+	}
 
 	// After each outer frame the session advanced (never per replayed frame):
 	// presentation catches up with what rollbacks changed (sound, HUD).

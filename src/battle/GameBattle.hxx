@@ -164,6 +164,9 @@ public:
 	bool InputsIgnored() const override;
 	bool Loadable() const override;
 	std::uint64_t HashSlot(int slot, netplay::HashScope scope) const override;
+	netplay::CheckpointHash HashCheckpoint(int slot) const override;
+	// The name of part `part` of HashCheckpoint's sums (game::GameplayHash::PartName), for a desync report.
+	std::string CheckpointPartName(std::size_t part) const { return hash_.PartName(part); }
 	void AfterFrame() override;
 	const char* StateFailure() const override;
 	void KeepImage(int slot, int tag) override;
@@ -184,6 +187,8 @@ private:
 	// frame's update, and the next game begins (InPlaceGames::Restarted). A refused Restart ends the hold with a line.
 	void RestartInPlace();
 	Slot* SlotAt(int slot);
+	// A slot's save hashed in `scope` (HashSlot, HashCheckpoint, HashSlotParts), every part told to `parts` when given.
+	game::HashedSave HashSave(int slot, netplay::HashScope scope, game::HashPartSink* parts) const;
 	void NoteEffects(game::SaveResult result);
 	void NoteEffects(game::RestoreResult result);
 	void AssertGameThread() const;

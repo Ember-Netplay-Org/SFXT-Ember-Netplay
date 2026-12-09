@@ -107,7 +107,7 @@ void RollbackSession::Role::Saved(int slot, int frame, int*)
 {
 	if (!s_.run_.checkpoints.Wants(frame)) return;
 	diag::ScopedTimer hashTimer(diag::OP_SEMANTIC_HASH);
-	s_.run_.checkpoints.Saved(frame, s_.game_.HashSlot(slot, HashScope::Peers));
+	s_.run_.checkpoints.Saved(frame, s_.game_.HashCheckpoint(slot));
 }
 
 bool RollbackSession::SaveForward(int frame)
@@ -118,7 +118,7 @@ bool RollbackSession::SaveForward(int frame)
 		if (!FailedByGame()) Fail(Failure::StateLost, "the game refused a save");
 		return false;
 	}
-	if (run_.checkpoints.Wants(frame)) run_.checkpoints.Saved(frame, game_.HashSlot(slot, HashScope::Peers));
+	if (run_.checkpoints.Wants(frame)) run_.checkpoints.Saved(frame, game_.HashCheckpoint(slot));
 	return true;
 }
 

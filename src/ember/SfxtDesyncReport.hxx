@@ -4,16 +4,19 @@
 // docs/design/DESYNC_REPORTS.md the pipeline): the match's id, which pairs both players' reports in one Bugsink issue,
 // and the comment, from what the game knows as the room client's check finds the battle's first mismatch
 // (SfxtVerification). Its first line is the library's title, "SFxT desync: build <hash> match <id>". The rest: this copy,
-// both teams with their gems, the stage, the checkpoint with both hashes, the session's numbers and the match build.
-// SFxT's checkpoints carry one overall hash, so a report has no region lines: the two players' log tails (their
-// "checkpoint:" lines) show the first checkpoint that differs. Pure: SfxtDesyncReporter gathers and writes.
+// both teams with their gems, the stage, the checkpoint with both hashes, the parts whose sums differ, the session's
+// numbers and the match build. Every part's sums on both copies are the report's detail lines (PartsDetail), ahead of
+// the log's tail. Pure: SfxtDesyncReporter gathers and writes.
 
+#include "netplay/CheckpointParts.hxx"
 #include "platform/DesyncReport.hxx"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sfxte::desync {
 
@@ -26,6 +29,19 @@ struct FighterFacts {
 };
 struct TeamFacts {
 	FighterFacts point, partner;
+};
+
+// Both copies' part sums of the checkpoint (netplay/CheckpointParts.hxx), each part named as the game's hash names it,
+// and whether they could be compared.
+struct PartFacts {
+	std::string name;
+	std::uint32_t here = 0, there = 0;
+	bool Differs() const { return here != there; }
+};
+struct PartsFacts {
+	sfxt::netplay::PartsCompared::Outcome outcome = sfxt::netplay::PartsCompared::Outcome::NoneHere;
+	std::vector<PartFacts> parts;    // every part, in the game's order, when compared
+	std::size_t here = 0, there = 0; // how many sums each copy has
 };
 
 // Everything the game knows of a desync as it finds it.
@@ -46,6 +62,7 @@ struct Facts {
 	int frame = 0;
 	std::uint64_t local = 0;
 	std::uint64_t remote = 0;
+	PartsFacts parts;
 	int confirmed = 0;
 	int delay = -1;
 	std::uint64_t rollbacks = 0;
@@ -57,5 +74,9 @@ struct Facts {
 std::string MatchId(const Facts& facts);
 // The whole comment, the library's title first, at most the intake's characters.
 std::string Comment(const Facts& facts, std::string_view buildId);
+// "Parts that differ: <names>", or why none can be named: the comment's line, which the game's log gets too.
+std::string PartsLine(const PartsFacts& parts);
+// Every part's sums on this copy and the other, one line each, the differing ones marked; empty when not compared.
+std::string PartsDetail(int frame, const PartsFacts& parts);
 
 } // namespace sfxte::desync

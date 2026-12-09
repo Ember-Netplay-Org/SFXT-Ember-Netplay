@@ -1,5 +1,6 @@
 #include "battle/GameBattle.hxx"
 
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <cstdio>
@@ -357,13 +358,27 @@ std::uint64_t GameBattle::HashSlot(int slotIndex, netplay::HashScope scope) cons
 	return HashSlotParts(slotIndex, scope, local ? &images_.Record(slotIndex, SavedStream(slotIndex)) : nullptr);
 }
 
+// The checkpoint's hash and its part sums (GameplayHash's parts, in its order) for a desync report to name what differs.
+netplay::CheckpointHash GameBattle::HashCheckpoint(int slotIndex) const {
+	static_assert(game::kMaxHashParts <= netplay::PartSums::kMax, "every part of the hash has a sum in a checkpoint");
+	const HashedSave hashed = HashSave(slotIndex, netplay::HashScope::Peers, nullptr);
+	netplay::CheckpointHash checkpoint{hashed.value, {}};
+	std::copy(hashed.Parts().begin(), hashed.Parts().end(), checkpoint.parts.sums.begin());
+	checkpoint.parts.count = hashed.partCount;
+	return checkpoint;
+}
+
 std::uint64_t GameBattle::HashSlotParts(int slotIndex, netplay::HashScope scope, HashPartSink* parts) const {
+	return HashSave(slotIndex, scope, parts).value;
+}
+
+HashedSave GameBattle::HashSave(int slotIndex, netplay::HashScope scope, HashPartSink* parts) const {
 	assert(slotIndex >= 0 && slotIndex < slotCount_ && slots_[static_cast<std::size_t>(slotIndex)].saved);
 	const Slot& slot = slots_[static_cast<std::size_t>(slotIndex)];
 	const SavedState saved{slot.key, extras_.Image(slotIndex), slot.stream};
 	const Timed timed(*this, BattleStep::Hash);
 	const HashScope ours = scope == netplay::HashScope::Local ? HashScope::Local : HashScope::Peers;
-	return hash_.Hash(View(), saved, ours, parts).value;
+	return hash_.Hash(View(), saved, ours, parts);
 }
 
 // After each outer frame (never per replayed frame, the SF4 rule): the real sounds follow the stubs, and what the battle

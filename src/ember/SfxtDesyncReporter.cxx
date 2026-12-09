@@ -47,7 +47,20 @@ void RoomFacts(desync::Facts& facts, const sf4e::room::Snapshot& room) {
 	facts.game = table->score[0] + table->score[1] + 1;
 }
 
-desync::Facts Gather(const DesyncSite& site, int frame, std::uint64_t local, std::uint64_t remote) {
+// Both copies' part sums, named by this copy's game (the other copy runs the same build: the room's join gate).
+desync::PartsFacts PartsOf(const sfxt::battle::NetplayBattle& battle, const CheckpointMismatch& mismatch) {
+	const sfxt::netplay::PartsCompared compared = sfxt::netplay::CompareParts(mismatch.localParts, mismatch.remoteParts);
+	desync::PartsFacts facts;
+	facts.outcome = compared.outcome;
+	facts.here = mismatch.localParts ? mismatch.localParts->count : 0;
+	facts.there = mismatch.remoteParts.size();
+	if (compared.outcome != sfxt::netplay::PartsCompared::Outcome::Compared) return facts;
+	for (std::size_t part = 0; part < facts.here; ++part)
+		facts.parts.push_back({battle.CheckpointPartName(part), mismatch.localParts->sums[part], mismatch.remoteParts[part]});
+	return facts;
+}
+
+desync::Facts Gather(const DesyncSite& site, const CheckpointMismatch& mismatch) {
 	desync::Facts facts;
 	facts.seen = site.seen;
 	facts.seat = site.battle.LocalSeat();
@@ -55,9 +68,10 @@ desync::Facts Gather(const DesyncSite& site, int frame, std::uint64_t local, std
 	facts.round = site.battle.Round().value_or(0);
 	if (site.launched) LaunchFacts(facts, *site.launched);
 	const sfxt::netplay::RollbackSession& session = site.battle.Session();
-	facts.frame = frame;
-	facts.local = local;
-	facts.remote = remote;
+	facts.frame = mismatch.frame;
+	facts.local = mismatch.local;
+	facts.remote = mismatch.remote;
+	facts.parts = PartsOf(site.battle, mismatch);
 	facts.confirmed = session.LastConfirmedFrame();
 	facts.delay = session.LinkState().appliedDelay;
 	facts.rollbacks = session.GetStats().rollbacks;
@@ -76,12 +90,14 @@ spool::DesyncWriter& Writer() {
 
 } // namespace
 
-void ReportDesync(const DesyncSite& site, int frame, std::uint64_t local, std::uint64_t remote) {
-	desync::Facts facts = Gather(site, frame, local, remote);
+void ReportDesync(const DesyncSite& site, const CheckpointMismatch& mismatch) {
+	desync::Facts facts = Gather(site, mismatch);
+	sfxt::Log("desync: %s", desync::PartsLine(facts.parts).c_str());
 	spool::Found found;
 	found.seen = facts.seen;
 	found.match = desync::MatchId(facts);
-	found.tag = std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(frame);
+	found.tag = std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(mismatch.frame);
+	found.detail = desync::PartsDetail(mismatch.frame, facts.parts);
 	found.comment = [facts = std::move(facts)](std::string_view buildId) { return desync::Comment(facts, buildId); };
 	Writer().Submit(std::move(found));
 }

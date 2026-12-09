@@ -1,13 +1,14 @@
 // The room client's desync check for SFxT (session/BattleVerifier.hxx; docs/design/EMBER_ROLLBACK_CORE.md section 4.9;
 // SFV Ember's SfvVerification in SFxT's shape). This player's confirmed checkpoints (NetplayBattle::Checkpoints: every
-// 30th GGPO state frame, hashed in the peers' scope and published only once GGPO confirmed it) go to the other player as
-// BattleHashV2; each of the other player's hashes is compared once the checkpoint of its frame is confirmed here. The
-// first mismatch is logged with both hashes and written down for the launcher to report (SfxtDesyncReporter); what else it
-// comes to is verification::MismatchOf (SfxtVerification.hxx): a fighter sees the desync notice and the fight ends
-// (Battle::Fail); a watcher (docs/design/EMBER_SPECTATE.md, "Verification by a watcher"), which sends nothing and compares
-// the fighters' hashes too, reports it as a watcher's and its view goes on. A lab build's forced desync
-// (ForcedDesync.hxx) changes this copy's hashes from its frame on, so both players' checks find the
-// mismatch as they would a real one.
+// 30th GGPO state frame, hashed in the peers' scope and published only once GGPO confirmed it) go to the other players as
+// BattleHashV2, with their part sums (NetplayBattle::RecentParts, netplay/CheckpointParts.hxx); each other player's
+// hashes are compared on their own (the room client keeps each sender's apart at a table of pairs) once the checkpoint of
+// their frame is confirmed here. The first mismatch is logged with both hashes, and the report names the parts whose sums
+// differ (SfxtDesyncReporter); what else it comes to is verification::MismatchOf (SfxtVerification.hxx): a fighter sees
+// the desync notice and the fight ends (Battle::Fail); a watcher (docs/design/EMBER_SPECTATE.md, "Verification by a
+// watcher"), which sends nothing and compares the fighters' hashes too, reports it as a watcher's and its view goes on. A
+// lab build's forced desync (ForcedDesync.hxx) changes this copy's hashes, and a named part's sum with them, from its
+// frame on, so both players' checks find the mismatch as they would a real one.
 #include "ember/SfxtVerification.hxx"
 #include "ember/ForcedDesync.hxx"
 
@@ -28,17 +29,27 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
+#include <utility>
 
 namespace {
 
 using sf4e::SessionProtocol::BattleHashV2;
 
-// A lab build's forced desync: this copy's checkpoint hashes from `from` on.
+// A lab build's forced desync: this copy's checkpoint hashes from `from` on, and with a part named, that part's sum too
+// (found by its name in the battle's part list; a name the list lacks changes the hashes alone).
 struct ForcedDesync {
 	int from;
+	std::string part;
 	std::uint64_t HashOf(const sfxt::netplay::Checkpoint& checkpoint) const {
 		static constexpr std::uint64_t kFlip = 0x5346784465737963ull;
 		return checkpoint.frame >= from ? checkpoint.hash ^ kFlip : checkpoint.hash;
+	}
+	void Change(const sfxt::battle::NetplayBattle& battle, int frame, sfxt::netplay::PartSums& parts) const {
+		if (frame < from || part.empty()) return;
+		for (std::size_t i = 0; i < parts.count; ++i) {
+			if (battle.CheckpointPartName(i) == part) parts.sums[i] ^= 0x44657379u;
+		}
 	}
 };
 // Set once by a lab build's composition root (verification::ForceDesyncFrom), before the check is made.
@@ -55,7 +66,7 @@ public:
 		const sfxt::battle::NetplayBattle* battle = sfxte::RoomBattles().Netplay();
 		if (!battle || !battle->Session().Live()) return;
 		Take(battle->Checkpoints());
-		if (client.IsLocalPlayer()) Publish(client);
+		if (client.IsLocalPlayer()) Publish(*battle, client);
 		Compare(*battle, client, remote);
 	}
 
@@ -85,13 +96,24 @@ private:
 		while (local_.size() > kKept) local_.erase(local_.begin());
 	}
 
-	void Publish(sf4e::SessionClient& client) {
+	// This copy's part sums of a recent checkpoint as it sends and compares them, or none once they are no longer kept.
+	std::optional<sfxt::netplay::PartSums> PartsOf(const sfxt::battle::NetplayBattle& battle, int frame) const {
+		const sfxt::netplay::PartSums* kept = battle.RecentParts(frame);
+		if (!kept) return std::nullopt;
+		sfxt::netplay::PartSums parts = *kept;
+		if (forced_) forced_->Change(battle, frame, parts);
+		return parts;
+	}
+
+	void Publish(const sfxt::battle::NetplayBattle& battle, sf4e::SessionClient& client) {
 		for (auto& [frame, local] : local_) {
 			if (local.sent) continue;
 			BattleHashV2 message;
 			message.frameIdx = frame;
 			message.overall = local.overall;
 			message.fromPlayer = true;
+			if (const std::optional<sfxt::netplay::PartSums> parts = PartsOf(battle, frame))
+				message.parts.assign(parts->All().begin(), parts->All().end());
 			nlohmann::json json = message;
 			if (client.Send(json, nullptr) != sf4e::session::SendResult::Queued) break; // the next step sends it
 			local.sent = true;
@@ -118,8 +140,9 @@ private:
 					          local.ggpoStateFrame, static_cast<unsigned long long>(local.overall),
 					          static_cast<unsigned long long>(theirs.overall));
 				const auto& launched = sfxte::RoomBattles().Launched();
-				sfxte::ReportDesync({battle, client, launched ? &*launched : nullptr, outcome.seen}, local.ggpoStateFrame, local.overall,
-				                    theirs.overall);
+				const std::optional<sfxt::netplay::PartSums> parts = PartsOf(battle, local.ggpoStateFrame);
+				sfxte::ReportDesync({battle, client, launched ? &*launched : nullptr, outcome.seen},
+				                    {local.ggpoStateFrame, local.overall, theirs.overall, parts ? &*parts : nullptr, theirs.parts});
 				if (!outcome.endsFight) return;
 				sf4e::NetplayFacade::PushDesyncNotice(false);
 				sfxte::RoomBattles().Fail();
@@ -136,8 +159,8 @@ private:
 
 } // namespace
 
-void sfxte::verification::ForceDesyncFrom(int from) {
-	s_forced = ForcedDesync{from};
+void sfxte::verification::ForceDesyncFrom(int from, std::string part) {
+	s_forced = ForcedDesync{from, std::move(part)};
 }
 
 std::unique_ptr<sf4e::session::BattleVerifier> sf4e::session::MakeBattleVerifier() {

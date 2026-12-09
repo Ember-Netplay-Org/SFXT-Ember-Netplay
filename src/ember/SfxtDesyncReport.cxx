@@ -62,11 +62,42 @@ std::string Comment(const Facts& facts, std::string_view buildId) {
 	text += "Checkpoint " + std::to_string(facts.frame) + ": " + Hex16(facts.local) + " here, " + Hex16(facts.remote) +
 	        (facts.seen == shared::Seen::Watcher ? " at a fighter" : " at the other player") + "; confirmed to " +
 	        std::to_string(facts.confirmed) + "\n";
+	text += PartsLine(facts.parts) + "\n";
 	text += "Input delay " + std::to_string(facts.delay) + "; " + std::to_string(facts.rollbacks) + " rollbacks, the deepest " +
 	        std::to_string(facts.deepestRollback) + " frames\n";
 	text += "Match build " + facts.matchBuild + "\n";
 	text += "Both players' sfxt.log tails hold their checkpoint lines; pair this report with the other player's by its title.";
 	return shared::FitComment(std::move(text));
+}
+
+std::string PartsLine(const PartsFacts& parts) {
+	using Outcome = sfxt::netplay::PartsCompared::Outcome;
+	const std::string line = "Parts that differ: ";
+	switch (parts.outcome) {
+	case Outcome::Compared: {
+		std::string names;
+		for (const PartFacts& part : parts.parts) {
+			if (part.Differs()) names += (names.empty() ? "" : ", ") + part.name;
+		}
+		return line + (names.empty() ? "none; every part's sum is equal, only the hash differs" : names);
+	}
+	case Outcome::NoneHere: return line + "not known; this copy kept no part sums for the checkpoint";
+	case Outcome::NoneThere: return line + "not known; the other copy sent no part sums";
+	case Outcome::OtherLists:
+		return line + "not known; the copies list " + std::to_string(parts.here) + " and " + std::to_string(parts.there) + " parts";
+	}
+	return line + "not known";
+}
+
+std::string PartsDetail(int frame, const PartsFacts& parts) {
+	if (parts.outcome != sfxt::netplay::PartsCompared::Outcome::Compared) return {};
+	std::string text = "Part sums at checkpoint " + std::to_string(frame) + ", here and at the other copy:\n";
+	for (const PartFacts& part : parts.parts) {
+		char sums[24];
+		std::snprintf(sums, sizeof sums, "%08x %08x ", static_cast<unsigned>(part.here), static_cast<unsigned>(part.there));
+		text += sums + part.name + (part.Differs() ? " (differs)\n" : "\n");
+	}
+	return text;
 }
 
 } // namespace sfxte::desync

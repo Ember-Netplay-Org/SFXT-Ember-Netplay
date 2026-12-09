@@ -98,8 +98,8 @@ struct SessionMesh {
 		link.Pump();
 		for (int p = 0; p < machines; ++p) {
 			Session(p).Poll();
-			while (const std::optional<Checkpoint> taken = Session(p).TakeConfirmedCheckpoint())
-				checkpoints[static_cast<std::size_t>(p)].push_back(*taken);
+			while (const auto taken = Session(p).TakeConfirmedCheckpoint())
+				checkpoints[static_cast<std::size_t>(p)].push_back(taken->checkpoint);
 		}
 	}
 

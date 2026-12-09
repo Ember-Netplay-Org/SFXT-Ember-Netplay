@@ -202,8 +202,8 @@ public:
 	unsigned RecentRollbackFrames() const;
 	// The session's restores and replayed frames; kept until the next Start.
 	sf4e::RollbackHud::Totals RollbackTotals() const { return run_.hud.Session(); }
-	// The oldest confirmed checkpoint not taken yet, in frame order.
-	std::optional<Checkpoint> TakeConfirmedCheckpoint() { return run_.checkpoints.Take(); }
+	// The oldest confirmed checkpoint not taken yet, in frame order, with its part sums.
+	std::optional<HashedCheckpoint> TakeConfirmedCheckpoint() { return run_.checkpoints.Take(); }
 	// Each frame's synchronised inputs (pads and prompt word), final once confirmed (a replay's frames); kept after Close
 	// until the next Start.
 	const InputHistory& Inputs() const { return run_.inputs; }

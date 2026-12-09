@@ -158,7 +158,7 @@ private:
 	void TakeCheckpoints()
 	{
 		for (int side = 0; side < 2; ++side) {
-			while (const std::optional<Checkpoint> taken = sessions[side].TakeConfirmedCheckpoint()) checkpoints[side].push_back(*taken);
+			while (const auto taken = sessions[side].TakeConfirmedCheckpoint()) checkpoints[side].push_back(taken->checkpoint);
 		}
 	}
 

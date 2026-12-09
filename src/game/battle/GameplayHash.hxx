@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 
 #include "game/battle/BattleExtras.hxx"
 #include "game/battle/HashMasks.hxx"
@@ -27,6 +28,18 @@ struct SavedState {
 	std::uint32_t simStream = 0;
 };
 
+// The parts a hash folds into its value, each also summed on its own (HashedSave::Parts): what a checkpoint's part sums
+// are indexed by, so a desync report names the parts two machines differ in (netplay/CheckpointParts.hxx). In order:
+// every ring class (its entries, their vectors' contents included, and its stale count), every row of the gap list
+// (ExtraPart: its regions), the objects of a memento class with no RING row (their count), the sim stream. The value
+// folds the same contributions it always did, so splitting them changes nothing it says.
+struct HashPart {
+	enum class Kind : std::uint8_t { RingClass, Region, Unrecorded, SimStream };
+	Kind kind = Kind::RingClass;
+	std::size_t index = 0; // the ring class, or the ExtraPart; 0 for the other two
+};
+constexpr std::size_t kMaxHashParts = kMaxRingClasses + kExtraParts + 2;
+
 // What one hash read, beside its value (each count is folded into the value too).
 struct HashedSave {
 	std::uint64_t value = 0;
@@ -34,6 +47,10 @@ struct HashedSave {
 	int stale = 0;    // objects whose ring's last record was not under the key: a save the hash cannot see
 	int unknown = 0;  // objects of a memento class with no RING row
 	int regions = 0;  // gap regions hashed
+	// Each part's own sum (GameplayHash::PartAt says which part an index is): 32 bits of the part's contribution, mixed.
+	std::array<std::uint32_t, kMaxHashParts> partSums{};
+	std::size_t partCount = 0;
+	std::span<const std::uint32_t> Parts() const { return {partSums.data(), partCount}; }
 };
 
 // A recording class the hash cannot treat as the table says: listed once, the first time an object of it is hashed.
@@ -98,6 +115,12 @@ public:
 		return maskOf_[ringClass] ? maskOf_[ringClass]->vectorsName : nullptr;
 	}
 
+	// The parts of this battle's hashes (HashPart): how many, which one an index of HashedSave::Parts is, and its name as
+	// a desync report gives it ("Chara::Detail::Actor", "E12 camera", "sim stream").
+	std::size_t PartCount() const;
+	HashPart PartAt(std::size_t part) const;
+	std::string PartName(std::size_t part) const;
+
 	// Every class hashed against the table's intent so far, each once, in the order met (the caller logs new ones).
 	std::span<const ClassGap> Gaps() const { return {gaps_.data(), gapCount_}; }
 
@@ -105,6 +128,10 @@ private:
 	static constexpr std::size_t kMaxGaps = kMaxRingClasses + 64;
 
 	void NoteGap(HashGap gap, std::uintptr_t vtable);
+	// Where each kind of part sits in HashedSave::Parts (HashPart's order): the ring classes first, from 0.
+	std::size_t RegionPart(ExtraPart part) const;
+	std::size_t UnrecordedPart() const { return RingClassCount(*addresses_) + kExtraParts; }
+	std::size_t SimStreamPart() const { return UnrecordedPart() + 1; }
 
 	const BattleAddresses* addresses_;
 	std::array<ClassMask, kMaskedClasses> masks_;

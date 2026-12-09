@@ -256,7 +256,11 @@ void TheDevSwitchesReadAsDocumented() {
 	CHECK(d.frameRecord == 1 && d.frameDumps == (std::vector<std::pair<int, int>>{{40, 41}}));
 	CHECK(d.presentProbe == 2 && d.soundLines);
 	CHECK(d.fault && d.fault->fault == sfxt::lab::DevFault::PureCall && d.fault->seconds == 5);
-	CHECK(d.desyncFrom == 600);
+	CHECK(d.desyncFrom == 600 && d.desyncPart.empty());
+	const sfxt::lab::DevSwitches part = sfxt::lab::ReadDevSwitches(Env({{"SFXT_DEV_DESYNC", "900:E12 camera"}}), &why);
+	CHECK(why.empty() && part.desyncFrom == 900 && part.desyncPart == "E12 camera");
+	const sfxt::lab::DevSwitches noPart = sfxt::lab::ReadDevSwitches(Env({{"SFXT_DEV_DESYNC", "900:"}}), &why);
+	CHECK(noPart.desyncFrom == -1 && noPart.desyncPart.empty() && why.find("SFXT_DEV_DESYNC") != std::string::npos);
 	CHECK(sfxt::lab::ReadDevSwitches(Env({{"SFXT_DEV_FAULT", "hang"}}), &why).fault->seconds == 20);
 	const sfxt::lab::DevSwitches bad = sfxt::lab::ReadDevSwitches(
 		Env({{"SFXT_NETPLAY_BOT", "mash"}, {"SFXT_PRESENT_PROBE", "3"}, {"SFXT_DEV_FAULT", "boom"}, {"SFXT_LAB_SOUND", "1"},

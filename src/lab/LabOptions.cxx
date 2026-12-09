@@ -223,9 +223,13 @@ DevSwitches ReadDevSwitches(const Environment& env, std::string* why) {
 		}
 	}
 	if (const char* desync = env("SFXT_DEV_DESYNC"); desync && *desync) {
-		if (!Number(std::string_view(desync), d.desyncFrom) || d.desyncFrom < 0) {
+		const std::string_view value(desync);
+		const std::size_t colon = value.find(':');
+		if (colon != std::string_view::npos) d.desyncPart = std::string(value.substr(colon + 1));
+		if (!Number(value.substr(0, colon), d.desyncFrom) || d.desyncFrom < 0 || (colon != std::string_view::npos && d.desyncPart.empty())) {
 			d.desyncFrom = -1;
-			note("SFXT_DEV_DESYNC: a GGPO frame, from 0");
+			d.desyncPart.clear();
+			note("SFXT_DEV_DESYNC: a GGPO frame, from 0, and after a colon the name of one part of the hash");
 		}
 	}
 	if (why) *why = problems;

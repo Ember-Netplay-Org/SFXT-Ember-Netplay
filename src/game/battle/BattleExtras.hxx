@@ -66,6 +66,7 @@ enum class RegionKind : std::uint8_t {
 enum class ExtraPart : std::uint8_t {
 	InputWindow, FighterTail, Motion, ActorTimers, TimeState, UpdateControl, FreezeLatch, Voice, Seed, Camera, SoundHolder
 };
+constexpr std::size_t kExtraParts = static_cast<std::size_t>(ExtraPart::SoundHolder) + 1;
 const char* Describe(ExtraPart part);
 
 struct ExtraRegion {

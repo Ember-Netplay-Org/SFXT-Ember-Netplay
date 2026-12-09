@@ -204,6 +204,7 @@ void NetplayBattle::Begin(void* system) {
 	phase_ = BattlePhase::Loaded;
 	fought_ = false;
 	checkpoints_.clear();
+	recentParts_.fill(netplay::HashedCheckpoint{});
 	nextPaceLine_ = kPaceLineFrames;
 	// "battle System" starts a battle for tools/checkpoints.py.
 	netplay::Logf(log_, "battle System %p: netplay, seed %08x; held until every member's battle has loaded", system, seed_);
@@ -253,9 +254,10 @@ std::uint32_t NetplayBattle::LocalPrompt() {
 }
 
 void NetplayBattle::AfterGgpoCalls() {
-	while (const std::optional<netplay::Checkpoint> checkpoint = session_.TakeConfirmedCheckpoint()) {
-		checkpoints_.push_back(*checkpoint);
-		netplay::Logf(log_, "checkpoint: %d %016llx", checkpoint->frame, static_cast<unsigned long long>(checkpoint->hash));
+	while (const std::optional<netplay::HashedCheckpoint> taken = session_.TakeConfirmedCheckpoint()) {
+		recentParts_[checkpoints_.size() % kRecentParts] = *taken;
+		checkpoints_.push_back(taken->checkpoint);
+		netplay::Logf(log_, "checkpoint: %d %016llx", taken->checkpoint.frame, static_cast<unsigned long long>(taken->checkpoint.hash));
 	}
 	if (phase_ == BattlePhase::Running || phase_ == BattlePhase::Finished) {
 		while (const std::optional<GameEvent> event = game_.TakeConfirmedEvent(session_.LastConfirmedFrame())) Follow(*event);
@@ -267,6 +269,13 @@ void NetplayBattle::AfterGgpoCalls() {
 		const std::string why(session_.FailureReason());
 		GoAlone(LeaveFor(session_.GetFailure()), why.c_str());
 	}
+}
+
+const netplay::PartSums* NetplayBattle::RecentParts(int frame) const {
+	for (const netplay::HashedCheckpoint& recent : recentParts_) {
+		if (recent.checkpoint.frame == frame && frame >= 0) return &recent.parts;
+	}
+	return nullptr;
 }
 
 void NetplayBattle::Follow(const GameEvent& event) {

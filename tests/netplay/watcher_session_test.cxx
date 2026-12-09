@@ -73,7 +73,7 @@ struct Watcher {
 private:
 	void Take()
 	{
-		while (const std::optional<Checkpoint> taken = session.TakeConfirmedCheckpoint()) checkpoints.push_back(*taken);
+		while (const auto taken = session.TakeConfirmedCheckpoint()) checkpoints.push_back(taken->checkpoint);
 	}
 };
 

@@ -3,7 +3,8 @@
 // and refuses a stale one; a masked byte never changes the hash and an unmasked one always does, in both scopes, which
 // differ exactly by the PeersOnly masks; neither the map order nor which object holds which state matters; a class with
 // no mask row is hashed whole and reported once, one with no ring row reported once; the gap regions and the sim stream
-// count; nothing allocates per hash; and the cost on a battle of realistic size.
+// count; each part's own sum moves with exactly its part, beside the value (the checkpoints' part sums); nothing allocates
+// per hash; and the cost on a battle of realistic size.
 
 #include <algorithm>
 #include <chrono>
@@ -345,6 +346,64 @@ void ATripleNotLaidOutAsAVectorIsNeverReadThrough() {
 	CHECK(Save(*b, hash, HashScope::Local).value != vectorHash);
 }
 
+// The part list: every ring class, every gap-list row, the objects with no RING row, the sim stream, each named. A change
+// to one part moves its own sum and the value, and no other part's sum.
+void EachPartSumMovesWithItsPartAlone() {
+	auto b = std::make_unique<Battle>();
+	GameplayHash hash(b->a);
+	const std::size_t rings = RingClassCount(b->a);
+	const std::size_t camera = rings + static_cast<std::size_t>(ExtraPart::Camera);
+	const std::size_t voice = rings + static_cast<std::size_t>(ExtraPart::Voice);
+	CHECK_EQ(hash.PartCount(), rings + kExtraParts + 2);
+	CHECK(hash.PartName(0) == "Chara::Detail::Actor");
+	CHECK(hash.PartName(3) == "ring class 3"); // the newcomer: no mask row
+	CHECK(hash.PartName(InputRingClass(b->a)) == "Input::Detail::Director");
+	CHECK(hash.PartName(camera) == "E12 camera");
+	CHECK(hash.PartName(rings + kExtraParts) == "objects with no RING row");
+	CHECK(hash.PartName(rings + kExtraParts + 1) == "sim stream");
+	CHECK(hash.PartAt(camera).kind == HashPart::Kind::Region && hash.PartAt(camera).index == std::size_t(ExtraPart::Camera));
+
+	std::vector<std::uint8_t> bytes(32, 0x11);
+	const std::vector<ExtraRegion> regions = {
+		{RegionKind::Plain, nullptr, 0, nullptr, 16, 0, ExtraPart::Voice},
+		{RegionKind::Plain, nullptr, 0, nullptr, 16, 16, ExtraPart::Camera},
+	};
+	std::uint32_t stream = 7;
+	const auto save = [&] { return Save(*b, hash, HashScope::Peers, ExtrasImage{regions, bytes}, stream); };
+	// The parts whose sums differ between two saves, and whether the value moved too.
+	const auto moved = [&](const HashedSave& before, const HashedSave& after) {
+		CHECK_EQ(after.partCount, hash.PartCount());
+		std::vector<std::size_t> parts;
+		for (std::size_t part = 0; part < after.partCount; ++part) {
+			if (before.partSums[part] != after.partSums[part]) parts.push_back(part);
+		}
+		CHECK(after.value != before.value);
+		return parts;
+	};
+	const HashedSave base = save();
+	CHECK_EQ(base.unknown, 1);
+
+	std::array<ByteRange, kMaxHashedParts> read;
+	HashedParts(ClassMasks(b->a)[0].groups, HashScope::Peers, false, {kMementoVtable.end, 0x2910}, read);
+	b->fighter[1].bytes[read[0].begin] ^= 0x5A; // a byte the peers' scope reads
+	CHECK(moved(base, save()) == std::vector<std::size_t>({0}));
+	b->fighter[1].bytes[read[0].begin] ^= 0x5A;
+	bytes[20] ^= 1; // the camera's region
+	CHECK(moved(base, save()) == std::vector<std::size_t>({camera}));
+	bytes[20] ^= 1;
+	bytes[3] ^= 1; // the voice's
+	CHECK(moved(base, save()) == std::vector<std::size_t>({voice}));
+	bytes[3] ^= 1;
+	stream = 8;
+	CHECK(moved(base, save()) == std::vector<std::size_t>({rings + kExtraParts + 1}));
+	stream = 7;
+	b->a.objects.mementoCount = 0; // the stranger is no memento class now: no object without a RING row
+	CHECK(moved(base, save()) == std::vector<std::size_t>({rings + kExtraParts}));
+	b->a.objects.mementoCount = 1;
+	const HashedSave again = save();
+	CHECK(again.value == base.value && std::equal(again.Parts().begin(), again.Parts().end(), base.Parts().begin()));
+}
+
 void NothingAllocatesPerHash() {
 	auto b = std::make_unique<Battle>();
 	GameplayHash hash(b->a);
@@ -422,6 +481,7 @@ int main() {
 	AVectorsContentsCountByValueAndPointersOnlyLocally();
 	AVectorsMaskedElementWordsNeverCount();
 	ATripleNotLaidOutAsAVectorIsNeverReadThrough();
+	EachPartSumMovesWithItsPartAlone();
 	NothingAllocatesPerHash();
 	TheCostOfOneHash();
 	return 0;

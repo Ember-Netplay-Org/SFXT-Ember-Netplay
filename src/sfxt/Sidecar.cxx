@@ -223,7 +223,7 @@ void AddDevelopment() {
 	devlaunch::Configure();
 	SetMenuPadDevelopment(&devlaunch::PadFrame);
 	if (const char* ppm = getenv("SFXT_LIMITER_SKEW_PPM")) game::SkewFrameLimiter(1.0 + atof(ppm) / 1e6);
-	if (Dev().desyncFrom >= 0) sfxte::verification::ForceDesyncFrom(Dev().desyncFrom);
+	if (Dev().desyncFrom >= 0) sfxte::verification::ForceDesyncFrom(Dev().desyncFrom, Dev().desyncPart);
 }
 #else
 BattleOwner ChooseBattleOwner() {
