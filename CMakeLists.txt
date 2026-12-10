@@ -7,7 +7,7 @@ project(sfxt_ember LANGUAGES CXX RC)
 set(SFXT_VERSION "1.0.0")
 # SFxT Ember on the Ember library carries on FRaccie's numbering: 1.0.0-beta.<n> (tag v1.0.0-beta.<n>, shown as
 # "Beta <n>"), one up for each beta package after his Beta 15; empty for a release. Published as a pre-release.
-set(SFXT_PRERELEASE "beta.20")
+set(SFXT_PRERELEASE "beta.21")
 
 # The version, for the log, the version resources and the package names. A nightly build appends a suffix
 # (scripts/build.ps1 -VersionSuffix -nightly.<date>.<commit>); version.txt holds the whole of it for the scripts.

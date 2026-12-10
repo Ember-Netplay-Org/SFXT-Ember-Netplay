@@ -1,21 +1,22 @@
-SFxT Ember Netplay Beta 20 (1.0.0-beta.20) - notes for the beta group
+SFxT Ember Netplay Beta 21 (1.0.0-beta.21) - notes for the beta group
 =====================================================================
 
-Beta 20 follows Beta 19 and replaces it. Rooms of Beta 19 and Beta 20 do not meet: everyone moves to Beta 20.
-Beta 19 has no updater, so this one update is by hand; from Beta 20 on, Ember offers the next beta itself.
+Beta 21 follows Beta 20 and replaces it. Beta 20 offers it by itself (Home, News: Update). Rooms of Beta 20 and
+Beta 21 do not meet: everyone moves to Beta 21.
 
-New in Beta 20
-- 2v2: a private room's host sets Teams to Pairs (room rules). Each side is two players, each playing one fighter of
-  the side's team, on four PCs. The top of the screen names both players of each side with their own connection, and
-  the panel under the fight shows the game of the set, the set length, the rounds and time and the gem rule. Nobody
-  can watch a table of pairs, and 2v2 matches are not saved as replays yet.
-- Updates: when a new beta is out, Ember says so at the start and on Home (News), and Update now downloads it, checks
-  it and installs it over your copy, then starts it again. Your settings, saves, DLC, colour pictures and the game's
-  patch files stay as they are.
-- Clearer messages when a room or an invite will not open because the two PCs differ: they name the SFxT Ember version,
-  the Community Fix v1.2 game files and the voice language, the three things both players must share.
-- A desync report now names the part of the game that differed (a fighter, the camera, the effects, the gems and so
-  on), so one player's report is enough to find the cause.
+New in Beta 21
+- Borderless (Settings > Player) now works when the game's own display option is windowed too: the game fills its
+  monitor in a window without a frame. While it is on, Alt+Enter and the game's Fullscreen option change nothing; its
+  Resolution option still works, and the game keeps your own Fullscreen choice for when Borderless is off. It applies
+  from the next start.
+- Gems start on the Attack set: a fighter you have not given gems yet carries the Attack tournament set instead of
+  none, on every table that allows gems. Fighters you gave a set keep it; choose No gems to play without.
+- Replays recorded by an earlier beta (Beta 18 or later) play in this one. If the newer build plays the battle
+  differently, the replay says from which frame on.
+- Keyboard: your buttons no longer switch to another key table after pressing a key both of the game's keyboard
+  tables share (a quarter circle on W A S D was enough).
+- The launcher no longer starts the game without Ember's xlive.dll beside it. If it is missing, it says so: reinstall
+  SFxT Ember, or allow the file in your antivirus.
 
 What is in it
 - Rollback netplay: a match is the game's own Versus, both teams, costumes and colours, the stage and its floors,
