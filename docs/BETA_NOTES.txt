@@ -5,6 +5,8 @@ Beta 21 follows Beta 20 and replaces it. Beta 20 offers it by itself (Home, News
 Beta 21 do not meet: everyone moves to Beta 21.
 
 New in Beta 21
+- 2v2 from the start: Create room has a Teams row (1v1 or 2v2) for a private room, so a room of pairs no longer needs
+  its rules changed after it opens.
 - Borderless (Settings > Player) now works when the game's own display option is windowed too: the game fills its
   monitor in a window without a frame. While it is on, Alt+Enter and the game's Fullscreen option change nothing; its
   Resolution option still works, and the game keeps your own Fullscreen choice for when Borderless is off. It applies
@@ -15,6 +17,8 @@ New in Beta 21
   differently, the replay says from which frame on.
 - Keyboard: your buttons no longer switch to another key table after pressing a key both of the game's keyboard
   tables share (a quarter circle on W A S D was enough).
+- A desync report now also carries the bytes of the part that differed, so one report from each player can show
+  exactly what went apart.
 - The launcher no longer starts the game without Ember's xlive.dll beside it. If it is missing, it says so: reinstall
   SFxT Ember, or allow the file in your antivirus.
 
