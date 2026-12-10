@@ -60,9 +60,10 @@ struct TeamPicks {
 	bool operator==(const TeamPicks&) const = default;
 };
 
-// The copy of Ember and of the game a replay was recorded on; a playback needs all of it alike (Unplayable).
+// The copy of Ember and of the game a replay was recorded on; a playback needs its exe, data and battle alike
+// (Unplayable).
 struct Copy {
-	std::string build;  // the room's build id (ReadBuildId)
+	std::string build;  // the room's build id (ReadBuildId), for the record: a playback does not need it alike
 	std::string exe;    // the game's exe build (game::Name of RunningExe)
 	std::string data;   // the game data's fingerprint: its patch and version, voices, sim, guests (GameData.hxx)
 	std::string battle; // the rollback state's layout (BattleGame::BuildId)
@@ -127,7 +128,9 @@ struct Replay {
 // not Finished. Such a replay is listed "ended early" and plays to where its frames stop.
 bool EndedEarly(const Replay& replay);
 // Why the copy `here` cannot play `replay` (the reason as a player reads it), or nothing: it has frames, and was
-// recorded on this game data, exe, battle layout and build.
+// recorded on this game data, exe and battle layout. The build of Ember it was recorded by may be another (an earlier
+// Beta): the header's launch names the game's own fighters and stage, and whatever a later build plays differently
+// shows as checkpoints that differ, which ReplayPlayback tells the player.
 std::optional<std::string> Unplayable(const Replay& replay, const Copy& here);
 
 // The file's first bytes: the magic, the format and the header record.

@@ -1,7 +1,7 @@
 #pragma once
 
 // A replay played again (docs/design/EMBER_REPLAYS.md, "Playback"): the file is read and checked against this copy (its
-// game data, exe, battle layout and build: replay::Unplayable), its Versus launch is made again from the main menu (the
+// game data, exe and battle layout, whatever build of Ember recorded it: replay::Unplayable), its Versus launch is made again from the main menu (the
 // fighters, costumes, gems, stage and rules, with the room's seed), and its battle plays the recorded frames under the
 // rollback core with no peer (NetplayBattle on a netplay::ReplaySeat). The battle leaves once the file's last frame is
 // played; a file that ended early stops where its frames stop; the player's Stop watching leaves it before then (Stop).

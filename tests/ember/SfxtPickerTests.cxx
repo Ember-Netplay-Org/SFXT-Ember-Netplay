@@ -303,8 +303,8 @@ TEST_CASE("the other slot's fighter is a taken tile: Select swaps the two, each 
 	CHECK(std::string(BadgeOf(Card("KEN"), pick, kSlots)) == "PARTNER");
 	CHECK(BadgeOf(Card("GUL"), pick, kSlots) == nullptr);
 	const PlayerPick swapped = WithFighter(pick, Slot::Point, Id("KEN"), {});
-	CHECK(swapped.team.point == picks::SfxtFighter{Id("KEN"), 0, 3});
-	CHECK(swapped.team.partner == picks::SfxtFighter{Id("RYU"), 1, 0});
+	CHECK(swapped.team.point == picks::SfxtFighter{Id("KEN"), 0, 3, gems::kDefaultChoice});
+	CHECK(swapped.team.partner == picks::SfxtFighter{Id("RYU"), 1, 0, gems::kDefaultChoice});
 	CHECK(WithFighter(pick, Slot::Partner, Id("RYU"), {}).team == swapped.team);
 }
 
@@ -346,6 +346,7 @@ TEST_CASE("the team page: both fighters' costume, colour and Gems rows, and Floo
 {
 	using roster::Floors;
 	PlayerPick pick = Team("RYU", "PCM");
+	pick.team.point.gems = pick.team.partner.gems = gems::Choice::None; // the rows' first set
 	pick.stage = roster::StageChoice(roster::StageIdOf("UWZ"), Floors::All());
 	std::vector<sf4e::ui::MenuEntry> rows = TeamRows(pick, {}, kGemRows);
 	for (const SlotRows& slot : kSlots)
@@ -541,13 +542,13 @@ TEST_CASE("the pick file keeps the team, Random, the stage and every fighter's l
 	CHECK(PickFromJson(nlohmann::json::parse(R"({"stage": {"code": "MSR"}})")).pick.stage == roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::All()));
 	CHECK(back.looks == stored.looks);
 	CHECK(LookIn(back.looks, Id("GUL")) == picks::SfxtFighter{Id("GUL"), 1, 4});
-	CHECK(LookIn(back.looks, Id("RYU")) == picks::SfxtFighter{Id("RYU"), 0, 0});
+	CHECK(LookIn(back.looks, Id("RYU")) == picks::SfxtFighter{Id("RYU"), 0, 0, gems::kDefaultChoice});
 	stored.pick.stage = catalog::kRandomStage;
 	CHECK(PickFromJson(PickJson(stored)).pick.stage == catalog::kRandomStage);
 	// A look the fighter cannot wear is its first; one of a fighter the roster lacks is dropped.
 	const StoredPicks odd = PickFromJson(nlohmann::json::parse(R"({"looks":{"PCM":{"costume":2,"colour":5},"XXX":{"costume":0}}})"));
 	CHECK(odd.looks.size() == 1u);
-	CHECK(LookIn(odd.looks, Id("PCM")) == picks::SfxtFighter{Id("PCM"), 0, 0});
+	CHECK(LookIn(odd.looks, Id("PCM")) == picks::SfxtFighter{Id("PCM"), 0, 0, gems::kDefaultChoice});
 }
 
 TEST_CASE("the shared screens' steps: the point's colour held at its ends, the partner stepping past the point")
@@ -645,7 +646,7 @@ TEST_CASE("an empty set is {} in the file, and a fighter with no set at all is n
 	CHECK_FALSE(PickJson(StoredPicks{}).contains("gemSets"));
 }
 
-TEST_CASE("a file from before gem sets loads with none, and its pick intact")
+TEST_CASE("a file from before gem sets loads with no sets, and its pick intact")
 {
 	const StoredPicks old = PickFromJson(nlohmann::json::parse(R"({
 		"point": {"fighter": "KAZ", "costume": 1, "colour": 2},
@@ -659,7 +660,39 @@ TEST_CASE("a file from before gem sets loads with none, and its pick intact")
 	CHECK(old.pick.team.point.colour == 2);
 	CHECK(old.pick.team.partner.id == Id("NIN"));
 	CHECK(old.looks.size() == 1u);
-	CHECK(old.pick.team.point.gems == gems::Choice::None);
+	CHECK(old.pick.team.point.gems == gems::kDefaultChoice); // never chosen: the Attack set
+}
+
+TEST_CASE("a fighter's gems start on the Attack set; an old file's No gems becomes it, a chosen set stays")
+{
+	CHECK(gems::kDefaultChoice == gems::Choice::Standard1);
+	CHECK(PlayerPick{}.team.point.gems == gems::kDefaultChoice);
+	CHECK(PlayerPick{}.team.partner.gems == gems::kDefaultChoice);
+	CHECK(LookIn({}, Id("RYU")).gems == gems::kDefaultChoice); // a fighter newly picked
+	CHECK(picks::SfxtFighter{}.gems == gems::Choice::None);    // the codec's own fighter carries nothing
+	const StoredPicks old = PickFromJson(nlohmann::json::parse(R"({
+		"point": {"fighter": "RYU", "costume": 0, "colour": 0, "gems": 0},
+		"partner": {"fighter": "KEN", "costume": 0, "colour": 0, "gems": 2},
+		"looks": {"GUL": {"costume": 0, "colour": 0, "gems": 0}}
+	})"));
+	CHECK(old.pick.team.point.gems == gems::kDefaultChoice);
+	CHECK(old.pick.team.partner.gems == gems::StandardChoice(1));
+	CHECK(old.looks.at(Id("GUL")).gems == gems::kDefaultChoice);
+
+	StoredPicks chosen = old;
+	chosen.pick.team.point.gems = gems::Choice::None;
+	const nlohmann::json text = PickJson(chosen);
+	CHECK(text["point"]["gemChoice"] == 0);
+	CHECK_FALSE(text["point"].contains("gems"));
+	CHECK(PickFromJson(text).pick.team.point.gems == gems::Choice::None); // chosen since: kept
+	CHECK(PickFromJson(text).pick.team.partner.gems == gems::StandardChoice(1));
+
+	// A twin partner the codec replaces is a fighter newly picked: the default set, whatever the twin chose.
+	const PlayerPick twin = PickFromJson(nlohmann::json::parse(
+		R"({"point": {"fighter": "RYU", "gemChoice": 0}, "partner": {"fighter": "RYU", "gemChoice": 0}})")).pick;
+	CHECK(twin.team.point.gems == gems::Choice::None);
+	CHECK(twin.team.partner.id != twin.team.point.id);
+	CHECK(twin.team.partner.gems == gems::kDefaultChoice);
 }
 
 TEST_CASE("a set's name is cut at 24 bytes, never inside a UTF-8 sequence")

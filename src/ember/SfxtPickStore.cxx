@@ -28,9 +28,23 @@ using nlohmann::json;
 // The Random stage's word in the file, where a stage's code would be.
 constexpr const char* kRandomStageWord = "random";
 
+// A fighter's gem choice in the file. Picks saved by Beta 20 and before wrote it as "gems", where No gems was what a
+// player who never chose got: read once, that None becomes the default (gems::kDefaultChoice) and any set a player
+// chose stays. A choice saved since then, None included, is the player's own and reads as it is.
+constexpr const char* kGemChoiceKey = "gemChoice";
+constexpr const char* kOldGemChoiceKey = "gems";
+
+gems::Choice GemChoiceFrom(const json& value)
+{
+	const auto choice = [](int read) { return gems::ValidChoice(read) ? static_cast<gems::Choice>(read) : gems::Choice::None; };
+	if (value.contains(kGemChoiceKey)) return choice(value.value(kGemChoiceKey, 0));
+	const gems::Choice old = choice(value.value(kOldGemChoiceKey, 0));
+	return old == gems::Choice::None ? gems::kDefaultChoice : old;
+}
+
 json LookJson(const picks::SfxtFighter& fighter)
 {
-	return {{"costume", fighter.costume}, {"colour", fighter.colour}, {"gems", static_cast<int>(fighter.gems)}};
+	return {{"costume", fighter.costume}, {"colour", fighter.colour}, {kGemChoiceKey, static_cast<int>(fighter.gems)}};
 }
 
 json FighterJson(const picks::SfxtFighter& fighter)
@@ -43,8 +57,7 @@ json FighterJson(const picks::SfxtFighter& fighter)
 // A fighter the roster lacks reads as -1, which the codec fits.
 picks::SfxtFighter FighterFrom(const json& value, int id)
 {
-	const int gems = value.value("gems", 0);
-	return {id, value.value("costume", 0), value.value("colour", 0), gems::ValidChoice(gems) ? static_cast<gems::Choice>(gems) : gems::Choice::None};
+	return {id, value.value("costume", 0), value.value("colour", 0), GemChoiceFrom(value)};
 }
 
 // The stage's floors in the file: "all", or a fixed floor's number. A number the stage offers no fixed floor for (a file
@@ -69,9 +82,19 @@ std::int64_t FittedStage(std::int64_t stage)
 	return stage == catalog::kRandomStage || roster::StageFloorOf(stage) ? stage : catalog::VersusStageChoices().front();
 }
 
+// The codec's repair: a fighter it puts in place of an unknown one or a twin partner carries its own No gems; in the
+// player's pick it is a fighter newly picked, in the default look (LookIn).
+picks::SfxtTeam FittedTeam(const picks::SfxtTeam& team)
+{
+	picks::SfxtTeam fitted = picks::Fitted(team);
+	for (picks::SfxtFighter picks::SfxtTeam::*member : {&picks::SfxtTeam::point, &picks::SfxtTeam::partner})
+		if ((fitted.*member).id != (team.*member).id) fitted.*member = LookIn({}, (fitted.*member).id);
+	return fitted;
+}
+
 PlayerPick Fitted(const PlayerPick& pick)
 {
-	return {picks::Fitted(pick.team), FittedStage(pick.stage), pick.random};
+	return {FittedTeam(pick.team), FittedStage(pick.stage), pick.random};
 }
 
 // A look the roster's fighter can wear: its own costumes, the colours every costume has.
@@ -290,7 +313,7 @@ const Looks& RememberedLooks(Whose whose)
 picks::SfxtFighter LookIn(const Looks& looks, int fighter)
 {
 	const auto found = looks.find(fighter);
-	return found == looks.end() ? picks::SfxtFighter{fighter, 0, 0} : found->second;
+	return found == looks.end() ? picks::SfxtFighter{fighter, 0, 0, gems::kDefaultChoice} : found->second;
 }
 
 const FighterGemSets& GemSetsOf(int fighter)
@@ -356,7 +379,7 @@ StoredPicks PickFromJson(const json& value)
 			stage.is_object() ? StageFromJson(stage) : -1;
 		stored.looks = LooksFrom(value.value("looks", json::object()));
 		if (const json dummy = value.value("dummy", json::object()); !dummy.empty()) {
-			stored.dummy = picks::Fitted(picks::SfxtTeam{member(dummy, "point"), member(dummy, "partner")});
+			stored.dummy = FittedTeam(picks::SfxtTeam{member(dummy, "point"), member(dummy, "partner")});
 			stored.dummyLooks = LooksFrom(dummy.value("looks", json::object()));
 		}
 		stored.gemSets = GemSetsFrom(value.value("gemSets", json::object()));

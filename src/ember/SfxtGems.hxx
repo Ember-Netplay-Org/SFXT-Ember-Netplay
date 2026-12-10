@@ -123,6 +123,11 @@ constexpr int kStandardSlots = 5;
 constexpr int kPresets = 2;
 constexpr int kOwnSets = 5;
 static_assert(kChoices == 1 + kStandardSlots + kPresets + kOwnSets && kChoices <= 16, "a choice fits four bits");
+// What a fighter of the player's own pick carries until they choose: the Attack tournament set (Standard 1), which
+// every table but Off allows. No gems by default left players forgetting theirs (players asked for it, 2026-12-09).
+// The player's pick store gives it (SfxtPickStore: the first team, a fighter newly picked); the pick codec's own
+// fighter carries None, so a team the codec repairs never names gems its seat's payload lacks.
+constexpr Choice kDefaultChoice = Choice::Standard1;
 constexpr bool ValidChoice(int choice) { return choice >= 0 && choice < kChoices; }
 // The standard set (0..4), preset (0, 1) or own set (0..4) a choice names.
 std::optional<int> StandardOf(Choice choice);

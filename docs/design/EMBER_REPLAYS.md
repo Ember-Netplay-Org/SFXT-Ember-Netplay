@@ -35,7 +35,8 @@ A room match is fully decided by:
 The rollback core is deterministic under these: two machines that play the same launch and inputs reach equal confirmed
 checkpoints (`tests/netplay` and `tests/battle` two-session runs, the room runs in `EMBER_NETPLAY_RUNS.md`), and a session
 restores and replays any frame faithfully (the synctest). So a replay holds inputs only, no saved state: a playback
-launches the same battle on the same build and plays the same inputs into it. The match's confirmed checkpoints go in
+launches the same battle and plays the same inputs into it. A later build of Ember plays it too (the copy check
+below); where that build plays the battle differently, the checkpoints below show it. The match's confirmed checkpoints go in
 the file too (twelve bytes each, every 30 frames), so the playback can prove at each one that it is still on the
 recorded match, and say where it parted if it does not.
 
@@ -51,7 +52,7 @@ the battle had.
 
 ```
 "SFXTREPL"   magic, 8 bytes
-u32 format   2
+u32 format   3
 records      u8 kind, u32 n, n bytes of payload, u32 CRC-32 of kind, n and payload
 ```
 
@@ -193,9 +194,12 @@ differs by seat. A replay is the third role beside the fighter and the watcher.
    battle's end, an ended-early file stops where its frames stop, and the match flow takes the game back to the menu.
    The ending is `Finished` when the result was played, `Left` otherwise.
 4. **The copy check.** `replay::Unplayable(replay, here)` refuses before anything is armed, with the reason a player
-   reads: other game data, another exe, another battle layout, another build, a file that names no build, a file with
-   no frames. The header's `copy` (`replay::Copy`: build, exe, data, battle) is what `ReplayRecording::ThisCopy` writes,
-   so the same function makes both sides.
+   reads: other game data, another exe, another battle layout, a file with no frames. The build of Ember is not
+   checked: a later Beta plays an earlier one's replays (players asked for it, 2026-12-09), since the header's launch
+   names the game's own fighters and stage, and a battle that a later build plays differently shows as checkpoints
+   that differ, which the playback tells the player ("did not play as it was recorded, from frame N on"). A file of an
+   older format (before Beta 18's format 3) still does not read. The header's `copy` (`replay::Copy`: build, exe,
+   data, battle) is what `ReplayRecording::ThisCopy` writes, so the same function makes both sides.
 5. **The playback** (`src/ember/ReplayPlayback`, owned by `RoomBattle` beside the room's matches on the one
    `NetplayBattle`). `Play(path)` from the main menu with no match on: reads the file (bounded), `Decode`,
    `Unplayable`, then the header's launch through `ArmLaunch` and `EnterVersus` as a room's launch goes (the custom

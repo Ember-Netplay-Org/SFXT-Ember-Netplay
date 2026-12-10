@@ -30,8 +30,11 @@
 
 namespace sfxte {
 
+// The team a player starts with: the roster's first two fighters, each on the default gem set.
+inline constexpr picks::SfxtTeam kFirstTeam{{0, 0, 0, gems::kDefaultChoice}, {1, 0, 0, gems::kDefaultChoice}};
+
 struct PlayerPick {
-	picks::SfxtTeam team;
+	picks::SfxtTeam team = kFirstTeam;
 	std::int64_t stage = 0; // a Versus stage choice (roster::StageChoice), or catalog::kRandomStage
 	// The point is Random: the runtime rolls it for each game (room::RandomFighterPick), and team.point is the last roll.
 	bool random = false;
@@ -65,7 +68,7 @@ const PlayerPick& CurrentPick(Whose whose);
 const PlayerPick& SetPick(const PlayerPick& pick, Whose whose);
 // Every remembered look.
 const Looks& RememberedLooks(Whose whose);
-// `fighter` in the look `looks` remembers for them, or in their first costume and colour.
+// `fighter` in the look `looks` remembers for them, or in their first costume and colour on the default gem set.
 picks::SfxtFighter LookIn(const Looks& looks, int fighter);
 
 // A gem set the player built in Ember's gem editor (docs/design/EMBER_GEMS.md): its name and its gems, packed and
