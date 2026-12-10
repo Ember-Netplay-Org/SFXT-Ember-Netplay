@@ -37,10 +37,11 @@ public:
 	explicit DisplayPolicy(bool borderless) : borderless_(borderless) {}
 
 	// The request the game's display update goes on with, from the one it holds, every frame. With Borderless on, a
-	// windowed request becomes a full-screen one, raised so this update applies it: at the first frame (the game's start
-	// in its windowed setting) the game's own change to full screen runs before it makes its device, and later the game's
-	// full-screen option and Alt+Enter change nothing. The size is the game's: its resolution option still works. The
-	// first request seen is the game's start-up mode, from its config: its full screen is the player's own (SavedFullScreen).
+	// windowed request becomes a full-screen one, raised so this update applies it: at the first frame a game started
+	// in its windowed setting makes its own change to full screen (one Reset of the device it started with), and later
+	// the game's full-screen option and Alt+Enter change nothing. The size is the game's: its resolution option still
+	// works. The first request seen is the game's start-up mode, from its config: its full screen is the player's own
+	// (SavedFullScreen).
 	ModeRequest Hold(ModeRequest request);
 	// The full screen the game's config save writes, from its mode's: the player's own while Borderless holds the mode,
 	// so the game's setting is theirs when Borderless is off again.

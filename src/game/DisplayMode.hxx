@@ -7,8 +7,8 @@
 // hooks, both stdcall on the app object:
 //   - the display update (C 0x56CE20 / S 0x56D2D0, once a frame from the game's loop): every request it would read goes
 //     through the caller's `requested` first, at its entry, before it reads the mode for the window and applies it;
-//   - the config save (C 0x56EB30 / S 0x56EFE0, at the game's exit): DISPLAY/FullScreen is written from the caller's
-//     `saved`, the mode's own word put back after.
+//   - the config save (C 0x56EB30 / S 0x56EFE0, when the player keeps changed options and at the game's exit):
+//     DISPLAY/FullScreen is written from the caller's `saved`, the mode's own word put back after.
 // Game thread. Includes: the game's address table and HookSet.
 
 #include "DisplayPolicy.hxx"

@@ -21,8 +21,7 @@ bool s_borderless;  // the device just built is Ember's borderless window: the g
 
 game::DisplayPolicy& Policy()
 {
-	// The player's choice, read at the game's first display update (before its first device) on the game thread, once for
-	// the process.
+	// The player's choice, read at the game's first device or display update on the game thread, once for the process.
 	static game::DisplayPolicy policy(BorderlessChosen());
 	return policy;
 }
