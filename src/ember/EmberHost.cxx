@@ -14,6 +14,7 @@
 #include "ember/SfxtTrainingBattle.hxx"
 #include "ember/SfxtTrainingHost.hxx"
 #include "game/D3D9Hooks.hxx"
+#include "game/DisplayMode.hxx"
 #include "game/FramePart.hxx"
 #include "game/GameErrorBox.hxx"
 #include "game/HookSet.hxx"
@@ -335,12 +336,14 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 	s_layer = layer;
 	sfxt::game::SetMenuPadOwner(&HoldsMenuPads);
 	// The game's LIVE Battle item leads into its own online menus, which Ember's offline xlive leaves searching forever:
-	// Ember takes it (game/MainMenuItems). Its error box becomes visible and logged (game/GameErrorBox).
+	// Ember takes it (game/MainMenuItems). Its error box becomes visible and logged (game/GameErrorBox). Its display mode
+	// follows the player's Borderless (game/DisplayMode, SfxtDisplayWindow).
 	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&sfxt::game::RunningExe());
 	if (exe) {
 		const sfxt::game::PortAddresses& port = sfxt::game::PortAddressesFor(*exe);
 		sfxt::game::RouteLiveBattleItem(hooks, port.liveBattle, &TakeMainMenuItem);
 		sfxt::game::AttachErrorBox(hooks, port.errors, &NoteD3D9);
+		sfxt::game::AttachDisplayMode(hooks, port.display, display::ModeRequested, display::SavedFullScreen);
 	}
 	// The game's Quit leaves the room through ExitProcess's detour.
 	s_exitProcess = reinterpret_cast<ExitProcessFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));

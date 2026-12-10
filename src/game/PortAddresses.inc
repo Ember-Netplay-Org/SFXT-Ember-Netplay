@@ -104,3 +104,20 @@ OFFSET(errors, window, 0x6EC, 0x6EC)
 OFFSET(errors, text, 0x150, 0x150)
 OFFSET(errors, caption, 0x350, 0x350)
 OFFSET(errors, code, 0x28, 0x28)
+
+// The app's display mode (DisplayMode.hxx, DisplayPolicy.hxx): its display update (stdcall app, ret 4; once a frame from
+// the game's loop C sub_56C870 / S sub_56CD20: it reads the requested mode, lays the window out for a change, applies
+// the mode through C sub_57BF10 / S sub_57C1B0) and its config save (stdcall app, ret 4; DISPLAY/* and the pads into
+// config.ini, from the exits C sub_56C770 and sub_56C7D0 / S sub_56CC20 and sub_56CC80, and when the player keeps
+// changed Graphics Settings, seen in a game run). Community by the corpus (D:\sfxt-re\corpus, Hex-Rays, 2026-12-09);
+// Steam by the corpus's name map (callgraph), confirmed by masked bytes (S -> C one match each with
+// D:\sfxt-re\tools\port_by_signature.py, windows of 64 and 24 bytes; compare_at.py 1.00 over 64 bytes, 0.99 over 160)
+// and the Steam corpus's Hex-Rays reads the same fields. The signatures differ only in the SEH handler, the stack frame
+// (C0h / 2A8h) and the cookie. The fields: the requested mode's full-screen word at +0x110 (dword 68: the mode is 19
+// dwords at +0xD4, full screen its 16th; the save reads `[a1+68]`, the start-up copy C sub_57C2C0 writes
+// $GE/Display/Fullscreen there) and the flag that has the update apply it at +0x124 (dword 73, set by the mode setter
+// C sub_57BD90 / S sub_57C030, cleared by C sub_57BF10).
+CODE(display, update, 0x56D2D0, 0x56CE20, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC C0 00 00 00 A1 ?? ?? ?? ?? 33 C5")
+CODE(display, saveConfig, 0x56EFE0, 0x56EB30, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC A8 02 00 00 A1 ?? ?? ?? ?? 33 C5")
+OFFSET(display, fullScreen, 0x110, 0x110)
+OFFSET(display, pending, 0x124, 0x124)
