@@ -1,6 +1,8 @@
 // The game's input devices and menu pads (GameDevices.hxx).
 #include "GameDevices.hxx"
 
+#include <cstring>
+
 namespace sfxt::devices {
 
 namespace {
@@ -51,6 +53,13 @@ bool WritePad(std::uintptr_t assign, void* manager, int entry, int device) {
 #endif
 }
 
+// One of the device's own no-argument methods, by vtable slot.
+int CallDevice(const void* device, std::size_t slot) {
+	using MethodFn = int(__thiscall*)(void*);
+	void* object = const_cast<void*>(device);
+	return reinterpret_cast<MethodFn>((*reinterpret_cast<void***>(object))[slot])(object);
+}
+
 } // namespace
 
 bool ClassNameHas(const char* className, const char* part) { return Contains(className, part); }
@@ -75,17 +84,10 @@ void MenuNavigation::Note(unsigned keyboardBits, unsigned padBits) {
 	padBits_ = padBits;
 }
 
-bool DeviceConnected(const void* device) {
-	using StatusFn = int(__thiscall*)(void*);
-	void* object = const_cast<void*>(device);
-	return reinterpret_cast<StatusFn>((*reinterpret_cast<void***>(object))[7])(object) == 0;
-}
-
-std::uint32_t DevicePressed(const void* device) {
-	using PressedFn = int(__thiscall*)(void*);
-	void* object = const_cast<void*>(device);
-	return static_cast<std::uint32_t>(reinterpret_cast<PressedFn>((*reinterpret_cast<void***>(object))[9])(object));
-}
+bool DeviceConnected(const void* device) { return CallDevice(device, 7) == 0; }
+std::uint32_t DevicePressed(const void* device) { return static_cast<std::uint32_t>(CallDevice(device, 9)); }
+std::uint32_t DeviceFightWord(const void* device) { return static_cast<std::uint32_t>(CallDevice(device, 12)); }
+bool DeviceTakesController(const void* device) { return CallDevice(device, 20) != 0; }
 
 void DeviceList::Sample(DeviceListFn get) {
 	const GameDeviceList* list = get ? get() : nullptr;
@@ -98,6 +100,7 @@ void DeviceList::Sample(DeviceListFn get) {
 		device.object = begin[i];
 		device.className = device.object ? ClassName(device.object) : "";
 		device.keyboard = KeyboardClass(device.className);
+		device.takesController = device.object && DeviceTakesController(device.object);
 	}
 }
 
@@ -105,6 +108,34 @@ std::optional<std::size_t> DeviceList::IndexOf(const void* object) const {
 	for (std::size_t i = 0; i < devices_.size(); ++i)
 		if (devices_[i].object == object) return i;
 	return std::nullopt;
+}
+
+KeyboardPlan PlanKeyboard(const std::array<int, kMenuEntries>& entryDevices, int controllerEntry, std::span<const Device> devices,
+                          std::optional<int> playerKeyboard) {
+	KeyboardPlan plan;
+	const auto device = [&](int index) { return index >= 0 && static_cast<std::size_t>(index) < devices.size() ? &devices[static_cast<std::size_t>(index)] : nullptr; };
+	const auto playable = [&](int index) { const Device* d = device(index); return d && d->keyboard && d->takesController; };
+	if (controllerEntry < 0 || controllerEntry >= kMenuEntries || !playerKeyboard || !playable(*playerKeyboard)) return plan;
+	const int player = *playerKeyboard;
+	std::array<int, kMenuEntries> entries = entryDevices;
+	const auto entryHolds = [&](int index) { return std::find(entries.begin(), entries.end(), index) != entries.end(); };
+	int& controller = entries[static_cast<std::size_t>(controllerEntry)];
+	const Device* played = device(controller);
+	if (controller != player && played && played->keyboard && !entryHolds(player)) {
+		plan.give = ControllerGive{player, controller};
+		controller = player;
+	}
+	// The controller entry is never a free entry: the update reads its device whatever it holds.
+	const auto freeEntry = [&](std::size_t entry) { return static_cast<int>(entry) != controllerEntry && entries[entry] < 0; };
+	std::size_t free = 0;
+	for (int index = 0; device(index); ++index) {
+		if (index == player || !playable(index) || entryHolds(index)) continue;
+		while (free < entries.size() && !freeEntry(free)) ++free;
+		if (free == entries.size()) break;
+		plan.holds.Add({static_cast<int>(free), index});
+		entries[free] = index;
+	}
+	return plan;
 }
 
 void MenuPads::Install(DeviceListFn list, GameAssign assign) {
@@ -115,18 +146,50 @@ void MenuPads::Install(DeviceListFn list, GameAssign assign) {
 void MenuPads::Sample(std::byte* manager) {
 	manager_ = manager;
 	devices_.Sample(list_);
+	const std::optional<int> remembered = PressedKeyboard();
+	std::optional<std::size_t> last;
 	for (std::size_t i = 0; i < devices_.Count(); ++i) {
 		const Device& device = devices_.At(i);
-		if (device.keyboard && device.object && DevicePressed(device.object)) {
-			keyboard_ = device.object;
-			break;
-		}
+		if (!device.keyboard || !device.takesController || !device.object) continue;
+		const bool mine = remembered == static_cast<int>(i);
+		if (!DevicePressed(device.object) && !((mine || !remembered) && DeviceFightWord(device.object))) continue;
+		if (mine) return; // the player's keyboard reads it: it stays
+		last = i;
 	}
+	if (last) keyboard_ = devices_.At(*last).object;
+}
+
+MenuPads::KeyboardParking::KeyboardParking(MenuPads& pads, std::byte* manager) : manager_(manager) {
+	if (!manager_) return;
+	// This update's list: the plan names list indexes, so it walks the list the update is about to read.
+	pads.Sample(manager_);
+	std::array<int, kEntries> entryDevices{};
+	for (std::size_t entry = 0; entry < entryDevices.size(); ++entry)
+		std::memcpy(&entryDevices[entry], manager_ + entry * kEntryBytes, sizeof(int));
+	int controller = -1;
+	std::memcpy(&controller, manager_ + kControllerOffset, sizeof controller);
+	const KeyboardPlan plan = PlanKeyboard(entryDevices, controller, pads.devices_.All(), pads.PressedKeyboard());
+	if (plan.give) {
+		if (!pads.Assign(controller, plan.give->to) || pads.EntryDevice(controller) != plan.give->to) return;
+		gave_ = plan.give;
+	}
+	holds_ = plan.holds;
+	for (std::size_t i = 0; i < holds_.Items().size(); ++i) {
+		std::byte* entry = manager_ + static_cast<std::size_t>(holds_.Items()[i].entry) * kEntryBytes;
+		std::memcpy(saved_[i].data(), entry, kEntryBytes);
+		std::memcpy(entry, &holds_.Items()[i].device, sizeof(int));
+	}
+}
+
+MenuPads::KeyboardParking::~KeyboardParking() {
+	for (std::size_t i = 0; i < holds_.Items().size(); ++i)
+		std::memcpy(manager_ + static_cast<std::size_t>(holds_.Items()[i].entry) * kEntryBytes, saved_[i].data(), kEntryBytes);
 }
 
 std::optional<int> MenuPads::EntryDevice(int entry) const {
 	if (!manager_ || entry < 0 || entry >= kEntries) return std::nullopt;
-	const int device = *reinterpret_cast<const int*>(manager_ + static_cast<std::size_t>(entry) * kEntryBytes);
+	int device = -1;
+	std::memcpy(&device, manager_ + static_cast<std::size_t>(entry) * kEntryBytes, sizeof device);
 	return device >= 0 ? std::make_optional(device) : std::nullopt;
 }
 

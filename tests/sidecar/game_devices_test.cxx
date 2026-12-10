@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <variant>
 #include <vector>
@@ -18,11 +19,13 @@ using namespace sfxt::devices;
 namespace {
 
 // A game device object: its first word is the vtable pointer; the RTTI chain after it names the class. The status
-// (vtable slot 7) and pressed (slot 9) methods read the object's fields.
+// (vtable slot 7), pressed (slot 9), fight word (slot 12) and controller (slot 20) methods read the object's fields.
 struct FakeObject {
 	void* vtable;
 	int status = 0; // 0: the device can be read
-	int pressed = 0;
+	int pressed = 0; // held menu keys
+	int fight = 0;   // held fight keys
+	int takesController = 1; // the game may give it the controller entry
 };
 
 // MSVC's x86 RTTI type descriptor: the type_info vtable, a spare word, then the decorated name itself (inline, at +8).
@@ -35,11 +38,13 @@ struct FakeTypeDescriptor {
 struct FakeClass {
 	FakeTypeDescriptor typeDescriptor;
 	void* locator[4];        // byte +12 points at the type descriptor
-	void* vtable[11];        // [0] is the word before the vtable pointer (the locator); slot n is [n + 1]
+	void* vtable[22];        // [0] is the word before the vtable pointer (the locator); slot n is [n + 1]
 };
 
 int __fastcall FakeStatus(void* self, void*) { return static_cast<FakeObject*>(self)->status; }
 std::uint32_t __fastcall FakePressed(void* self, void*) { return static_cast<std::uint32_t>(static_cast<FakeObject*>(self)->pressed); }
+std::uint32_t __fastcall FakeFight(void* self, void*) { return static_cast<std::uint32_t>(static_cast<FakeObject*>(self)->fight); }
+int __fastcall FakeTakesController(void* self, void*) { return static_cast<FakeObject*>(self)->takesController; }
 
 void MakeClass(FakeClass& type, const char* name) {
 	std::memset(&type, 0, sizeof type);
@@ -48,6 +53,8 @@ void MakeClass(FakeClass& type, const char* name) {
 	type.vtable[0] = type.locator;
 	type.vtable[1 + 7] = reinterpret_cast<void*>(&FakeStatus);
 	type.vtable[1 + 9] = reinterpret_cast<void*>(&FakePressed);
+	type.vtable[1 + 12] = reinterpret_cast<void*>(&FakeFight);
+	type.vtable[1 + 20] = reinterpret_cast<void*>(&FakeTakesController);
 }
 
 void MakeObject(FakeObject& object, FakeClass& type, int status = 0, int pressed = 0) {
@@ -91,12 +98,15 @@ const GameDeviceList* List() {
 	return &g_list;
 }
 
-// A pad manager's four entries (56 bytes each, dword 0 the device).
+// A pad manager's four entries (56 bytes each, dword 0 the device), then its words: +0xE4 the controller entry.
 struct FakeManager {
-	std::array<unsigned char, MenuPads::kEntries * 56> bytes{};
+	std::array<unsigned char, 0xF0> bytes{};
+	FakeManager() { SetController(-1); }
 	std::byte* Data() { return reinterpret_cast<std::byte*>(bytes.data()); }
 	int Entry(int entry) const { return *reinterpret_cast<const int*>(bytes.data() + entry * 56); }
 	void SetEntry(int entry, int device) { *reinterpret_cast<int*>(bytes.data() + entry * 56) = device; }
+	void SetController(int entry) { *reinterpret_cast<int*>(bytes.data() + MenuPads::kControllerOffset) = entry; }
+	int Controller() const { return *reinterpret_cast<const int*>(bytes.data() + MenuPads::kControllerOffset); }
 };
 
 // One fake device list with the game's classes: XInput pads, DirectInput, the default keyboard, and two virtual
@@ -117,6 +127,7 @@ struct FakeDevices {
 		MakeObject(pad3, padClass);
 		MakeObject(direct, directClass);
 		MakeObject(keyboardDefault, defaultClass, 0, 0);
+		keyboardDefault.takesController = 0; // the game's DefaultKeyboardDevice vf20
 		MakeObject(keyboardB, keyboardBClass, 0, 0);
 		MakeObject(keyboardA, keyboardAClass, 0, 0x4000);
 		g_objects = {&pad0, &pad1, &pad2, &pad3, &direct, &keyboardDefault, &keyboardB, &keyboardA};
@@ -340,6 +351,286 @@ void TypingKeepsThePad() {
 	CHECK_EQ(manager.Entry(0), 7);
 }
 
+// The game's device list as the keyboard plan sees it, in the game's order: XInput slots 0-3, the default keyboard, then
+// Keyboard 2 (VirtualKeyboardDeviceB) and Keyboard 1 (VirtualKeyboardDeviceA).
+constexpr int kDefaultKeyboard = 4, kKeyboard2 = 5, kKeyboard1 = 6;
+
+std::vector<Device> GameOrder() {
+	std::vector<Device> devices(7);
+	for (int pad = 0; pad < 4; ++pad) devices[static_cast<std::size_t>(pad)].takesController = true;
+	devices[kDefaultKeyboard].keyboard = true; // never the controller
+	devices[kKeyboard2] = {nullptr, "", true, true};
+	devices[kKeyboard1] = {nullptr, "", true, true};
+	return devices;
+}
+
+bool Parks(const KeyboardHolds& holds, KeyboardHold hold) { return holds.Items().size() == 1 && holds.Items()[0] == hold; }
+
+void Plan() {
+	const std::vector<Device> devices = GameOrder();
+	using Entries = std::array<int, kMenuEntries>;
+	const auto plan = [&](Entries entries, int controller, std::optional<int> player) { return PlanKeyboard(entries, controller, devices, player); };
+	constexpr int k1 = kKeyboard1, k2 = kKeyboard2;
+
+	// The controller entry plays Keyboard 1, the player's: Keyboard 2 waits on the first free entry. The default keyboard
+	// is not parked (the game never gives it the controller).
+	KeyboardPlan p = plan({k1, -1, -1, -1}, 0, k1);
+	CHECK(!p.give);
+	CHECK(Parks(p.holds, {1, k2}));
+	// The game moved it to Keyboard 2, or it plays the default keyboard: Keyboard 1 back, Keyboard 2 parked.
+	p = plan({k2, -1, -1, -1}, 0, k1);
+	CHECK(p.give == (ControllerGive{k1, k2}));
+	CHECK(Parks(p.holds, {1, k2}));
+	p = plan({kDefaultKeyboard, -1, -1, -1}, 0, k1);
+	CHECK(p.give == (ControllerGive{k1, kDefaultKeyboard}));
+	CHECK(Parks(p.holds, {1, k2}));
+	// A Keyboard 2 player gets Keyboard 2 back.
+	p = plan({k1, -1, -1, -1}, 0, k2);
+	CHECK(p.give == (ControllerGive{k2, k1}));
+	CHECK(Parks(p.holds, {1, k1}));
+	// A pad plays it: no give (the pad's press took it); Keyboard 2 still parked, so a key both keyboards read gives Keyboard 1.
+	p = plan({0, -1, -1, -1}, 0, k1);
+	CHECK(!p.give);
+	CHECK(Parks(p.holds, {1, k2}));
+	// The controller entry need not be entry 0, and is never a free entry itself.
+	p = plan({-1, -1, k1, -1}, 2, k1);
+	CHECK(Parks(p.holds, {0, k2}));
+	p = plan({-1, -1, -1, -1}, 0, k1);
+	CHECK(!p.give);
+	CHECK(Parks(p.holds, {1, k2}));
+	// Nothing: no player keyboard, the default keyboard or a pad as the player's, no controller entry or one out of range,
+	// a device past the list.
+	CHECK(plan({k2, -1, -1, -1}, 0, std::nullopt) == KeyboardPlan{});
+	CHECK(plan({k2, -1, -1, -1}, 0, kDefaultKeyboard) == KeyboardPlan{});
+	CHECK(plan({k2, -1, -1, -1}, 0, 0) == KeyboardPlan{});
+	CHECK(plan({k2, -1, -1, -1}, -1, k1) == KeyboardPlan{});
+	CHECK(plan({k2, -1, -1, -1}, 4, k1) == KeyboardPlan{});
+	CHECK(plan({k2, -1, -1, -1}, 0, 9) == KeyboardPlan{});
+	// Two players on one keyboard (an entry holds each): nothing to give or park. No free entry: nothing parked.
+	CHECK(plan({k2, k1, -1, -1}, 0, k1) == KeyboardPlan{});
+	p = plan({k1, 0, 1, 2}, 0, k1);
+	CHECK(!p.give);
+	CHECK(p.holds.Items().empty());
+}
+
+// The game's pad update's controller rule (S 0x7A67F0, the device list's lock off): the devices that may be the
+// controller, can be read and that no entry holds are the candidates. A controller entry whose device may not hold it
+// (the default keyboard) or cannot be read takes every candidate in list order; otherwise only the ones that read a held
+// menu key. The last one wins.
+void GameControllerRule(FakeManager& manager) {
+	const int controller = manager.Controller();
+	if (controller < 0 || controller >= MenuPads::kEntries) return;
+	const int playing = manager.Entry(controller);
+	if (playing < 0 || static_cast<std::size_t>(playing) >= g_objects.size()) return; // the game would read no device
+	std::vector<bool> held(g_objects.size());
+	for (int entry = 0; entry < MenuPads::kEntries; ++entry)
+		if (manager.Entry(entry) >= 0 && static_cast<std::size_t>(manager.Entry(entry)) < held.size()) held[static_cast<std::size_t>(manager.Entry(entry))] = true;
+	const auto* object = static_cast<const FakeObject*>(g_objects[static_cast<std::size_t>(playing)]);
+	const bool dead = !object->takesController || object->status != 0;
+	for (std::size_t device = 0; device < g_objects.size(); ++device) {
+		const auto* candidate = static_cast<const FakeObject*>(g_objects[device]);
+		if (!held[device] && candidate->takesController && candidate->status == 0 && (dead || candidate->pressed)) manager.SetEntry(controller, static_cast<int>(device));
+	}
+}
+
+// One pad update as the hook runs it: the parking for the update's scope around the game's rule.
+std::optional<ControllerGive> PadUpdate(MenuPads& pads, FakeManager& manager) {
+	const MenuPads::KeyboardParking parking(pads, manager.Data());
+	GameControllerRule(manager);
+	return parking.Gave();
+}
+
+// The field report's keyboard, no pad connected: Keyboard 1 set to W A S D and Y U I / H J K. S is also Keyboard 2's down
+// and Y its HK (its defaults), so the quarter circle's S reads a menu press on both keyboards and Y a fight press on both.
+struct ReportKeyboard {
+	FakeDevices fake;
+	FakeManager manager;
+	MenuPads pads;
+	explicit ReportKeyboard(int controllerDevice) {
+		g_objects = {&fake.pad0, &fake.pad1, &fake.pad2, &fake.pad3, &fake.keyboardDefault, &fake.keyboardB, &fake.keyboardA};
+		for (FakeObject* pad : {&fake.pad0, &fake.pad1, &fake.pad2, &fake.pad3}) pad->status = -1;
+		fake.keyboardA.pressed = 0;
+		manager.SetEntry(0, controllerDevice);
+		for (int entry = 1; entry < MenuPads::kEntries; ++entry) manager.SetEntry(entry, -1);
+		manager.SetController(0);
+		pads.Install(&List, reinterpret_cast<GameAssign>(&FakeAssign));
+	}
+	void HoldS(bool held) { fake.keyboardA.pressed = fake.keyboardB.pressed = held ? 0x2 : 0; }
+	void HoldY(bool held) {
+		fake.keyboardA.fight = held ? 0x10 : 0;  // LP on Keyboard 1
+		fake.keyboardB.fight = held ? 0x800 : 0; // HK on Keyboard 2
+	}
+};
+
+void TheGameFlipsWithoutParking() {
+	// The report: with S held on both keyboards, the game's rule moves the controller entry to the other table every
+	// update, so the buttons after it play whichever table it was left on. The default keyboard reading S too changes
+	// nothing (it is never the controller).
+	ReportKeyboard report(kKeyboard1);
+	report.HoldS(true);
+	report.fake.keyboardDefault.pressed = 0x2;
+	GameControllerRule(report.manager);
+	CHECK_EQ(report.manager.Entry(0), kKeyboard2);
+	GameControllerRule(report.manager);
+	CHECK_EQ(report.manager.Entry(0), kKeyboard1);
+	GameControllerRule(report.manager);
+	CHECK_EQ(report.manager.Entry(0), kKeyboard2);
+}
+
+void KeyboardStaysAcrossUpdates() {
+	ReportKeyboard report(kKeyboard1);
+	report.HoldS(true);
+	// A free entry's own words, which the update must not keep anything of.
+	std::memset(report.manager.bytes.data() + 56, 0x5A, 56);
+	report.manager.SetEntry(1, -1);
+	const FakeManager before = report.manager;
+	g_writeCalls = 0;
+	{
+		const MenuPads::KeyboardParking parking(report.pads, report.manager.Data());
+		CHECK(!parking.Gave());
+		CHECK(Parks(parking.Holds(), {1, kKeyboard2}));
+		CHECK_EQ(report.manager.Entry(1), kKeyboard2);
+		GameControllerRule(report.manager);
+		report.manager.bytes[56 + 20] = 0x11; // the update writes the parked entry's words
+	}
+	CHECK_EQ(report.manager.Entry(0), kKeyboard1); // Keyboard 1 kept
+	CHECK(report.manager.bytes == before.bytes);   // the parked entry is back byte for byte
+	CHECK_EQ(g_writeCalls, 0);
+
+	// The next updates park the same and give nothing.
+	for (int update = 0; update < 3; ++update) CHECK(!PadUpdate(report.pads, report.manager));
+	CHECK(report.manager.bytes == before.bytes);
+
+	// Then Y, a key both keyboards' fight tables have and neither's menu: Keyboard 1 stays the player's.
+	report.HoldS(false);
+	report.HoldY(true);
+	PadUpdate(report.pads, report.manager);
+	CHECK_EQ(report.manager.Entry(0), kKeyboard1);
+	CHECK(report.pads.GiveFightDevice(Keyboard{}).device == kKeyboard1);
+}
+
+void KeyboardOnlyBoot() {
+	// Fast boot gave the controller entry the default keyboard, which may not hold it: with no key read yet the game gives
+	// every candidate in turn, Keyboard 1 last. The player's first key, on both tables, keeps it there.
+	ReportKeyboard report(kDefaultKeyboard);
+	CHECK(!PadUpdate(report.pads, report.manager));
+	CHECK_EQ(report.manager.Entry(0), kKeyboard1);
+	report.HoldS(true);
+	g_writeCalls = 0;
+	CHECK(!PadUpdate(report.pads, report.manager));
+	CHECK_EQ(report.manager.Entry(0), kKeyboard1);
+	CHECK_EQ(report.manager.Entry(1), -1);
+	report.HoldS(false);
+	report.HoldY(true);
+	CHECK(!PadUpdate(report.pads, report.manager));
+	CHECK_EQ(report.manager.Entry(0), kKeyboard1);
+	CHECK_EQ(g_writeCalls, 0);
+}
+
+void LeftOnKeyboardTwo() {
+	// The game left the controller entry on Keyboard 2 (an update before the parking): the player's next key, on both
+	// tables, gives Keyboard 1 back through the game's assign, and Keyboard 2 is parked from then on.
+	ReportKeyboard report(kKeyboard2);
+	report.HoldS(true);
+	g_writeCalls = 0;
+	CHECK(PadUpdate(report.pads, report.manager) == (ControllerGive{kKeyboard1, kKeyboard2}));
+	CHECK_EQ(g_writeCalls, 1);
+	CHECK_EQ(g_writeEntry, 0);
+	CHECK_EQ(report.manager.Entry(0), kKeyboard1);
+	CHECK_EQ(report.manager.Entry(1), -1);
+	CHECK(!PadUpdate(report.pads, report.manager));
+	CHECK_EQ(report.manager.Entry(0), kKeyboard1);
+}
+
+void FirstFightKeyPicks() {
+	// No keyboard remembered and no menu key yet: a button key alone names the player's keyboard, the last table that
+	// reads it, as the game's own rule would.
+	ReportKeyboard report(kKeyboard2);
+	report.HoldY(true);
+	CHECK(PadUpdate(report.pads, report.manager) == (ControllerGive{kKeyboard1, kKeyboard2}));
+	CHECK_EQ(report.manager.Entry(0), kKeyboard1);
+}
+
+void KeyboardTwoPlayer() {
+	// A menu key only Keyboard 2's tables have makes Keyboard 2 the player's; a key both have keeps it.
+	ReportKeyboard report(kKeyboard1);
+	report.fake.keyboardB.pressed = 0x40;
+	CHECK(PadUpdate(report.pads, report.manager) == (ControllerGive{kKeyboard2, kKeyboard1}));
+	CHECK_EQ(report.manager.Entry(0), kKeyboard2);
+	report.fake.keyboardB.pressed = 0;
+	report.HoldS(true);
+	CHECK(!PadUpdate(report.pads, report.manager));
+	CHECK_EQ(report.manager.Entry(0), kKeyboard2);
+}
+
+void OtherTablesFightKeyMovesNothing() {
+	// A Keyboard 1 player brushes a key only Keyboard 2's fight table has (F, its LP): the game's rule moves nothing on a
+	// fight key, and neither does the player's keyboard.
+	ReportKeyboard report(kKeyboard1);
+	report.HoldS(true);
+	PadUpdate(report.pads, report.manager);
+	report.HoldS(false);
+	report.fake.keyboardB.fight = 0x10;
+	CHECK(!PadUpdate(report.pads, report.manager));
+	CHECK_EQ(report.manager.Entry(0), kKeyboard1);
+	report.fake.keyboardB.fight = 0;
+	report.HoldY(true);
+	PadUpdate(report.pads, report.manager);
+	CHECK_EQ(report.manager.Entry(0), kKeyboard1);
+}
+
+void PadTakesItAndKeyboardTakesBack() {
+	// A pad's press takes the controller entry, as in the game; no give follows it. A menu key of the player's keyboard
+	// takes it back, and Keyboard 2 (parked) cannot.
+	ReportKeyboard report(kKeyboard1);
+	report.fake.pad1.status = 0;
+	report.HoldS(true);
+	PadUpdate(report.pads, report.manager);
+	report.HoldS(false);
+	report.fake.pad1.pressed = 0x1;
+	PadUpdate(report.pads, report.manager);
+	CHECK_EQ(report.manager.Entry(0), 1);
+	report.fake.pad1.pressed = 0;
+	CHECK(!PadUpdate(report.pads, report.manager));
+	CHECK_EQ(report.manager.Entry(0), 1);
+	report.HoldS(true);
+	PadUpdate(report.pads, report.manager);
+	CHECK_EQ(report.manager.Entry(0), kKeyboard1);
+}
+
+// The game's assign, declining: it leaves the entry as it was (as PadAssign may).
+extern "C" void __declspec(naked) FakeAssignDeclines() {
+	__asm {
+		inc g_writeCalls
+		ret 4
+	}
+}
+
+void DeclinedGiveParksNothing() {
+	// The give did not take: nothing is parked around a keyboard device the update could then not leave.
+	ReportKeyboard report(kKeyboard2);
+	report.pads.Install(&List, reinterpret_cast<GameAssign>(&FakeAssignDeclines));
+	report.HoldS(true);
+	g_writeCalls = 0;
+	const FakeManager before = report.manager;
+	{
+		const MenuPads::KeyboardParking parking(report.pads, report.manager.Data());
+		CHECK_EQ(g_writeCalls, 1);
+		CHECK(!parking.Gave());
+		CHECK(parking.Holds().Items().empty());
+	}
+	CHECK(report.manager.bytes == before.bytes);
+}
+
+void NoManagerNoParking() {
+	FakeDevices fake;
+	MenuPads pads;
+	pads.Install(&List, reinterpret_cast<GameAssign>(&FakeAssign));
+	const MenuPads::KeyboardParking parking(pads, nullptr);
+	CHECK(!parking.Gave());
+	CHECK(parking.Holds().Items().empty());
+}
+
 } // namespace
 
 int main() {
@@ -353,6 +644,17 @@ int main() {
 	Navigation();
 	TextFieldGatesNavigation();
 	TypingKeepsThePad();
+	Plan();
+	TheGameFlipsWithoutParking();
+	KeyboardStaysAcrossUpdates();
+	KeyboardOnlyBoot();
+	LeftOnKeyboardTwo();
+	FirstFightKeyPicks();
+	KeyboardTwoPlayer();
+	OtherTablesFightKeyMovesNothing();
+	PadTakesItAndKeyboardTakesBack();
+	DeclinedGiveParksNothing();
+	NoManagerNoParking();
 	std::puts("game devices: ok");
 	return 0;
 }

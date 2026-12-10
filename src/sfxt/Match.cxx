@@ -184,9 +184,28 @@ void AnswerNotice(BYTE* manager) {
 // A lab build's work on the menu pads each update (SetMenuPadDevelopment), null in a player build.
 void (*g_padDevelopment)(DWORD* entries);
 
+// What the pad update's keyboard parking did (GameDevices PlanKeyboard): each give, and the parked devices when they change.
+void LogKeyboardParking(const devices::MenuPads::KeyboardParking& parking) {
+	if (const auto& gave = parking.Gave()) Log("pad: the controller entry back on keyboard device %d (it played %d)", gave->to, gave->from);
+	static devices::KeyboardHolds last;
+	if (parking.Holds() == last) return;
+	last = parking.Holds();
+	if (last.Items().empty()) {
+		Log("pad: no keyboard device held off the controller entry");
+		return;
+	}
+	std::string parked;
+	for (const devices::KeyboardHold& hold : last.Items())
+		parked += (parked.empty() ? "" : ", ") + std::to_string(hold.device) + " on pad " + std::to_string(hold.entry);
+	Log("pad: the player's other keyboard devices held off the controller entry during the pad update (%s)", parked.c_str());
+}
+
 void __stdcall PadUpdateHook(BYTE* manager) {
-	g_padUpdate(manager);
-	devices::FightMenuPads().Sample(reinterpret_cast<std::byte*>(manager));
+	{
+		const devices::MenuPads::KeyboardParking parking(devices::FightMenuPads(), reinterpret_cast<std::byte*>(manager));
+		LogKeyboardParking(parking);
+		g_padUpdate(manager);
+	}
 	auto* entry = reinterpret_cast<DWORD*>(manager);
 	if (g_padLog) {
 		static DWORD last[4][kPadWords];
