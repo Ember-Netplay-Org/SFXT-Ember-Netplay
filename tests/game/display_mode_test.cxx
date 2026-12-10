@@ -20,7 +20,7 @@ namespace {
 constexpr std::uint32_t kFullScreen = 0x110, kPending = 0x124; // the app object's words, as both builds' tables say
 constexpr std::size_t kUpdateAt = 0x100, kSaveAt = 0x200;
 
-// stdcall int update(app): what it read at its entry, full screen in bit 0 and the pending flag in bit 1.
+// stdcall int update(app): what it read at its entry, the full-screen word plus the pending flag shifted left once.
 //   push ebp; mov ebp, esp; mov ecx, [ebp+8]; mov eax, [ecx+110h]; mov edx, [ecx+124h]; shl edx, 1; or eax, edx;
 //   pop ebp; ret 4
 const short kUpdatePrologue[] = {0x55, 0x8B, 0xEC, 0x8B, 0x4D, 0x08};
@@ -59,10 +59,11 @@ void HoldsTheGameOnItsFullScreenPath() {
 	const PortAddresses::Display table{Code{0x400000 + kUpdateAt, kUpdatePrologue}, Code{0x400000 + kSaveAt, kSavePrologue},
 		kFullScreen, kPending};
 	HookSet hooks;
-	AttachDisplayMode(hooks, table, {&Requested, &Saved}, image.At(0));
+	AttachDisplayMode(hooks, table, Requested, Saved, image.At(0));
 	CHECK(static_cast<bool>(hooks.Commit()));
 
-	// Borderless off: the game's own words, read and written as they are.
+	// Borderless off: the game's own words, read and written as they are. A full screen of 2 (any value but 0 is full
+	// screen to the game) shows that a word nobody needs to change is not rewritten as 1.
 	DisplayPolicy off(false);
 	g_policy = &off;
 	App app;
@@ -71,6 +72,10 @@ void HoldsTheGameOnItsFullScreenPath() {
 	CHECK_EQ(app.Word(kFullScreen), 0);
 	CHECK_EQ(app.Word(kPending), 0);
 	CHECK_EQ(Call(image, kSaveAt, app), 0);
+	app.Set(2, 0);
+	CHECK_EQ(Call(image, kUpdateAt, app), 2);
+	CHECK_EQ(Call(image, kSaveAt, app), 2);
+	CHECK_EQ(app.Word(kFullScreen), 2);
 
 	// Borderless on, the game set to windowed: its first update goes to full screen, applied there.
 	DisplayPolicy on(true);
@@ -80,17 +85,18 @@ void HoldsTheGameOnItsFullScreenPath() {
 	CHECK_EQ(app.Word(kFullScreen), 1);
 	CHECK_EQ(app.Word(kPending), 1);
 	// The game applied it (its apply clears the flag): later frames leave the words alone.
-	app.Set(1, 0);
-	CHECK_EQ(Call(image, kUpdateAt, app), 1);
+	app.Set(2, 0);
+	CHECK_EQ(Call(image, kUpdateAt, app), 2);
+	CHECK_EQ(app.Word(kFullScreen), 2);
 	CHECK_EQ(app.Word(kPending), 0);
 	// Alt+Enter (or the game's full-screen option) asks for a window: still full screen, the game's flag kept.
 	app.Set(0, 1);
 	CHECK_EQ(Call(image, kUpdateAt, app), 3);
 	CHECK_EQ(app.Word(kFullScreen), 1);
-	// The config save writes the player's own setting, windowed, and the mode's word is full screen again after it.
-	app.Set(1, 0);
+	// The config save writes the player's own setting, windowed, and the mode's word is as it was again after it.
+	app.Set(2, 0);
 	CHECK_EQ(Call(image, kSaveAt, app), 0);
-	CHECK_EQ(app.Word(kFullScreen), 1);
+	CHECK_EQ(app.Word(kFullScreen), 2);
 }
 
 } // namespace

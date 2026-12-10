@@ -18,7 +18,7 @@
 // launcher settings at the game's first device or display update, whichever comes first, as the player's name is
 // (PlayerName), and a change applies at the next start.
 //
-// These are DisplayModeCalls' and D3D9Frames' calls (EmberHost composes the latter with the overlay's): game thread, in
+// These are DisplayMode's and D3D9Frames' calls (EmberHost composes the latter with the overlay's): game thread, in
 // the game's order. Includes: Windows, Direct3D 9, the game's display policy and the Ember library.
 
 #include <windows.h>
@@ -38,9 +38,9 @@ bool BorderlessFrom(const nlohmann::json& launcher);
 // one reader, as the runtime reads them). False when they cannot be read.
 bool BorderlessChosen();
 
-// DisplayModeCalls::requested: the request the game's display update goes on with (DisplayPolicy::Hold).
+// game::RequestRule: the request the game's display update goes on with (DisplayPolicy::Hold).
 sfxt::game::ModeRequest ModeRequested(sfxt::game::ModeRequest request);
-// DisplayModeCalls::saved: the full screen the game's config save writes (DisplayPolicy::SavedFullScreen).
+// game::SaveRule: the full screen the game's config save writes (DisplayPolicy::SavedFullScreen).
 bool SavedFullScreen(bool modes);
 
 // D3D9Frames::presentParameters: the device's parameters from the game's request (DisplayPolicy), remembering whether

@@ -343,7 +343,7 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 		const sfxt::game::PortAddresses& port = sfxt::game::PortAddressesFor(*exe);
 		sfxt::game::RouteLiveBattleItem(hooks, port.liveBattle, &TakeMainMenuItem);
 		sfxt::game::AttachErrorBox(hooks, port.errors, &NoteD3D9);
-		sfxt::game::AttachDisplayMode(hooks, port.display, {&display::ModeRequested, &display::SavedFullScreen});
+		sfxt::game::AttachDisplayMode(hooks, port.display, display::ModeRequested, display::SavedFullScreen);
 	}
 	// The game's Quit leaves the room through ExitProcess's detour.
 	s_exitProcess = reinterpret_cast<ExitProcessFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));
