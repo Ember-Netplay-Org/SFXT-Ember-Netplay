@@ -30,6 +30,7 @@
 #include <thread>
 
 #include "battle/BattleImages.hxx"
+#include "battle/CheckpointImages.hxx"
 #include "battle/DirectorSlots.hxx"
 #include "battle/InPlaceGames.hxx"
 #include "battle/SaveWatch.hxx"
@@ -133,11 +134,12 @@ public:
 	void KeepImageBytes(bool keep) { images_.KeepBytes(keep); }
 	const BattleImages& Images() const { return images_; }
 	// The lab's reference record (lab/FrameRecord): a slot's sim stream, and its save hashed as HashSlot hashes it in
-	// `scope`, every part told to `parts` when given (an image of its own: NewImage). Right after the Save. The bound
+	// `scope`, every part told to `parts` when given (an image of its own: NewImage, keeping at most `byteRoom` bytes).
+	// Right after the Save. The bound
 	// battle as the lab reads it (its seed audit).
 	std::uint32_t SavedStream(int slot) const { return slots_.at(static_cast<std::size_t>(slot)).stream; }
 	std::uint64_t HashSlotParts(int slot, netplay::HashScope scope, game::HashPartSink* parts) const;
-	SaveImage NewImage() const { return SaveImage(hash_, image_); }
+	SaveImage NewImage(std::size_t byteRoom = SaveImage::kMaxBytes) const { return SaveImage(hash_, image_, byteRoom); }
 	game::BattleSystem View() const { return game::BattleSystem(system_, *addresses_, image_); }
 	// The effects module, for the lab's audits (read only).
 	const game::BattleEffects& Effects() const { return modules_.effects; }
@@ -158,6 +160,8 @@ public:
 	// netplay::BattleGame
 	std::string_view BuildId() const override;
 	bool PrepareSlots(int slots, std::string* why) override;
+	// The checkpoint saves a desync report reads, held until the session (and its watchers' drain) is over.
+	void ReleaseSlots() override;
 	bool Save(int slot, int frame) override;
 	bool Load(int slot) override;
 	void Advance(const netplay::BattleFrame& frame, netplay::FramePass pass) override;
@@ -167,6 +171,8 @@ public:
 	netplay::CheckpointHash HashCheckpoint(int slot) const override;
 	// The name of part `part` of HashCheckpoint's sums (game::GameplayHash::PartName), for a desync report.
 	std::string CheckpointPartName(std::size_t part) const { return hash_.PartName(part); }
+	// One of the latest checkpoints' saves as HashCheckpoint read it, bytes and all (CheckpointImages), for a desync report.
+	const CheckpointImages& CheckpointImagesKept() const { return checkpointImages_; }
 	void AfterFrame() override;
 	const char* StateFailure() const override;
 	void KeepImage(int slot, int tag) override;
@@ -202,6 +208,7 @@ private:
 	game::SimFrame sim_;
 	mutable game::GameplayHash hash_; // its gap list grows as classes are met: hashing a const save still notes them
 	mutable BattleImages images_;     // HashSlot (Local) keeps the parts of the save it hashes, for DescribeDifference
+	mutable CheckpointImages checkpointImages_; // HashCheckpoint keeps the save it hashes, bytes and all, for a desync report
 	InPlaceGames games_;
 
 	void* system_ = nullptr;

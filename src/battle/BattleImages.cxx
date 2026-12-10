@@ -15,8 +15,18 @@ void SaveImage::Reserve(bool keepBytes) {
 	reservedBytes_ = keepBytes;
 	if (keepBytes) {
 		ranges_.reserve(kMaxRanges);
-		bytes_.reserve(kMaxBytes);
+		bytes_.reserve(byteRoom_);
 	}
+}
+
+void SaveImage::Release() {
+	// Moved-from empties, not `= {}` (the initializer-list assignment, which keeps the capacity).
+	parts_ = std::vector<Entry>();
+	ranges_ = std::vector<game::ByteRange>();
+	bytes_ = std::vector<std::uint8_t>();
+	contents_ = std::vector<std::uint8_t>();
+	contentsRead_ = std::vector<game::ByteRange>();
+	reservedBytes_ = keepBytes_ = recorded_ = bytesCut_ = false;
 }
 
 void SaveImage::Begin(bool keepBytes) {
@@ -31,20 +41,20 @@ void SaveImage::Begin(bool keepBytes) {
 void SaveImage::AddStream(std::uint32_t stream) {
 	const std::uint8_t* streamBytes = reinterpret_cast<const std::uint8_t*>(&stream);
 	const game::ByteRange whole{0, sizeof stream};
-	Add("sim stream", stream, false, std::nullopt, {streamBytes, sizeof stream}, {&whole, 1});
+	Add("sim stream", hash_->SimStreamPart(), stream, false, std::nullopt, {streamBytes, sizeof stream}, {&whole, 1});
 }
 
-void SaveImage::Add(const char* what, std::uint64_t hash, bool stale, std::optional<RegionOwner> owner,
+void SaveImage::Add(const char* what, std::size_t partIndex, std::uint64_t hash, bool stale, std::optional<RegionOwner> owner,
                     std::span<const std::uint8_t> bytes, std::span<const game::ByteRange> hashed) {
 	if (parts_.size() == kMaxParts) return; // past it nothing more is named (never seen: a battle has ~100 parts)
 	std::uint32_t ordinal = 0;
 	for (const Entry& part : parts_) ordinal += part.what == what ? 1u : 0u;
-	Entry part{what, ordinal, hash, stale, owner, static_cast<std::uint32_t>(ranges_.size()), 0,
+	Entry part{what, ordinal, hash, stale, owner, partIndex, false, static_cast<std::uint32_t>(ranges_.size()), 0,
 	           static_cast<std::uint32_t>(bytes_.size())};
-	if (keepBytes_ && !bytesCut_ && !bytes.empty()) {
-		std::size_t size = 0;
-		for (const game::ByteRange& r : hashed) size += r.end - r.begin;
-		if (ranges_.size() + hashed.size() > kMaxRanges || bytes_.size() + size > kMaxBytes) {
+	std::size_t size = 0;
+	for (const game::ByteRange& r : hashed) size += r.end - r.begin;
+	if (keepBytes_ && !bytesCut_ && size > 0) {
+		if (ranges_.size() + hashed.size() > kMaxRanges || bytes_.size() + size > byteRoom_) {
 			bytesCut_ = true;
 		} else {
 			for (const game::ByteRange& r : hashed) {
@@ -54,6 +64,7 @@ void SaveImage::Add(const char* what, std::uint64_t hash, bool stale, std::optio
 			part.rangeCount = static_cast<std::uint32_t>(hashed.size());
 		}
 	}
+	part.cut = keepBytes_ && bytesCut_ && size > 0;
 	parts_.push_back(part);
 }
 
@@ -61,7 +72,7 @@ void SaveImage::Add(const char* what, std::uint64_t hash, bool stale, std::optio
 void SaveImage::Memento(std::size_t ringClass, std::uint64_t hash, std::span<const std::uint8_t> bytes,
                         std::span<const game::ByteRange> hashed) {
 	const char* name = hash_->RingClassName(ringClass);
-	Add(name ? name : "memento of a class with no mask row", hash, bytes.empty(), std::nullopt, bytes, hashed);
+	Add(name ? name : "memento of a class with no mask row", ringClass, hash, bytes.empty(), std::nullopt, bytes, hashed);
 }
 
 void SaveImage::Region(const game::ExtraRegion& region, std::uint64_t hash, std::span<const std::uint8_t> bytes,
@@ -71,7 +82,7 @@ void SaveImage::Region(const game::ExtraRegion& region, std::uint64_t hash, std:
 		owner.vtable = region.ownerVtable - reinterpret_cast<std::uintptr_t>(image_) + game::kPreferredBase;
 		owner.offset = static_cast<std::uint32_t>(region.at - static_cast<const std::uint8_t*>(region.owner));
 	}
-	Add(game::Describe(region.part), hash, false, owner, bytes, hashed);
+	Add(game::Describe(region.part), hash_->RegionPart(region.part), hash, false, owner, bytes, hashed);
 }
 
 void SaveImage::Contents(std::size_t ringClass, std::uint64_t hash, std::span<const game::VectorDigest> vectors,
@@ -92,7 +103,7 @@ void SaveImage::Contents(std::size_t ringClass, std::uint64_t hash, std::span<co
 			for (const game::ByteRange& part : read[i].Parts()) contentsRead_.push_back({at + part.begin, at + part.end});
 		}
 	}
-	Add(name ? name : "vectors of a class with no mask row", hash, false, std::nullopt, contents_, contentsRead_);
+	Add(name ? name : "vectors of a class with no mask row", ringClass, hash, false, std::nullopt, contents_, contentsRead_);
 }
 
 ImagePart SaveImage::Part(std::size_t i) const {
@@ -101,7 +112,7 @@ ImagePart SaveImage::Part(std::size_t i) const {
 	std::size_t size = 0;
 	for (const game::ByteRange& r : ranges) size += r.end - r.begin;
 	return ImagePart{part.what, part.ordinal, part.hash, ranges, std::span(bytes_).subspan(part.firstByte, size), part.stale,
-	                 part.owner};
+	                 part.owner, part.part, part.cut};
 }
 
 std::vector<ImagePart> SaveImage::Parts() const {

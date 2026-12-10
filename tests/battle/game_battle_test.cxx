@@ -2,7 +2,7 @@
 // order, a failing step latched with no game call after it, the ignored-input frames, the result taken from a confirmed
 // frame only; and the synctest (netplay::SyncTester, distances 1 to 8, random schedules and mispredictions) over the
 // whole stack, clean on a correct battle, and catching and naming a store that forgets one extra (with the lab's kept
-// bytes, the bytes too).
+// bytes, the bytes too); and the latest checkpoints' images a desync report reads.
 
 #include <algorithm>
 #include <cstdio>
@@ -281,6 +281,64 @@ void ItsBytesAreKeptWhenAsked() {
 	CHECK(differing);
 }
 
+// The latest checkpoints' saves are kept as HashCheckpoint read them, bytes and all, each part tagged with the hash's part
+// it folds into; a save of a checkpoint frame again replaces its own image, and past kImages the oldest goes.
+void TheCheckpointImagesKeepTheLatestSaves() {
+	using sfxt::battle::CheckpointImages;
+	FakeSfxt b;
+	Bind(b);
+	GameBattle& game = b.Game();
+	constexpr int kLast = 30 * static_cast<int>(CheckpointImages::kImages + 2);
+	int lastSlot = 0;
+	for (int frame = 0; frame < kLast;) {
+		Play(game, frame++);
+		lastSlot = frame % 10;
+		CHECK(game.Save(lastSlot, frame));
+		if (frame % 30 == 0) game.HashCheckpoint(lastSlot);
+	}
+	const CheckpointImages& kept = game.CheckpointImagesKept();
+	CHECK(kept.Parts(30).empty() && kept.Parts(60).empty());
+	const std::vector<sfxt::battle::ImagePart> last = kept.Parts(kLast);
+	CHECK(!last.empty());
+	std::size_t withBytes = 0;
+	bool stream = false;
+	for (const sfxt::battle::ImagePart& part : last) {
+		// A memento, a region or the sim stream carries its part's name; a class's vectors part starts with it.
+		CHECK(std::string(part.what).rfind(game.CheckpointPartName(part.part), 0) == 0);
+		stream = stream || std::string(part.what) == "sim stream";
+		withBytes += part.bytes.empty() ? 0 : 1;
+		CHECK(!part.cut);
+	}
+	CHECK(stream && withBytes > 1);
+	game.HashCheckpoint(lastSlot); // the same frame again: its own image, none other goes
+	CHECK(!kept.Parts(90).empty() && kept.Parts(kLast).size() == last.size());
+
+	// The session closes: every image forgotten and its room given back; the measure stays for the battle's end line,
+	// and the next session starts it afresh.
+	const std::size_t largest = kept.Largest();
+	CHECK(largest > 0);
+	game.ReleaseSlots();
+	CHECK(kept.Parts(kLast).empty() && kept.Largest() == largest);
+	std::string why;
+	CHECK(game.PrepareSlots(10, &why));
+	CHECK(kept.Largest() == 0);
+
+	// An image whose room is too small for the save: the parts past it keep no bytes and are marked cut.
+	sfxt::battle::SaveImage small = game.NewImage(64);
+	small.Reserve(true);
+	small.Begin(true);
+	game.HashSlotParts(lastSlot, sfxt::netplay::HashScope::Peers, &small);
+	std::size_t cut = 0;
+	for (const sfxt::battle::ImagePart& part : small.Parts()) {
+		CHECK(!(part.cut && !part.bytes.empty()));
+		cut += part.cut ? 1 : 0;
+	}
+	CHECK(cut > 0 && small.BytesKept() <= 64);
+	CHECK(small.BytesHeld() >= 64);
+	small.Release(); // the room really goes (an `= {}` would keep it)
+	CHECK(small.BytesHeld() == 0 && small.Parts().empty());
+}
+
 // Plays the scripted fight from `frame`, saving every frame as a session does, until the next match is counted; then the
 // flow asks for the WIN and one frame plays over it. Returns the next frame to play.
 int PlayToTheWin(FakeSfxt& b, GameBattle& game, int frame) {
@@ -377,6 +435,7 @@ int main() {
 	TheSyncTestFindsNothingAtEveryDistance();
 	AForgottenExtraIsCaughtAndNamed();
 	ItsBytesAreKeptWhenAsked();
+	TheCheckpointImagesKeepTheLatestSaves();
 	TheRestartIsPostedFromTheWinOnce();
 	EachGameOfABattlePostsItsOwnRestart();
 	ANewBattleStartsWithNoPromptAndNoRestart();

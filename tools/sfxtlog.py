@@ -1,5 +1,5 @@
 """The sidecar's text output that the tools read: the lines of sfxt.log (src/sfxt/Log.cxx, netplay::Logf) and the lab's
-state dumps (src/lab/StateDump.hxx). Every line kind a tool reads has one record type and one pattern here.
+state dump lines (src/battle/DumpLines.hxx: the lab's dumps and a desync report's bytes). Every line kind a tool reads has one record type and one pattern here.
 
 A log line starts with its tag ("checkpoint:", "rollback: present", ...): every writer of sfxt.log puts it first, and the
 scripts anchor their patterns at a line's start (src/sfxt/LogStamp.hxx). A "[...]" stamp before the tag, as other logs
@@ -204,7 +204,7 @@ def read(path, *kinds):
 
 @dataclasses.dataclass(frozen=True)
 class DumpLine:
-    """One line of a state dump (lab/StateDump.hxx): `<part> #<ordinal> +0x<offset> <hex bytes>`; part names may hold
+    """One line of a state dump (battle/DumpLines.hxx): `<part> #<ordinal> +0x<offset> <hex bytes>`; part names may hold
     spaces."""
     part: str
     ordinal: int
@@ -215,10 +215,16 @@ class DumpLine:
 _DUMP_LINE = re.compile(r"^(.+?) #(\d+) \+0x([0-9A-Fa-f]+) ([0-9a-f]*)$")
 
 
+def dump_line(text):
+    """The DumpLine of one line of text, or None when it does not have the dump's line form."""
+    m = _DUMP_LINE.match(text.rstrip("\r\n"))
+    return DumpLine(m[1], int(m[2]), int(m[3], 16), bytes.fromhex(m[4])) if m else None
+
+
 def read_dump(path):
     """Yields the DumpLine of every line of the state dump at `path` that has the dump's line form."""
     with open(path, encoding="utf-8", errors="replace") as f:
         for raw in f:
-            m = _DUMP_LINE.match(raw.rstrip("\r\n"))
-            if m:
-                yield DumpLine(m[1], int(m[2]), int(m[3], 16), bytes.fromhex(m[4]))
+            line = dump_line(raw)
+            if line:
+                yield line

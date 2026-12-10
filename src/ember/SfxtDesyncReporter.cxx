@@ -1,5 +1,6 @@
 #include "ember/SfxtDesyncReporter.hxx"
 
+#include "battle/DumpLines.hxx"
 #include "battle/NetplayBattle.hxx"
 #include "ember/SfxtDesyncReport.hxx"
 #include "ember/SfxtGame.hxx"
@@ -15,7 +16,9 @@
 
 #include <windows.h>
 
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace sfxte {
 
@@ -60,6 +63,17 @@ desync::PartsFacts PartsOf(const sfxt::battle::NetplayBattle& battle, const Chec
 	return facts;
 }
 
+// This copy's hashed bytes of the parts whose sums differ, from its save of the checkpoint (none: no longer kept).
+std::optional<desync::BytesFacts> BytesOf(const CheckpointMismatch& mismatch, const desync::PartsFacts& parts) {
+	if (mismatch.localImage.empty()) return std::nullopt;
+	std::vector<sfxt::battle::ImagePart> differing;
+	for (const sfxt::battle::ImagePart& part : mismatch.localImage) {
+		if (part.part < parts.parts.size() && parts.parts[part.part].Differs()) differing.push_back(part);
+	}
+	sfxt::battle::DumpText text = sfxt::battle::DumpLines(differing, desync::kBytesRoom);
+	return desync::BytesFacts{std::move(text.lines), text.cut, text.left};
+}
+
 desync::Facts Gather(const DesyncSite& site, const CheckpointMismatch& mismatch) {
 	desync::Facts facts;
 	facts.seen = site.seen;
@@ -97,7 +111,8 @@ void ReportDesync(const DesyncSite& site, const CheckpointMismatch& mismatch) {
 	found.seen = facts.seen;
 	found.match = desync::MatchId(facts);
 	found.tag = std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(mismatch.frame);
-	found.detail = desync::PartsDetail(mismatch.frame, facts.parts);
+	found.detail = desync::PartsDetail(mismatch.frame, facts.parts) +
+	               desync::BytesDetail(mismatch.frame, facts.parts, BytesOf(mismatch, facts.parts));
 	found.comment = [facts = std::move(facts)](std::string_view buildId) { return desync::Comment(facts, buildId); };
 	Writer().Submit(std::move(found));
 }

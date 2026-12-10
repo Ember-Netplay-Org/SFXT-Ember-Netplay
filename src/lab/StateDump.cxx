@@ -1,5 +1,7 @@
 #include "lab/StateDump.hxx"
 
+#include "battle/DumpLines.hxx"
+
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -11,14 +13,6 @@ constexpr std::size_t kNamedAtMost = 6;  // parts named
 constexpr std::size_t kRunsPerPart = 4;  // differing byte runs named per part
 constexpr std::size_t kRunGap = 4;       // runs closer than this are one run
 constexpr std::size_t kShownBytes = 8;   // bytes of each side shown per run
-
-void AppendHex(std::string& out, std::span<const std::uint8_t> bytes) {
-	static constexpr char kDigits[] = "0123456789abcdef";
-	for (const std::uint8_t b : bytes) {
-		out += kDigits[b >> 4];
-		out += kDigits[b & 15];
-	}
-}
 
 // The offset in the part of its n-th kept byte.
 std::uint32_t OffsetOf(std::span<const game::ByteRange> ranges, std::size_t n) {
@@ -56,9 +50,9 @@ std::string ByteRuns(const battle::ImagePart& a, const battle::ImagePart& b) {
 		std::snprintf(head, sizeof head, " +0x%X..+0x%X: ", OffsetOf(a.ranges, i), OffsetOf(a.ranges, end - 1) + 1);
 		out += head;
 		const std::size_t shown = std::min(end - i, kShownBytes);
-		AppendHex(out, a.bytes.subspan(i, shown));
+		battle::AppendHex(out, a.bytes.subspan(i, shown));
 		out += '/';
-		AppendHex(out, b.bytes.subspan(i, shown));
+		battle::AppendHex(out, b.bytes.subspan(i, shown));
 		++runs;
 		i = end;
 	}
@@ -71,21 +65,7 @@ std::string FormatStateDump(int frame, const char* label, std::span<const battle
 	char head[128];
 	std::snprintf(head, sizeof head, "# sfxt state dump: frame %d, %s\n", frame, label);
 	std::string out = head;
-	for (const battle::ImagePart& part : parts) {
-		std::size_t at = 0; // into part.bytes
-		for (const game::ByteRange& range : part.ranges) {
-			for (std::uint32_t offset = range.begin; offset < range.end;) {
-				const std::size_t n = std::min<std::size_t>(kBytesPerLine, range.end - offset);
-				char prefix[160];
-				std::snprintf(prefix, sizeof prefix, "%s #%u +0x%X ", part.what, part.ordinal, offset);
-				out += prefix;
-				AppendHex(out, part.bytes.subspan(at, n));
-				out += '\n';
-				at += n;
-				offset += static_cast<std::uint32_t>(n);
-			}
-		}
-	}
+	for (const battle::ImagePart& part : parts) battle::AppendDumpLines(out, part);
 	return out;
 }
 

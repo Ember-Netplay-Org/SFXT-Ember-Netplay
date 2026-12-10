@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -78,5 +79,19 @@ std::string Comment(const Facts& facts, std::string_view buildId);
 std::string PartsLine(const PartsFacts& parts);
 // Every part's sums on this copy and the other, one line each, the differing ones marked; empty when not compared.
 std::string PartsDetail(int frame, const PartsFacts& parts);
+
+// This copy's hashed bytes of the parts whose sums differ, as state dump lines (battle/DumpLines.hxx), so both players'
+// reports of one checkpoint pair word by word (tools/desyncpair.py). Whole parts, at most kBytesRoom characters of the
+// intake's kLogBytes: the rest is the comment's, the sums' and the log tail's.
+constexpr std::size_t kBytesRoom = 96 * 1024;
+struct BytesFacts {
+	std::string lines;     // the differing parts' lines
+	std::size_t cut = 0;   // parts whose bytes did not fit this copy's save room
+	std::size_t left = 0;  // parts left out for kBytesRoom
+};
+// The heading "Hashed bytes of the parts that differ ...", then "# sfxt state dump: frame <frame>, peers" and the lines
+// (the form a lab state dump has: tools/desyncpair.py reads it), then in parentheses what was left out; without bytes
+// (none: the checkpoint's save was no longer kept here) a line that says so; empty when no part differs.
+std::string BytesDetail(int frame, const PartsFacts& parts, const std::optional<BytesFacts>& bytes);
 
 } // namespace sfxte::desync

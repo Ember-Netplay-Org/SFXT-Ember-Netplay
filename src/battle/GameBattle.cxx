@@ -117,7 +117,7 @@ private:
 
 GameBattle::GameBattle(const BattleAddresses& a, GameModules modules, netplay::LogSink log, const void* image)
 	: addresses_(&a), modules_(modules), log_(std::move(log)), image_(image), extras_(modules.engine), flow_(modules.engine),
-	  sim_(a, modules.pads, modules.sound, modules.effects, image), hash_(a), images_(hash_, image) {}
+	  sim_(a, modules.pads, modules.sound, modules.effects, image), hash_(a), images_(hash_, image), checkpointImages_(hash_, image) {}
 
 GameBattle::~GameBattle() {
 	Unbind();
@@ -168,10 +168,10 @@ void GameBattle::Unbind() {
 	modules_.sound.EndBattle();
 	netplay::Logf(log_,
 	              "game: battle over: %u saves, %u loads, %u frames; owners gone %u, live words kept %u, seeds moved %u; "
-	              "camera patch %s, items zeroed %u, save %s, seed base %s",
+	              "camera patch %s, items zeroed %u, save %s, seed base %s; checkpoint saves up to %zu KiB",
 	              counts_.saves, counts_.loads, counts_.frames, counts_.ownersGone, counts_.liveWordsKept, counts_.seedsMoved,
 	              patches.cameraPatched ? "on" : "off", patches.itemsZeroed, patches.saveHeld ? "held" : "not held",
-	              SeedBaseText(patches.seedBase).c_str());
+	              SeedBaseText(patches.seedBase).c_str(), (checkpointImages_.Largest() + 1023) / 1024);
 	netplay::Logf(log_, "%s", effects.Line().c_str());
 	netplay::Logf(log_, "%s", effects.VisualsLine().c_str());
 	extras_.Unbind();
@@ -227,7 +227,12 @@ bool GameBattle::PrepareSlots(int slots, std::string* why) {
 	}
 	slotCount_ = slots;
 	images_.Prepare(slots);
+	checkpointImages_.Prepare();
 	return true;
+}
+
+void GameBattle::ReleaseSlots() {
+	checkpointImages_.Release();
 }
 
 // One step of a save, a load or a frame, timed.
@@ -361,7 +366,8 @@ std::uint64_t GameBattle::HashSlot(int slotIndex, netplay::HashScope scope) cons
 // The checkpoint's hash and its part sums (GameplayHash's parts, in its order) for a desync report to name what differs.
 netplay::CheckpointHash GameBattle::HashCheckpoint(int slotIndex) const {
 	static_assert(game::kMaxHashParts <= netplay::PartSums::kMax, "every part of the hash has a sum in a checkpoint");
-	const HashedSave hashed = HashSave(slotIndex, netplay::HashScope::Peers, nullptr);
+	const Slot& slot = slots_.at(static_cast<std::size_t>(slotIndex));
+	const HashedSave hashed = HashSave(slotIndex, netplay::HashScope::Peers, &checkpointImages_.Record(slot.frame, slot.stream));
 	netplay::CheckpointHash checkpoint{hashed.value, {}};
 	std::copy(hashed.Parts().begin(), hashed.Parts().end(), checkpoint.parts.sums.begin());
 	checkpoint.parts.count = hashed.partCount;

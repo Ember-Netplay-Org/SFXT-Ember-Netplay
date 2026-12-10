@@ -574,3 +574,30 @@ the launcher's "update it to v1.2"); the room gate that closes online play to v1
 room (72098a8b) and was not carried to the shell's, so 0.1.0-beta.1 lets v1.1 copies play each other (the bridge
 matches build ids, which carry `content=`, so his opponent was on v1.1 too). Still open: the opponent's log and both
 players' diagnostics exports are needed to name what differed.
+
+## 11. Pairing two players' desync reports (`tools/desyncpair.py`)
+
+A field desync gives no frame record and no dumps: only the two players' reports. Each report names the parts whose
+sums differ at the failing checkpoint, and below the part sums it carries this copy's hashed bytes of those parts
+(`src/ember/SfxtDesyncReport.hxx`, `BytesDetail`). The bytes come from the checkpoint's image as the peers' hash read
+it (`src/battle/CheckpointImages.hxx`: the latest six checkpoint saves, each with up to 512 KiB of bytes, held only
+while a battle runs; the battle's `game: battle over:` line gives the largest save it kept). They use
+the lab dump's line form (`src/battle/DumpLines.hxx`) under `# sfxt state dump: frame <checkpoint>, peers`, and a
+report keeps at most 96 KiB of them, whole parts only. Four fighters' E2 tails fit.
+
+Both reports of one desync land in one Bugsink issue (their titles match). Save both events as JSON, or take the files
+the game spools for the launcher (`desync-reports\*.desync.json` in Ember's settings folder; a lab build sends none), then:
+
+```
+python -I tools/desyncpair.py EMBER-203_09e68028.json EMBER-203_6cbde635.json
+```
+
+It checks that the two reports are of one match and checkpoint, lines the entries up by part, ordinal and offset, and
+prints each differing entry's byte runs with both sides' bytes (`+0x1C40..+0x1C44: 01000000/02000000`). Exit 0: the
+bytes agree; 1: some differ; 3: a report has no bytes (gone before the other side's hash came, or the parts were not
+compared) or the reports do not pair. Tests: `tools/test_desyncpair.py`, `tests/battle/dump_lines_test.cxx`, and
+`tests/ember/SfxtDesyncReportTests.cxx`.
+
+`SFXT_DEV_DESYNC=<frame>:<part>` (`docs/guides/DEV_SWITCHES.md`) proves the chain in the lab. It flips the first hashed
+byte of each of the named part's entries in the forcing copy's report, so the pair names exactly `+0x<first>..` of
+each entry.

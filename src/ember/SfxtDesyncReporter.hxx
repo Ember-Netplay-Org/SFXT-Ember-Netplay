@@ -9,6 +9,7 @@
 // the report to the library's DesyncWriter, whose thread does everything that can wait on a disk (the Send problem
 // reports gate, the build id, sfxt.log's tail, the file).
 
+#include "battle/BattleImages.hxx"
 #include "netplay/CheckpointParts.hxx"
 #include "platform/DesyncReport.hxx"
 
@@ -36,15 +37,18 @@ struct DesyncSite {
 	sf4e::reports::desync::Seen seen;
 };
 
-// The checkpoint whose hashes differ: its frame, this copy's hash and part sums (null: none kept) and the other copy's.
+// The checkpoint whose hashes differ: its frame, this copy's hash, part sums (null: none kept) and save as its hash read
+// it, bytes and all (battle::CheckpointImages; empty: no longer kept), and the other copy's hash and part sums.
 struct CheckpointMismatch {
 	int frame = 0;
 	std::uint64_t local = 0, remote = 0;
 	const sfxt::netplay::PartSums* localParts = nullptr;
 	std::span<const std::uint32_t> remoteParts;
+	std::span<const sfxt::battle::ImagePart> localImage;
 };
 
-// Game thread. Logs the parts that differ ("desync: Parts that differ: ...") and writes the report down.
+// Game thread. Logs the parts that differ ("desync: Parts that differ: ...") and writes the report down, with this copy's
+// hashed bytes of those parts (SfxtDesyncReport's BytesDetail).
 void ReportDesync(const DesyncSite& site, const CheckpointMismatch& mismatch);
 
 } // namespace sfxte

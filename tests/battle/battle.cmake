@@ -7,8 +7,12 @@ target_include_directories(sfxt_battle_fake PUBLIC "${CMAKE_CURRENT_LIST_DIR}" "
 target_link_libraries(sfxt_battle_fake PUBLIC sfxt_battle)
 
 # The order of every save and load step, failures latched, ignored inputs, the confirmed result, and the synctest at
-# distances 1..8 (random schedules, mispredictions) over the whole stack, with a forgotten extra caught and named.
+# distances 1..8 (random schedules, mispredictions) over the whole stack, with a forgotten extra caught and named; the
+# latest checkpoints' images, bytes and all.
 sfxt_add_unit_test(NAME SfxtBattleGameBattle LABELS unit SOURCES game_battle_test.cxx LIBS sfxt_battle_fake STD 20 TIMEOUT 120)
+
+# A part's hashed bytes as dump lines, and several parts' lines kept to a room (a desync report's bytes).
+sfxt_add_unit_test(NAME SfxtBattleDumpLines LABELS unit SOURCES dump_lines_test.cxx LIBS sfxt_battle_fake STD 20 TIMEOUT 15)
 
 # Two sessions over GameBattle on two fake battles through an impaired loopback link (real GGPO): every confirmed
 # checkpoint equal, the same result on both. One executable: without an argument both machines play at delay 0, with
