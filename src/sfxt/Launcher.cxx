@@ -71,6 +71,7 @@
 #include "GameChoice.hxx"
 #include "LauncherLinks.hxx"
 #include "LeftOvers.hxx"
+#include "../xlive/include/VersionResource.hxx"
 #include "StartSignal.hxx"
 #include "LauncherSettings.hxx"
 #include "net/GameLanguage.hxx"
@@ -344,38 +345,6 @@ void OpenLog() {
 	g_log = _wfsopen(xlive::DataFile(dir, L"sfxt-launcher.log").c_str(), L"w", _SH_DENYWR); // readable while it runs
 }
 
-// Which xlive.dll the game gets: Ember's beside this launcher, or empty for the game folder's own. Ember's answers all
-// 114 ordinals itself and loads no other DLL (BUILD_PLAN D23, COMPAT), so the game folder needs nothing of ours and its
-// own xlive.dll (XLiveLessNess on the Community Fix) is never loaded. SFXT_XLIVE=game is the way back to it.
-std::wstring ChooseXlive(const std::wstring& self) {
-	if (!_wcsicmp(Environment(L"SFXT_XLIVE").c_str(), L"game")) {
-		Log(L"xlive: the game's own (SFXT_XLIVE=game)");
-		return {};
-	}
-	const std::wstring ember = self + L"xlive.dll";
-	if (!Exists(ember)) {
-		Log(L"xlive: no xlive.dll beside the launcher; the game's own");
-		return {};
-	}
-	Log(L"xlive: Ember's, complete (all 114 ordinals; no compat stub, no XLiveLessNess)");
-	return ember;
-}
-
-// A file's version resource ProductName, empty when it has none.
-std::wstring ProductName(const std::wstring& path) {
-	DWORD handle = 0;
-	const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &handle);
-	std::vector<BYTE> info(size);
-	if (!size || !GetFileVersionInfoW(path.c_str(), 0, size, info.data())) return {};
-	const WORD* translation = nullptr;
-	UINT length = 0;
-	if (!VerQueryValueW(info.data(), L"\\VarFileInfo\\Translation", (void**)&translation, &length) || length < 4) return {};
-	wchar_t key[64];
-	swprintf_s(key, L"\\StringFileInfo\\%04x%04x\\ProductName", translation[0], translation[1]);
-	const wchar_t* value = nullptr;
-	if (!VerQueryValueW(info.data(), key, (void**)&value, &length) || !length) return {};
-	return value;
-}
 
 // Ember's files at the game folder's root (LeftOvers.hxx) go into <game>\ember-old-<date>\: the same volume, so a
 // rename, and the player can take them back. A portable drop-in (ember.ini naming an Ember folder outside the game
@@ -387,7 +356,7 @@ void MoveLeftOvers(const std::wstring& game) {
 	std::error_code ec;
 	for (std::filesystem::directory_iterator it(game, ec), end; !ec && it != end; it.increment(ec)) {
 		if (!it->is_regular_file(ec)) continue;
-		lo::File f{it->path().filename().wstring(), ProductName(it->path().wstring())};
+		lo::File f{it->path().filename().wstring(), xlive::version_resource::Read(it->path().wstring(), L"ProductName")};
 		if (lo::SameName(f.name, lo::kXlive)) f.emberNetExport = ReadText(it->path().wstring()).find("EmberNet_Version") != std::string::npos;
 		files.push_back(f);
 	}
@@ -452,12 +421,36 @@ void MoveLeftOvers(const std::wstring& game) {
 }
 
 // What every start shares: this launcher's folder, the data dir, the sidecar copy to inject, the xlive.dll the game gets
-// (empty: its own) and the patch's choices.
+// (none: the game folder's own, ChooseXlive) and the patch's choices.
 struct Launch {
-	std::wstring self, dataDir, xlive, reference;
+	std::wstring self, dataDir, reference;
+	std::optional<std::wstring> xlive;
 	std::string sidecar; // ANSI, as Detours takes it
 	bool usePatch = true;
 };
+
+// Which xlive.dll the game gets: Ember's beside this launcher. Ember's answers all 114 ordinals itself and loads no other
+// DLL (BUILD_PLAN D23, COMPAT), so the game folder needs nothing of ours and its own xlive.dll (XLiveLessNess on the
+// Community Fix) is never loaded. XLiveLessNess loads its modules, and the SFxT one rewrites the game's code (item 27:
+// every field copy whose room battles parted at checkpoint 30 ran it), so a missing Ember xlive.dll stops the start
+// (false, the player told) rather than fall back to it. SFXT_XLIVE=game is a developer's way back to it (none).
+bool ChooseXlive(Launch& launch) {
+	if (!_wcsicmp(Environment(L"SFXT_XLIVE").c_str(), L"game")) {
+		Log(L"xlive: the game's own (SFXT_XLIVE=game)");
+		launch.xlive.reset();
+		return true;
+	}
+	const std::wstring ember = launch.self + L"xlive.dll";
+	if (!Exists(ember)) {
+		Fail(L"xlive.dll is missing beside the launcher (" + launch.self +
+		     L"). Without it the game would start on its own xlive.dll, which cannot play Ember's rooms. Reinstall SFxT Ember, "
+		     L"and if an antivirus removed the file, allow it there.");
+		return false;
+	}
+	Log(L"xlive: Ember's, complete (all 114 ordinals; no compat stub, no XLiveLessNess)");
+	launch.xlive = ember;
+	return true;
+}
 
 // How a start ended: the result that stopped it, or Ok with the game's exit code once it ended.
 struct Outcome {
@@ -497,22 +490,22 @@ Outcome PlayFrom(const std::wstring& dir, const Launch& launch) {
 	STARTUPINFOW si{sizeof(si)};
 	PROCESS_INFORMATION pi{};
 	LPCSTR dlls[] = {launch.sidecar.c_str()};
-	const DWORD flags = CREATE_DEFAULT_ERROR_MODE | (launch.xlive.empty() ? 0 : CREATE_SUSPENDED);
+	const DWORD flags = CREATE_DEFAULT_ERROR_MODE | (launch.xlive ? CREATE_SUSPENDED : 0);
 	if (!DetourCreateProcessWithDllsW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, flags, nullptr, dir.c_str(), &si, &pi, 1, dlls, nullptr)) {
 		const DWORD error = GetLastError();
 		Log(L"could not start the game (error %lu)", error);
 		return {{gc::GameCheck::WontStart, "Windows error " + std::to_string(error)}};
 	}
-	if (!launch.xlive.empty()) {
+	if (launch.xlive) {
 		std::wstring why;
-		if (!sfxt::launcher::RedirectImport(pi.hProcess, "xlive.dll", launch.xlive, why)) {
+		if (!sfxt::launcher::RedirectImport(pi.hProcess, "xlive.dll", *launch.xlive, why)) {
 			TerminateProcess(pi.hProcess, 1);
 			CloseHandle(pi.hThread);
 			CloseHandle(pi.hProcess);
 			Log(L"could not give the game Ember's xlive.dll: %s", why.c_str());
 			return {{gc::GameCheck::WontStart, "SFxT Ember's xlive.dll could not be given to it: " + sfxt::patch::Narrow(why)}};
 		}
-		Log(L"xlive: Ember's %s", launch.xlive.c_str());
+		Log(L"xlive: Ember's %s", launch.xlive->c_str());
 		ResumeThread(pi.hThread);
 	}
 	Log(L"started %lu", pi.dwProcessId);
@@ -722,6 +715,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		Fail(L"SfxtSidecar.dll is missing beside the launcher (" + launch.self + L"). Reinstall SFxT Ember.");
 		return 1;
 	}
+	if (!ChooseXlive(launch)) return 1;
 	// Inject a copy so a running game never locks the DLL the build writes.
 	strcat_s(dll, "SfxtSidecar.run.dll");
 	CopyFileA(built, dll, FALSE);
@@ -737,7 +731,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		if (sfxt::patch::WriteFileAtomic(env, std::vector<uint8_t>(text.begin(), text.end()))) Log(L"fast boot %hs saved in sfxt.env", *fastBoot == '1' ? "on" : "off");
 		else Log(L"fast boot: could not write %s", env.c_str());
 	}
-	launch.xlive = ChooseXlive(launch.self);
 	std::optional<desync::DesyncCourier> courier;
 	if (std::optional<desync::CourierSetup> setup = ReportCourierSetup()) courier.emplace(std::move(*setup));
 
