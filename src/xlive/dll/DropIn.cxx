@@ -2,6 +2,7 @@
 
 #include "DropInCore.hxx"
 #include "OneGame.hxx"
+#include "../include/VersionResource.hxx"
 #include "Version.hxx"
 
 #include <windows.h>
@@ -89,34 +90,6 @@ std::string ReadText(const std::wstring& path) {
 	return text;
 }
 
-// The ProductVersion string of a file's version resource (SFXT_EMBER_VERSION in Ember's binaries, EmberVersion.rc),
-// read without loading the file's code; empty when it has none (an Ember older than DROPIN).
-std::string ProductVersion(const std::wstring& path) {
-	DWORD handle = 0;
-	const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &handle);
-	if (!size) return {};
-	std::vector<uint8_t> info(size);
-	if (!GetFileVersionInfoW(path.c_str(), 0, size, info.data())) return {};
-	struct Translation {
-		WORD language, codePage;
-	};
-	Translation* translations = nullptr;
-	UINT bytes = 0;
-	std::vector<Translation> tried;
-	if (VerQueryValueW(info.data(), L"\\VarFileInfo\\Translation", reinterpret_cast<void**>(&translations), &bytes))
-		tried.assign(translations, translations + bytes / sizeof(Translation));
-	tried.push_back({0x0409, 0x04b0});
-	for (const Translation& t : tried) {
-		wchar_t query[64];
-		swprintf_s(query, L"\\StringFileInfo\\%04x%04x\\ProductVersion", t.language, t.codePage);
-		wchar_t* value = nullptr;
-		UINT chars = 0;
-		if (VerQueryValueW(info.data(), query, reinterpret_cast<void**>(&value), &chars) && value && chars)
-			return Narrow(value);
-	}
-	return {};
-}
-
 // One variable for the OS environment (what a process the sidecar starts inherits, and GetEnvironmentVariable) and
 // for the C runtime's copy (getenv): the CRT read the environment when it started, before this stub, and the sidecar
 // shares this DLL's CRT (both /MD), so SetEnvironmentVariable alone would leave getenv on the old values.
@@ -155,7 +128,8 @@ void Start() {
 
 	const std::wstring sidecar = ember + L"\\" + kSidecarFile;
 	if (!IsFile(sidecar)) return Note(Narrow(sidecar) + " is missing: no sidecar");
-	const std::string version = ProductVersion(sidecar);
+	// Its ProductVersion: SFXT_EMBER_VERSION in Ember's binaries; none in one older than DROPIN.
+	const std::string version = Narrow(version_resource::Read(sidecar, L"ProductVersion"));
 	if (version != SFXT_EMBER_VERSION) {
 		return Note(Format("SfxtSidecar.dll is %s, this xlive.dll %s: not loaded (copy one release's files together)",
 			version.empty() ? "of no version (older than drop-in)" : ("version " + version).c_str(), SFXT_EMBER_VERSION));
