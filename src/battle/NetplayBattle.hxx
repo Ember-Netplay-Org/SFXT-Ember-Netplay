@@ -176,6 +176,9 @@ public:
 	static constexpr std::size_t kRecentParts = 64;
 	const netplay::PartSums* RecentParts(int frame) const;
 	std::string CheckpointPartName(std::size_t part) const { return game_.CheckpointPartName(part); }
+	// The latest checkpoints' saves, bytes and all (GameBattle::CheckpointImagesKept): what a desync report carries of the
+	// parts that differ.
+	const CheckpointImages& CheckpointImagesKept() const { return game_.CheckpointImagesKept(); }
 	// This machine's seat as logs name it (netplay::Label: "P2", "P1's partner", "a watcher") and the round of the match
 	// now, for a desync's report.
 	const std::string& LocalSeat() const { return localSeat_; }

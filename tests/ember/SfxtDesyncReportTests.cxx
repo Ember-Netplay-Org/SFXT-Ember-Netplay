@@ -134,6 +134,36 @@ TEST_CASE("the parts that differ are named, and every part's sums are the detail
 	CHECK(PartsLine(PartsFacts{}) == "Parts that differ: not known; this copy kept no part sums for the checkpoint");
 }
 
+TEST_CASE("the differing parts' hashed bytes follow the sums, under the heading the pairing tool finds")
+{
+	using Outcome = sfxt::netplay::PartsCompared::Outcome;
+	PartsFacts parts;
+	parts.outcome = Outcome::Compared;
+	parts.here = parts.there = 2;
+	parts.parts = {{"Chara::Detail::Actor", 0x11, 0x11}, {"E2 fighter tail", 0x22, 0x23}};
+	BytesFacts bytes;
+	bytes.kept = true;
+	bytes.lines = "E2 fighter tail #0 +0x0 0011\nE2 fighter tail #1 +0x0 2233\n";
+	bytes.written = 2;
+	CHECK(BytesDetail(30, parts, bytes) ==
+	      "\nHashed bytes of the parts that differ at checkpoint 30, this copy's (tools/desyncpair.py pairs them with the other "
+	      "player's report):\n"
+	      "# sfxt state dump: frame 30, peers\n"
+	      "E2 fighter tail #0 +0x0 0011\n"
+	      "E2 fighter tail #1 +0x0 2233\n");
+
+	bytes.unkept = 1;
+	bytes.cut = true;
+	bytes.left = 2;
+	CHECK(Has(BytesDetail(30, parts, bytes), "2233\n(1 part kept no bytes (past the save's room); 2 parts left out, past the report's room)\n"));
+	bytes = {};
+	CHECK(BytesDetail(30, parts, bytes) == "\nHashed bytes of the parts that differ: not kept; checkpoint 30's save was gone here\n");
+
+	parts.parts[1].there = 0x22; // no part differs: nothing to pair
+	CHECK(BytesDetail(30, parts, BytesFacts{true}).empty());
+	CHECK(BytesDetail(30, PartsFacts{}, BytesFacts{true}).empty());
+}
+
 TEST_CASE("what is not known says so")
 {
 	const std::string comment = Comment(Facts{}, kBuild);

@@ -4,11 +4,12 @@
 // BattleHashV2, with their part sums (NetplayBattle::RecentParts, netplay/CheckpointParts.hxx); each other player's
 // hashes are compared on their own (the room client keeps each sender's apart at a table of pairs) once the checkpoint of
 // their frame is confirmed here. The first mismatch is logged with both hashes, and the report names the parts whose sums
-// differ (SfxtDesyncReporter); what else it comes to is verification::MismatchOf (SfxtVerification.hxx): a fighter sees
+// differ and carries this copy's hashed bytes of them (SfxtDesyncReporter; NetplayBattle::CheckpointImagesKept); what
+// else it comes to is verification::MismatchOf (SfxtVerification.hxx): a fighter sees
 // the desync notice and the fight ends (Battle::Fail); a watcher (docs/design/EMBER_SPECTATE.md, "Verification by a
 // watcher"), which sends nothing and compares the fighters' hashes too, reports it as a watcher's and its view goes on. A
-// lab build's forced desync (ForcedDesync.hxx) changes this copy's hashes, and a named part's sum with them, from its
-// frame on, so both players' checks find the mismatch as they would a real one.
+// lab build's forced desync (ForcedDesync.hxx) changes this copy's hashes, and a named part's sum and reported bytes with
+// them, from its frame on, so both players' checks find the mismatch as they would a real one.
 #include "ember/SfxtVerification.hxx"
 #include "ember/ForcedDesync.hxx"
 
@@ -36,8 +37,10 @@ namespace {
 
 using sf4e::SessionProtocol::BattleHashV2;
 
-// A lab build's forced desync: this copy's checkpoint hashes from `from` on, and with a part named, that part's sum too
-// (found by its name in the battle's part list; a name the list lacks changes the hashes alone).
+// A lab build's forced desync: this copy's checkpoint hashes from `from` on, and with a part named, that part's sum and
+// its reported bytes too (found by its name in the battle's part list; a name the list lacks changes the hashes alone):
+// the first hashed byte of each of the part's entries is flipped, so the other player's report pairs with this one on
+// exactly those bytes (tools/desyncpair.py).
 struct ForcedDesync {
 	int from;
 	std::string part;
@@ -49,6 +52,20 @@ struct ForcedDesync {
 		if (frame < from || part.empty()) return;
 		for (std::size_t i = 0; i < parts.count; ++i) {
 			if (battle.CheckpointPartName(i) == part) parts.sums[i] ^= 0x44657379u;
+		}
+	}
+	void Change(const sfxt::battle::NetplayBattle& battle, int frame, sfxte::CheckpointImage& image) const {
+		if (frame < from || part.empty()) return;
+		const auto named = [&](const sfxt::battle::ImagePart& p) { return !p.bytes.empty() && battle.CheckpointPartName(p.part) == part; };
+		std::size_t size = 0;
+		for (const sfxt::battle::ImagePart& p : image.parts) size += named(p) ? p.bytes.size() : 0;
+		image.changed.reserve(size); // the spans below point into it: no reallocation after this
+		for (sfxt::battle::ImagePart& p : image.parts) {
+			if (!named(p)) continue;
+			const std::size_t at = image.changed.size();
+			image.changed.insert(image.changed.end(), p.bytes.begin(), p.bytes.end());
+			image.changed[at] ^= 0xFF;
+			p.bytes = std::span<const std::uint8_t>(image.changed).subspan(at, p.bytes.size());
 		}
 	}
 };
@@ -105,6 +122,14 @@ private:
 		return parts;
 	}
 
+	// This copy's image of a recent checkpoint as it reports it (no parts: no longer kept).
+	sfxte::CheckpointImage ImageOf(const sfxt::battle::NetplayBattle& battle, int frame) const {
+		const sfxt::battle::CheckpointImages& kept = battle.CheckpointImagesKept();
+		sfxte::CheckpointImage image{kept.Parts(frame), kept.Cut(frame), {}};
+		if (forced_) forced_->Change(battle, frame, image);
+		return image;
+	}
+
 	void Publish(const sfxt::battle::NetplayBattle& battle, sf4e::SessionClient& client) {
 		for (auto& [frame, local] : local_) {
 			if (local.sent) continue;
@@ -141,8 +166,9 @@ private:
 					          static_cast<unsigned long long>(theirs.overall));
 				const auto& launched = sfxte::RoomBattles().Launched();
 				const std::optional<sfxt::netplay::PartSums> parts = PartsOf(battle, local.ggpoStateFrame);
+				const sfxte::CheckpointImage image = ImageOf(battle, local.ggpoStateFrame);
 				sfxte::ReportDesync({battle, client, launched ? &*launched : nullptr, outcome.seen},
-				                    {local.ggpoStateFrame, local.overall, theirs.overall, parts ? &*parts : nullptr, theirs.parts});
+				                    {local.ggpoStateFrame, local.overall, theirs.overall, parts ? &*parts : nullptr, theirs.parts, &image});
 				if (!outcome.endsFight) return;
 				sf4e::NetplayFacade::PushDesyncNotice(false);
 				sfxte::RoomBattles().Fail();

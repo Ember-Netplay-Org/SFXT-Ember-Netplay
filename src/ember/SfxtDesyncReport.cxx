@@ -1,5 +1,6 @@
 #include "ember/SfxtDesyncReport.hxx"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace sfxte::desync {
@@ -97,6 +98,26 @@ std::string PartsDetail(int frame, const PartsFacts& parts) {
 		std::snprintf(sums, sizeof sums, "%08x %08x ", static_cast<unsigned>(part.here), static_cast<unsigned>(part.there));
 		text += sums + part.name + (part.Differs() ? " (differs)\n" : "\n");
 	}
+	return text;
+}
+
+std::string BytesDetail(int frame, const PartsFacts& parts, const BytesFacts& bytes) {
+	const bool differ = std::any_of(parts.parts.begin(), parts.parts.end(), [](const PartFacts& part) { return part.Differs(); });
+	if (!differ) return {};
+	const std::string checkpoint = std::to_string(frame);
+	if (!bytes.kept) return "\nHashed bytes of the parts that differ: not kept; checkpoint " + checkpoint + "'s save was gone here\n";
+	std::string text = "\nHashed bytes of the parts that differ at checkpoint " + checkpoint +
+	                   ", this copy's (tools/desyncpair.py pairs them with the other player's report):\n";
+	text += "# sfxt state dump: frame " + checkpoint + ", peers\n";
+	text += bytes.lines;
+	std::string missing;
+	if (bytes.unkept)
+		missing += std::to_string(bytes.unkept) + (bytes.unkept == 1 ? " part" : " parts") + " kept no bytes" +
+		           (bytes.cut ? " (past the save's room)" : "");
+	if (bytes.left)
+		missing += (missing.empty() ? "" : "; ") + std::to_string(bytes.left) + (bytes.left == 1 ? " part" : " parts") +
+		           " left out, past the report's room";
+	if (!missing.empty()) text += "(" + missing + ")\n";
 	return text;
 }
 

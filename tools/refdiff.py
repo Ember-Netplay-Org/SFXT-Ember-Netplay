@@ -205,14 +205,19 @@ def report(d, out, parts_shown):
 
 # ---- state dumps (lab/StateDump.hxx format) ----
 
-def parse_dump(path):
-    """{(part, ordinal): {offset: byte}} of one state dump."""
+def dump_parts(lines):
+    """{(part, ordinal): {offset: byte}} of state dump lines (sfxtlog.DumpLine)."""
     parts = {}
-    for line in sfxtlog.read_dump(path):
+    for line in lines:
         target = parts.setdefault((line.part, line.ordinal), {})
         for i, value in enumerate(line.data):
             target[line.offset + i] = value
     return parts
+
+
+def parse_dump(path):
+    """{(part, ordinal): {offset: byte}} of one state dump."""
+    return dump_parts(sfxtlog.read_dump(path))
 
 
 def byte_runs(a, b, gap=4, at_most=6):

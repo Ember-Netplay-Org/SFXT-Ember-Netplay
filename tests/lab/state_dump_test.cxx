@@ -1,10 +1,12 @@
 // lab/StateDump (src/lab/StateDump.hxx): a kept image as `<part> #<ordinal> +<offset> <hex>` lines, one per hashed range
-// (masked bytes left out, a long range split at kBytesPerLine), under a header naming the frame; and the byte diff of two
-// images: the differing parts named with their differing runs at their offsets in the part, both values shown.
+// (battle/DumpLines: masked bytes left out, a long range split at kBytesPerLine), under a header naming the frame; and
+// the byte diff of two images: the differing parts named with their differing runs at their offsets in the part, both
+// values shown.
 
 #include <string>
 #include <vector>
 
+#include "battle/DumpLines.hxx"
 #include "lab/StateDump.hxx"
 #include "test_support.hxx"
 
@@ -16,7 +18,7 @@ namespace {
 void TheFormatIsOneLinePerRange() {
 	const std::uint8_t a[] = {0x01, 0x02, 0x03, 0xAB, 0xCD};
 	const ByteRange aRanges[] = {{0, 3}, {8, 10}}; // a mask covers 3..8
-	std::vector<std::uint8_t> big(sfxt::lab::kBytesPerLine + 2, 0xEE);
+	std::vector<std::uint8_t> big(sfxt::battle::kBytesPerLine + 2, 0xEE);
 	const ByteRange bigRange[] = {{4, static_cast<std::uint32_t>(4 + big.size())}};
 	const ImagePart parts[] = {
 		{"sim stream", 0, 1, aRanges, a},
@@ -27,10 +29,10 @@ void TheFormatIsOneLinePerRange() {
 	std::string expected = "# sfxt state dump: frame 42, replayed\n"
 	                       "sim stream #0 +0x0 010203\n"
 	                       "sim stream #0 +0x8 abcd\n"
-	                       "Chara::Detail::Actor #1 +0x4 " + std::string(2 * sfxt::lab::kBytesPerLine, 'e') + "\n" +
+	                       "Chara::Detail::Actor #1 +0x4 " + std::string(2 * sfxt::battle::kBytesPerLine, 'e') + "\n" +
 	                       "Chara::Detail::Actor #1 +0x" + [] {
 		                       char hex[16];
-		                       std::snprintf(hex, sizeof hex, "%X", static_cast<unsigned>(4 + sfxt::lab::kBytesPerLine));
+		                       std::snprintf(hex, sizeof hex, "%X", static_cast<unsigned>(4 + sfxt::battle::kBytesPerLine));
 		                       return std::string(hex);
 	                       }() + " eeee\n";
 	CHECK_EQ(text, expected);

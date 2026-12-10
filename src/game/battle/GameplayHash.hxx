@@ -120,6 +120,11 @@ public:
 	std::size_t PartCount() const;
 	HashPart PartAt(std::size_t part) const;
 	std::string PartName(std::size_t part) const;
+	// Where each kind of part sits in HashedSave::Parts (HashPart's order): the ring classes first, from 0 (a ring class's
+	// part is its index), then the regions' rows, the unrecorded objects and the sim stream.
+	std::size_t RegionPart(ExtraPart part) const;
+	std::size_t UnrecordedPart() const { return RingClassCount(*addresses_) + kExtraParts; }
+	std::size_t SimStreamPart() const { return UnrecordedPart() + 1; }
 
 	// Every class hashed against the table's intent so far, each once, in the order met (the caller logs new ones).
 	std::span<const ClassGap> Gaps() const { return {gaps_.data(), gapCount_}; }
@@ -128,10 +133,6 @@ private:
 	static constexpr std::size_t kMaxGaps = kMaxRingClasses + 64;
 
 	void NoteGap(HashGap gap, std::uintptr_t vtable);
-	// Where each kind of part sits in HashedSave::Parts (HashPart's order): the ring classes first, from 0.
-	std::size_t RegionPart(ExtraPart part) const;
-	std::size_t UnrecordedPart() const { return RingClassCount(*addresses_) + kExtraParts; }
-	std::size_t SimStreamPart() const { return UnrecordedPart() + 1; }
 
 	const BattleAddresses* addresses_;
 	std::array<ClassMask, kMaskedClasses> masks_;

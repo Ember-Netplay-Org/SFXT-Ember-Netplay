@@ -204,7 +204,7 @@ def read(path, *kinds):
 
 @dataclasses.dataclass(frozen=True)
 class DumpLine:
-    """One line of a state dump (lab/StateDump.hxx): `<part> #<ordinal> +0x<offset> <hex bytes>`; part names may hold
+    """One line of a state dump (battle/DumpLines.hxx): `<part> #<ordinal> +0x<offset> <hex bytes>`; part names may hold
     spaces."""
     part: str
     ordinal: int
@@ -215,10 +215,16 @@ class DumpLine:
 _DUMP_LINE = re.compile(r"^(.+?) #(\d+) \+0x([0-9A-Fa-f]+) ([0-9a-f]*)$")
 
 
+def dump_line(text):
+    """The DumpLine of one line of text, or None when it does not have the dump's line form."""
+    m = _DUMP_LINE.match(text.rstrip("\r\n"))
+    return DumpLine(m[1], int(m[2]), int(m[3], 16), bytes.fromhex(m[4])) if m else None
+
+
 def read_dump(path):
     """Yields the DumpLine of every line of the state dump at `path` that has the dump's line form."""
     with open(path, encoding="utf-8", errors="replace") as f:
         for raw in f:
-            m = _DUMP_LINE.match(raw.rstrip("\r\n"))
-            if m:
-                yield DumpLine(m[1], int(m[2]), int(m[3], 16), bytes.fromhex(m[4]))
+            line = dump_line(raw)
+            if line:
+                yield line

@@ -30,6 +30,7 @@
 #include <thread>
 
 #include "battle/BattleImages.hxx"
+#include "battle/CheckpointImages.hxx"
 #include "battle/DirectorSlots.hxx"
 #include "battle/InPlaceGames.hxx"
 #include "battle/SaveWatch.hxx"
@@ -167,6 +168,8 @@ public:
 	netplay::CheckpointHash HashCheckpoint(int slot) const override;
 	// The name of part `part` of HashCheckpoint's sums (game::GameplayHash::PartName), for a desync report.
 	std::string CheckpointPartName(std::size_t part) const { return hash_.PartName(part); }
+	// One of the latest checkpoints' saves as HashCheckpoint read it, bytes and all (CheckpointImages), for a desync report.
+	const CheckpointImages& CheckpointImagesKept() const { return checkpointImages_; }
 	void AfterFrame() override;
 	const char* StateFailure() const override;
 	void KeepImage(int slot, int tag) override;
@@ -202,6 +205,7 @@ private:
 	game::SimFrame sim_;
 	mutable game::GameplayHash hash_; // its gap list grows as classes are met: hashing a const save still notes them
 	mutable BattleImages images_;     // HashSlot (Local) keeps the parts of the save it hashes, for DescribeDifference
+	mutable CheckpointImages checkpointImages_; // HashCheckpoint keeps the save it hashes, bytes and all, for a desync report
 	InPlaceGames games_;
 
 	void* system_ = nullptr;
