@@ -1,5 +1,5 @@
 // DisplayPolicy (src/game/DisplayPolicy.hxx): the present parameters Ember gives the game's device at creation and at
-// every Reset. Pure: no device is made.
+// every Reset, and the display requests and saved setting under Borderless. Pure: no device is made, no game runs.
 
 #include "game/DisplayPolicy.hxx"
 
@@ -91,4 +91,42 @@ TEST_CASE("Vertical sync goes at every device, whatever the game asked")
 		DisplayPolicy(false).Apply(params);
 		CHECK(params.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE);
 	}
+}
+
+TEST_CASE("Borderless off leaves the game's display requests and its saved setting as they are")
+{
+	DisplayPolicy policy(false);
+	for (const ModeRequest request : {ModeRequest{false, false}, ModeRequest{false, true}, ModeRequest{true, false},
+			ModeRequest{true, true}})
+		CHECK(policy.Hold(request) == request);
+	CHECK(!policy.SavedFullScreen(false));
+	CHECK(policy.SavedFullScreen(true));
+}
+
+TEST_CASE("Borderless takes a game set to windowed to its full-screen path at its first frame and keeps it there")
+{
+	DisplayPolicy policy(true);
+	const ModeRequest fullScreenNow{.fullScreen = true, .pending = true};
+	CHECK(policy.Hold({.fullScreen = false, .pending = false}) == fullScreenNow); // the start-up mode, from its config
+	CHECK(policy.Hold({.fullScreen = true, .pending = false}) == ModeRequest{true, false}); // applied: nothing to do
+	CHECK(policy.Hold({.fullScreen = false, .pending = true}) == fullScreenNow); // Alt+Enter or the game's option
+	CHECK(policy.Hold({.fullScreen = true, .pending = true}) == fullScreenNow); // a resolution change goes through
+	// The config keeps the player's own setting, whatever the mode is now.
+	CHECK(!policy.SavedFullScreen(true));
+	CHECK(!policy.SavedFullScreen(false));
+}
+
+TEST_CASE("Borderless keeps a game set to full screen as it is, and its saved setting full screen")
+{
+	DisplayPolicy policy(true);
+	CHECK(policy.Hold({.fullScreen = true, .pending = false}) == ModeRequest{true, false});
+	CHECK(policy.Hold({.fullScreen = false, .pending = true}) == ModeRequest{true, true}); // Alt+Enter changes nothing
+	CHECK(policy.SavedFullScreen(false));
+}
+
+TEST_CASE("Before the game's first display update its config save writes the mode as it is")
+{
+	const DisplayPolicy policy(true);
+	CHECK(!policy.SavedFullScreen(false));
+	CHECK(policy.SavedFullScreen(true));
 }

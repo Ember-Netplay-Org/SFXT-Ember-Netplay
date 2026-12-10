@@ -21,7 +21,8 @@ bool s_borderless;  // the device just built is Ember's borderless window: the g
 
 game::DisplayPolicy& Policy()
 {
-	// The player's choice, read at the first device on the game thread, once for the process.
+	// The player's choice, read at the game's first display update (before its first device) on the game thread, once for
+	// the process.
 	static game::DisplayPolicy policy(BorderlessChosen());
 	return policy;
 }
@@ -69,9 +70,25 @@ bool BorderlessChosen()
 		return false;
 	}
 	const bool on = BorderlessFrom(*saved);
-	sfxt::Log("display: Borderless %s", on ? "on: the game's full screen is a window over its monitor"
+	sfxt::Log("display: Borderless %s", on ? "on: the game fills its monitor in a window, whatever its own display setting"
 	                                        : "off: the game keeps its own display mode");
 	return on;
+}
+
+game::ModeRequest ModeRequested(game::ModeRequest request)
+{
+	const game::ModeRequest held = Policy().Hold(request);
+	if (held != request)
+		sfxt::Log("display: the game asked for a window%s; Borderless keeps it on its full-screen path",
+			request.pending ? "" : " at its start (its own setting)");
+	return held;
+}
+
+bool SavedFullScreen(bool modes)
+{
+	const bool saved = Policy().SavedFullScreen(modes);
+	if (saved != modes) sfxt::Log("display: the game's config keeps the player's own display setting (%s)", saved ? "full screen" : "windowed");
+	return saved;
 }
 
 void PresentParameters(D3DPRESENT_PARAMETERS* params)

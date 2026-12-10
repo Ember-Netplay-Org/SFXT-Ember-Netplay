@@ -65,8 +65,10 @@ applies at the next Ready. In a match you can chat: the chat box opens over the 
 
 Black screen after minimising the game or clicking another program: the game's exclusive full screen does not come
 back. If that happens to you, open Settings > Player and turn Borderless on: the game then fills the screen in a
-window without a frame, over its monitor, and the picture no longer disappears. It applies from the next start. A
-game error now also says what went wrong instead of leaving a black screen.
+window without a frame, over its monitor, and the picture no longer disappears. Borderless works whether the game's
+own display option is full screen or windowed; while it is on, that option and Alt+Enter change nothing, and the game
+keeps your own setting for when you turn Borderless off. The game's resolution option still works. It applies from
+the next start. A game error now also says what went wrong instead of leaving a black screen.
 
 Training: Home's Training row opens Ember's Training select (your team and the dummy's), then the game's Training
 with Ember's lab over it: F6 (or View held, then Start) opens its controls, F7 records the dummy, F8 plays it back, F5
