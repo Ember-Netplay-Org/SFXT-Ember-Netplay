@@ -49,6 +49,10 @@ public:
 	// save allocates. False refuses the session, with the reason in *why.
 	virtual bool PrepareSlots(int slots, std::string* why) = 0;
 
+	// The session closed (watchers drained too): what PrepareSlots made that
+	// only the session reads may be given back. Default: nothing is.
+	virtual void ReleaseSlots() {}
+
 	// The state before input `frame` (GGPO's state frame) into `slot`. False:
 	// the state cannot be saved faithfully; StateFailure says why from then on.
 	virtual bool Save(int slot, int frame) = 0;

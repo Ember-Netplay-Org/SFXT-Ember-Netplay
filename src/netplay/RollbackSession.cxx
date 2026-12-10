@@ -296,6 +296,7 @@ void RollbackSession::CloseNow()
 	}
 	life_ = Life::Closed;
 	pool_.ReleaseAll();
+	game_.ReleaseSlots();
 	run_.gate.OnSessionClosed();
 	if (diag::Enabled()) diag::G().OnSessionEnded(diag::NowMs());
 	const Stats& s = run_.stats;

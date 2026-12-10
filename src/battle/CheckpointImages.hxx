@@ -9,9 +9,10 @@
 // covers the checkpoints not yet confirmed (netplay::CheckpointLog::kPending) and the four before them: two seconds
 // at the 30-frame cadence for the other machine's hash to arrive. Past that the report says the bytes are gone.
 //
-// Fixed storage, reserved at Prepare (each image's byte room, kByteRoom) and given back at the battle's end (Release),
-// so it is held only while a battle runs. A copy of every hashed byte per checkpoint save, once every 30 frames. The
-// largest save it kept goes in the battle's end line (GameBattle::Unbind), which sizes kByteRoom. Game thread only.
+// Fixed storage, reserved at Prepare (each image's byte room, kByteRoom) when a session opens and given back when it
+// closes (Release, GameBattle::ReleaseSlots: after a fighter's watchers have drained, since the verifier compares until
+// then), so it is held only while a session runs. A copy of every hashed byte per checkpoint save, once every 30 frames.
+// The largest save it kept goes in the battle's end line (GameBattle::Unbind), which sizes kByteRoom. Game thread only.
 
 #include <array>
 #include <cstddef>
@@ -31,10 +32,12 @@ public:
 
 	CheckpointImages(const game::GameplayHash& hash, const void* image);
 
-	// Room for every image, all forgotten: a new session's battle.
+	// Room for every image, all forgotten (the last session's measure too): a new session's battle.
 	void Prepare();
-	// The battle is over: all the room given back. Returns the most bytes one checkpoint's save kept in it.
-	std::size_t Release();
+	// The session is over: all the room given back, every image forgotten; Largest stays until the next Prepare.
+	void Release();
+	// The most bytes one checkpoint's save kept since Prepare.
+	std::size_t Largest() const;
 	// The sink for the save of checkpoint `frame`, about to be hashed (an earlier save of the frame is forgotten), and its
 	// sim stream.
 	game::HashPartSink& Record(int frame, std::uint32_t stream);
@@ -47,7 +50,7 @@ private:
 
 	std::vector<SaveImage> images_;
 	std::array<int, kImages> frames_{}; // the checkpoint each image holds; -1: none
-	std::size_t largest_ = 0;           // bytes, of the saves recorded since Prepare
+	std::size_t largest_ = 0;           // bytes, of the saves recorded since Prepare and overwritten or released since
 };
 
 } // namespace sfxt::battle

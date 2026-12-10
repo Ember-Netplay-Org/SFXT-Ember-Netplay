@@ -92,6 +92,7 @@ public:
 	// netplay::BattleGame
 	std::string_view BuildId() const override { return game_.BuildId(); }
 	bool PrepareSlots(int slots, std::string* why) override { return game_.PrepareSlots(slots, why); }
+	void ReleaseSlots() override { game_.ReleaseSlots(); }
 	bool Save(int slot, int frame) override;
 	bool Load(int slot) override;
 	void Advance(const netplay::BattleFrame& frame, netplay::FramePass pass) override;

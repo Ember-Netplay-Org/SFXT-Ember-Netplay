@@ -20,11 +20,12 @@ void SaveImage::Reserve(bool keepBytes) {
 }
 
 void SaveImage::Release() {
-	parts_ = {};
-	ranges_ = {};
-	bytes_ = {};
-	contents_ = {};
-	contentsRead_ = {};
+	// Moved-from empties, not `= {}` (the initializer-list assignment, which keeps the capacity).
+	parts_ = std::vector<Entry>();
+	ranges_ = std::vector<game::ByteRange>();
+	bytes_ = std::vector<std::uint8_t>();
+	contents_ = std::vector<std::uint8_t>();
+	contentsRead_ = std::vector<game::ByteRange>();
 	reservedBytes_ = keepBytes_ = recorded_ = bytesCut_ = false;
 }
 
@@ -50,9 +51,9 @@ void SaveImage::Add(const char* what, std::size_t partIndex, std::uint64_t hash,
 	for (const Entry& part : parts_) ordinal += part.what == what ? 1u : 0u;
 	Entry part{what, ordinal, hash, stale, owner, partIndex, false, static_cast<std::uint32_t>(ranges_.size()), 0,
 	           static_cast<std::uint32_t>(bytes_.size())};
-	if (keepBytes_ && !bytesCut_ && !bytes.empty()) {
-		std::size_t size = 0;
-		for (const game::ByteRange& r : hashed) size += r.end - r.begin;
+	std::size_t size = 0;
+	for (const game::ByteRange& r : hashed) size += r.end - r.begin;
+	if (keepBytes_ && !bytesCut_ && size > 0) {
 		if (ranges_.size() + hashed.size() > kMaxRanges || bytes_.size() + size > byteRoom_) {
 			bytesCut_ = true;
 		} else {
@@ -63,7 +64,7 @@ void SaveImage::Add(const char* what, std::size_t partIndex, std::uint64_t hash,
 			part.rangeCount = static_cast<std::uint32_t>(hashed.size());
 		}
 	}
-	part.cut = keepBytes_ && bytesCut_ && !bytes.empty() && !hashed.empty();
+	part.cut = keepBytes_ && bytesCut_ && size > 0;
 	parts_.push_back(part);
 }
 

@@ -1,7 +1,6 @@
 #include "battle/CheckpointImages.hxx"
 
 #include <algorithm>
-#include <utility>
 
 namespace sfxt::battle {
 
@@ -11,18 +10,24 @@ CheckpointImages::CheckpointImages(const game::GameplayHash& hash, const void* i
 }
 
 void CheckpointImages::Prepare() {
-	for (SaveImage& image : images_) image.Reserve(true);
+	for (SaveImage& image : images_) {
+		image.Release();
+		image.Reserve(true);
+	}
 	frames_.fill(-1);
 	largest_ = 0;
 }
 
-std::size_t CheckpointImages::Release() {
-	for (SaveImage& image : images_) {
-		largest_ = std::max(largest_, image.BytesKept());
-		image.Release();
-	}
+void CheckpointImages::Release() {
+	largest_ = Largest();
+	for (SaveImage& image : images_) image.Release();
 	frames_.fill(-1);
-	return std::exchange(largest_, 0);
+}
+
+std::size_t CheckpointImages::Largest() const {
+	std::size_t largest = largest_;
+	for (const SaveImage& image : images_) largest = std::max(largest, image.BytesKept());
+	return largest;
 }
 
 game::HashPartSink& CheckpointImages::Record(int frame, std::uint32_t stream) {

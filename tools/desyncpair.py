@@ -15,8 +15,9 @@ A and B: a Bugsink event as JSON (its extra.logs["sfxt.log"]), the file the game
 A report's own note on what it left out (bytes past its save's room or the report's) is shown with it. One side may hold
 no entry of a differing part (an object only the other copy has): that entry shows as "only in A".
 
-Exit: 0 the bytes agree; 1 some bytes differ; 3 a report carries no bytes (its save was gone, or no desync title), or the
-two are not of one match and checkpoint; 2 bad usage or a file that cannot be read.
+Exit: 0 the bytes agree; 1 some bytes differ; 3 nothing to compare (a file is no desync report, a report's save was
+gone, or neither kept a line of a differing part) or the two are not of one match and checkpoint; 2 bad usage or a file
+that cannot be read.
 """
 import argparse
 import json
@@ -91,7 +92,10 @@ def main(argv, out=sys.stdout):
         if r.note:
             print(f"   {name} says {r.note}", file=out)
     for name, r in (("A", a), ("B", b)):
-        if r.title is None or r.checkpoint is None:
+        if r.title is None:
+            print(f"{name} is no SFxT desync report", file=out)
+            return 3
+        if r.checkpoint is None:
             print(f"{name} carries no hashed bytes", file=out)
             return 3
     if a.match != b.match:
@@ -99,6 +103,9 @@ def main(argv, out=sys.stdout):
         return 3
     if a.checkpoint != b.checkpoint:
         print(f"not one checkpoint: {a.checkpoint} and {b.checkpoint}", file=out)
+        return 3
+    if not a.parts and not b.parts:
+        print(f"checkpoint {a.checkpoint}: neither report kept a line of a differing part", file=out)
         return 3
     entries, differing, lines = refdiff.dump_diff(a.parts, b.parts, args.parts)
     print(f"checkpoint {a.checkpoint}: {entries} entries, {differing} differ", file=out)

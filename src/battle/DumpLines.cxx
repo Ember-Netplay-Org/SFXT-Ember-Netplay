@@ -34,7 +34,10 @@ DumpText DumpLines(std::span<const ImagePart> parts, std::size_t room) {
 	DumpText text;
 	std::string one;
 	for (const ImagePart& part : parts) {
-		text.cut += part.cut ? 1 : 0;
+		if (part.cut) {
+			++text.cut;
+			continue;
+		}
 		one.clear();
 		AppendDumpLines(one, part);
 		if (text.lines.size() + one.size() > room) {

@@ -160,6 +160,8 @@ public:
 	// netplay::BattleGame
 	std::string_view BuildId() const override;
 	bool PrepareSlots(int slots, std::string* why) override;
+	// The checkpoint saves a desync report reads, held until the session (and its watchers' drain) is over.
+	void ReleaseSlots() override;
 	bool Save(int slot, int frame) override;
 	bool Load(int slot) override;
 	void Advance(const netplay::BattleFrame& frame, netplay::FramePass pass) override;

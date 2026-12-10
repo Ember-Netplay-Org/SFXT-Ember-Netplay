@@ -313,6 +313,16 @@ void TheCheckpointImagesKeepTheLatestSaves() {
 	game.HashCheckpoint(lastSlot); // the same frame again: its own image, none other goes
 	CHECK(!kept.Parts(90).empty() && kept.Parts(kLast).size() == last.size());
 
+	// The session closes: every image forgotten and its room given back; the measure stays for the battle's end line,
+	// and the next session starts it afresh.
+	const std::size_t largest = kept.Largest();
+	CHECK(largest > 0);
+	game.ReleaseSlots();
+	CHECK(kept.Parts(kLast).empty() && kept.Largest() == largest);
+	std::string why;
+	CHECK(game.PrepareSlots(10, &why));
+	CHECK(kept.Largest() == 0);
+
 	// An image whose room is too small for the save: the parts past it keep no bytes and are marked cut.
 	sfxt::battle::SaveImage small = game.NewImage(64);
 	small.Reserve(true);
@@ -324,6 +334,9 @@ void TheCheckpointImagesKeepTheLatestSaves() {
 		cut += part.cut ? 1 : 0;
 	}
 	CHECK(cut > 0 && small.BytesKept() <= 64);
+	CHECK(small.BytesHeld() >= 64);
+	small.Release(); // the room really goes (an `= {}` would keep it)
+	CHECK(small.BytesHeld() == 0 && small.Parts().empty());
 }
 
 // Plays the scripted fight from `frame`, saving every frame as a session does, until the next match is counted; then the

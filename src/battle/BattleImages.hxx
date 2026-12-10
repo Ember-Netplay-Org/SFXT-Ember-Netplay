@@ -68,6 +68,8 @@ public:
 	bool Recorded() const { return recorded_; }
 	// The bytes this save kept.
 	std::size_t BytesKept() const { return bytes_.size(); }
+	// The room it holds for bytes (Reserve takes it, Release gives it back).
+	std::size_t BytesHeld() const { return bytes_.capacity(); }
 	// Gives back all its room (Reserve takes it again).
 	void Release();
 	std::size_t Count() const { return parts_.size(); }

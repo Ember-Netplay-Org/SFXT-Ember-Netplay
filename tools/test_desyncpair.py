@@ -106,6 +106,12 @@ class DesyncPairTest(unittest.TestCase):
         untitled.write_text(detail(30, lines), encoding="utf-8")
         code, out = self.run_pair(untitled, untitled)
         self.assertEqual(code, 3, out)
+        self.assertIn("A is no SFxT desync report", out)
+        # Both reports left every differing part out: nothing compared is not "the bytes agree".
+        note = "(1 part left out, past the report's room)"
+        code, out = self.run_pair(self.event("a.json", [], note=note), self.spool("b.json", [], note=note))
+        self.assertEqual(code, 3, out)
+        self.assertIn("neither report kept a line", out)
         self.assertEqual(desyncpair.main([str(self.dir / "missing.json"), str(untitled)], io.StringIO()), 2)
 
 
