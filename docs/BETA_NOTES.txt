@@ -47,6 +47,8 @@ Known limits
 - The game: the Community "Complete PC Fix" v1.2 only (see README.txt, INSTALL).
 - Some room matches with gems still desync in round 2 or 3. If it happens to you, send the match's replay from
   Home > Replays.
+- Two desyncs are not found yet: one right at the start of the next battle (about half a second in), and one of the
+  camera late in long sets. Desync reports now carry the bytes that differed, so please keep reports on (Settings).
 - Your name: the first start gives you one, "Player-" and four digits, so two new players can share a room. Change it
   in Settings (Player).
 - No ranks yet: the Battle Class needs the server side, which is not live for SFxT.
