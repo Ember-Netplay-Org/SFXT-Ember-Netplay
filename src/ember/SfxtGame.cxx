@@ -22,7 +22,7 @@
 #include "sfxt/GameData.hxx"
 #include "sfxt/GameDevices.hxx"
 #include "sfxt/Sfxt.hxx"
-#include "sfxt/XliveIdentity.hxx"
+#include "sfxt/RunningXlive.hxx"
 #include "sfxt/net/GameLanguage.hxx"
 #include "sfxt/net/VoiceLanguage.hxx"
 #include "Version.hxx"
@@ -375,10 +375,10 @@ const std::string* ReadBuildId()
 	std::call_once(made, [data] {
 		// The game data's fingerprint carries the voice language, voices in the sim and the guests (EMBER_VERSUS_RE Q7); the
 		// Versus Setting's forced fields are named by their version, or "none" when this build cannot launch a battle; the
-		// xlive.dll, Ember's or the game's own, whose modules rewrite the game's code (XliveIdentity.hxx).
+		// xlive.dll, Ember's or the game's own, whose modules rewrite the game's code (RunningXlive.hxx).
 		const char* setting = sfxt::game::VersusLaunchAvailable() ? sfxt::game::kVersusSettingFormat : "versus-setting/none";
 		const char* exe = sfxt::game::Name(std::get<sfxt::game::ExeBuild>(sfxt::game::RunningExe()));
-		const char* xlive = sfxt::xlive_identity::Name(sfxt::xlive_identity::Running());
+		const char* xlive = sfxt::running_xlive::Name(sfxt::running_xlive::Running());
 		const std::string parts = std::string(exe) + "|" + *data + "|" + roster::Fingerprint() + "|" + setting + "|xlive=" + xlive;
 		id = room::BuildId(Hash(parts));
 		sfxt::Log("ember: build id %s (exe %s, game data %s, roster %s, %s, xlive %s)", id.c_str(), exe, data->c_str(),

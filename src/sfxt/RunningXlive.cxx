@@ -1,12 +1,12 @@
-// The xlive.dll this game runs on (XliveIdentity.hxx).
-#include "XliveIdentity.hxx"
+// The xlive.dll this game runs on (RunningXlive.hxx).
+#include "RunningXlive.hxx"
 
 #include <windows.h>
 
 #include "LeftOvers.hxx"
 #include "../xlive/include/VersionResource.hxx"
 
-namespace sfxt::xlive_identity {
+namespace sfxt::running_xlive {
 
 Xlive FromProductName(const std::wstring& product) {
 	return product == leftovers::kProduct ? Xlive::Embers : Xlive::Games;
@@ -27,4 +27,4 @@ const char* Name(Xlive xlive) {
 	return xlive == Xlive::Embers ? "ember" : "game";
 }
 
-} // namespace sfxt::xlive_identity
+} // namespace sfxt::running_xlive

@@ -1,13 +1,14 @@
-// The xlive.dll a game runs on, as rooms compare it (XliveIdentity.hxx, item 27): only an xlive.dll whose version resource
+// The xlive.dll a game runs on, as rooms compare it (RunningXlive.hxx, item 27): only an xlive.dll whose version resource
 // names Ember's product is Ember's; XLiveLessNess's (no version resource) and any other is the game's own; a process with
 // no xlive.dll loaded (this test) runs on none of Ember's; the build id's words for each.
+#include <cstdio>
 #include <cstring>
 
-#include "XliveIdentity.hxx"
+#include "RunningXlive.hxx"
 #include "xlive/include/VersionResource.hxx"
 #include "test_support.hxx"
 
-using namespace sfxt::xlive_identity;
+using namespace sfxt::running_xlive;
 
 namespace {
 
@@ -42,6 +43,6 @@ int main() {
 	AProcessWithoutXliveRunsOnNoneOfEmbers();
 	TheBuildIdsWords();
 	AFileWithoutAVersionResourceHasNoProduct();
-	std::puts("SfxtXliveIdentity: ok");
+	std::puts("SfxtRunningXlive: ok");
 	return 0;
 }
