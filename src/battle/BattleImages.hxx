@@ -44,6 +44,7 @@ struct ImagePart {
 	bool stale = false;                      // a memento entry its ring's last record did not write (hash 0, no bytes)
 	std::optional<RegionOwner> owner;        // a gap region's
 	std::size_t part = 0;                    // the hash's part it folds into (game::GameplayHash::PartAt's index)
+	bool cut = false;                        // the hash read some of it, but its bytes did not fit the image's room
 };
 
 // One save as one scope's hash read it, part by part, in the order hashed.
@@ -52,7 +53,7 @@ public:
 	static constexpr std::size_t kMaxBytes = std::size_t{6} << 20; // the largest save seen is about 1 MiB
 
 	// `image`: the loaded exe the hash's vftables resolve against (owners are named by their VAs in it). `byteRoom`: the
-	// most bytes it keeps of one save; past it a part and the parts after it keep none (BytesCut).
+	// most bytes it keeps of one save; past it a part and the parts after it keep none (ImagePart::cut).
 	SaveImage(const game::GameplayHash& hash, const void* image, std::size_t byteRoom = kMaxBytes)
 		: hash_(&hash), image_(image), byteRoom_(byteRoom) {}
 
@@ -65,8 +66,10 @@ public:
 	void AddStream(std::uint32_t stream);
 
 	bool Recorded() const { return recorded_; }
-	// Bytes were kept and some part's did not fit the room: it and the parts after it have none.
-	bool BytesCut() const { return bytesCut_; }
+	// The bytes this save kept.
+	std::size_t BytesKept() const { return bytes_.size(); }
+	// Gives back all its room (Reserve takes it again).
+	void Release();
 	std::size_t Count() const { return parts_.size(); }
 	ImagePart Part(std::size_t i) const;
 	std::vector<ImagePart> Parts() const; // diagnostics: allocates
@@ -81,6 +84,7 @@ private:
 		bool stale;
 		std::optional<RegionOwner> owner;
 		std::size_t part;
+		bool cut;
 		std::uint32_t firstRange = 0, rangeCount = 0; // into ranges_
 		std::uint32_t firstByte = 0;                  // into bytes_
 	};
@@ -104,7 +108,7 @@ private:
 	bool bytesCut_ = false; // a part's bytes did not fit: it and the parts after it keep none
 	std::vector<Entry> parts_;              // reserved to kMaxParts
 	std::vector<game::ByteRange> ranges_;   // bytes kept: reserved to kMaxRanges
-	std::vector<std::uint8_t> bytes_;       // bytes kept: reserved to kMaxBytes
+	std::vector<std::uint8_t> bytes_;       // bytes kept: reserved to byteRoom_
 	std::vector<std::uint8_t> contents_;    // one vectors part being assembled (grows to the largest, then stays)
 	std::vector<game::ByteRange> contentsRead_; // the ranges of it the hash read (the same)
 };

@@ -299,17 +299,31 @@ void TheCheckpointImagesKeepTheLatestSaves() {
 	const CheckpointImages& kept = game.CheckpointImagesKept();
 	CHECK(kept.Parts(30).empty() && kept.Parts(60).empty());
 	const std::vector<sfxt::battle::ImagePart> last = kept.Parts(kLast);
-	CHECK(!last.empty() && !kept.Cut(kLast));
+	CHECK(!last.empty());
+	std::size_t withBytes = 0;
 	bool stream = false;
 	for (const sfxt::battle::ImagePart& part : last) {
 		// A memento, a region or the sim stream carries its part's name; a class's vectors part starts with it.
 		CHECK(std::string(part.what).rfind(game.CheckpointPartName(part.part), 0) == 0);
 		stream = stream || std::string(part.what) == "sim stream";
-		CHECK(part.stale || !part.bytes.empty());
+		withBytes += part.bytes.empty() ? 0 : 1;
+		CHECK(!part.cut);
 	}
-	CHECK(stream);
+	CHECK(stream && withBytes > 1);
 	game.HashCheckpoint(lastSlot); // the same frame again: its own image, none other goes
 	CHECK(!kept.Parts(90).empty() && kept.Parts(kLast).size() == last.size());
+
+	// An image whose room is too small for the save: the parts past it keep no bytes and are marked cut.
+	sfxt::battle::SaveImage small = game.NewImage(64);
+	small.Reserve(true);
+	small.Begin(true);
+	game.HashSlotParts(lastSlot, sfxt::netplay::HashScope::Peers, &small);
+	std::size_t cut = 0;
+	for (const sfxt::battle::ImagePart& part : small.Parts()) {
+		CHECK(!(part.cut && !part.bytes.empty()));
+		cut += part.cut ? 1 : 0;
+	}
+	CHECK(cut > 0 && small.BytesKept() <= 64);
 }
 
 // Plays the scripted fight from `frame`, saving every frame as a session does, until the next match is counted; then the

@@ -134,11 +134,12 @@ public:
 	void KeepImageBytes(bool keep) { images_.KeepBytes(keep); }
 	const BattleImages& Images() const { return images_; }
 	// The lab's reference record (lab/FrameRecord): a slot's sim stream, and its save hashed as HashSlot hashes it in
-	// `scope`, every part told to `parts` when given (an image of its own: NewImage). Right after the Save. The bound
+	// `scope`, every part told to `parts` when given (an image of its own: NewImage, keeping at most `byteRoom` bytes).
+	// Right after the Save. The bound
 	// battle as the lab reads it (its seed audit).
 	std::uint32_t SavedStream(int slot) const { return slots_.at(static_cast<std::size_t>(slot)).stream; }
 	std::uint64_t HashSlotParts(int slot, netplay::HashScope scope, game::HashPartSink* parts) const;
-	SaveImage NewImage() const { return SaveImage(hash_, image_); }
+	SaveImage NewImage(std::size_t byteRoom = SaveImage::kMaxBytes) const { return SaveImage(hash_, image_, byteRoom); }
 	game::BattleSystem View() const { return game::BattleSystem(system_, *addresses_, image_); }
 	// The effects module, for the lab's audits (read only).
 	const game::BattleEffects& Effects() const { return modules_.effects; }

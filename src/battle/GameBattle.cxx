@@ -166,12 +166,13 @@ void GameBattle::Unbind() {
 	const EffectsReport effects = modules_.effects.EndBattle();
 	modules_.hud.EndBattle();
 	modules_.sound.EndBattle();
+	const std::size_t checkpointBytes = checkpointImages_.Release();
 	netplay::Logf(log_,
 	              "game: battle over: %u saves, %u loads, %u frames; owners gone %u, live words kept %u, seeds moved %u; "
-	              "camera patch %s, items zeroed %u, save %s, seed base %s",
+	              "camera patch %s, items zeroed %u, save %s, seed base %s; checkpoint saves up to %zu KiB",
 	              counts_.saves, counts_.loads, counts_.frames, counts_.ownersGone, counts_.liveWordsKept, counts_.seedsMoved,
 	              patches.cameraPatched ? "on" : "off", patches.itemsZeroed, patches.saveHeld ? "held" : "not held",
-	              SeedBaseText(patches.seedBase).c_str());
+	              SeedBaseText(patches.seedBase).c_str(), (checkpointBytes + 1023) / 1024);
 	netplay::Logf(log_, "%s", effects.Line().c_str());
 	netplay::Logf(log_, "%s", effects.VisualsLine().c_str());
 	extras_.Unbind();

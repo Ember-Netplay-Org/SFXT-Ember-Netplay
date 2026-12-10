@@ -14,6 +14,7 @@ void AppendHex(std::string& out, std::span<const std::uint8_t> bytes) {
 }
 
 void AppendDumpLines(std::string& out, const ImagePart& part) {
+	if (part.bytes.empty()) return;
 	std::size_t at = 0; // into part.bytes
 	for (const game::ByteRange& range : part.ranges) {
 		for (std::uint32_t offset = range.begin; offset < range.end;) {
@@ -33,10 +34,7 @@ DumpText DumpLines(std::span<const ImagePart> parts, std::size_t room) {
 	DumpText text;
 	std::string one;
 	for (const ImagePart& part : parts) {
-		if (part.bytes.empty()) {
-			++text.unkept;
-			continue;
-		}
+		text.cut += part.cut ? 1 : 0;
 		one.clear();
 		AppendDumpLines(one, part);
 		if (text.lines.size() + one.size() > room) {
@@ -44,7 +42,6 @@ DumpText DumpLines(std::span<const ImagePart> parts, std::size_t room) {
 			continue;
 		}
 		text.lines += one;
-		++text.written;
 	}
 	return text;
 }

@@ -19,6 +19,15 @@ void SaveImage::Reserve(bool keepBytes) {
 	}
 }
 
+void SaveImage::Release() {
+	parts_ = {};
+	ranges_ = {};
+	bytes_ = {};
+	contents_ = {};
+	contentsRead_ = {};
+	reservedBytes_ = keepBytes_ = recorded_ = bytesCut_ = false;
+}
+
 void SaveImage::Begin(bool keepBytes) {
 	parts_.clear();
 	ranges_.clear();
@@ -39,7 +48,7 @@ void SaveImage::Add(const char* what, std::size_t partIndex, std::uint64_t hash,
 	if (parts_.size() == kMaxParts) return; // past it nothing more is named (never seen: a battle has ~100 parts)
 	std::uint32_t ordinal = 0;
 	for (const Entry& part : parts_) ordinal += part.what == what ? 1u : 0u;
-	Entry part{what, ordinal, hash, stale, owner, partIndex, static_cast<std::uint32_t>(ranges_.size()), 0,
+	Entry part{what, ordinal, hash, stale, owner, partIndex, false, static_cast<std::uint32_t>(ranges_.size()), 0,
 	           static_cast<std::uint32_t>(bytes_.size())};
 	if (keepBytes_ && !bytesCut_ && !bytes.empty()) {
 		std::size_t size = 0;
@@ -54,6 +63,7 @@ void SaveImage::Add(const char* what, std::size_t partIndex, std::uint64_t hash,
 			part.rangeCount = static_cast<std::uint32_t>(hashed.size());
 		}
 	}
+	part.cut = keepBytes_ && bytesCut_ && !bytes.empty() && !hashed.empty();
 	parts_.push_back(part);
 }
 
@@ -101,7 +111,7 @@ ImagePart SaveImage::Part(std::size_t i) const {
 	std::size_t size = 0;
 	for (const game::ByteRange& r : ranges) size += r.end - r.begin;
 	return ImagePart{part.what, part.ordinal, part.hash, ranges, std::span(bytes_).subspan(part.firstByte, size), part.stale,
-	                 part.owner, part.part};
+	                 part.owner, part.part, part.cut};
 }
 
 std::vector<ImagePart> SaveImage::Parts() const {

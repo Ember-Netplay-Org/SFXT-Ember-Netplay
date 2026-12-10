@@ -101,22 +101,19 @@ std::string PartsDetail(int frame, const PartsFacts& parts) {
 	return text;
 }
 
-std::string BytesDetail(int frame, const PartsFacts& parts, const BytesFacts& bytes) {
+std::string BytesDetail(int frame, const PartsFacts& parts, const std::optional<BytesFacts>& bytes) {
 	const bool differ = std::any_of(parts.parts.begin(), parts.parts.end(), [](const PartFacts& part) { return part.Differs(); });
 	if (!differ) return {};
 	const std::string checkpoint = std::to_string(frame);
-	if (!bytes.kept) return "\nHashed bytes of the parts that differ: not kept; checkpoint " + checkpoint + "'s save was gone here\n";
+	if (!bytes) return "\nHashed bytes of the parts that differ: not kept; checkpoint " + checkpoint + "'s save was gone here\n";
 	std::string text = "\nHashed bytes of the parts that differ at checkpoint " + checkpoint +
 	                   ", this copy's (tools/desyncpair.py pairs them with the other player's report):\n";
 	text += "# sfxt state dump: frame " + checkpoint + ", peers\n";
-	text += bytes.lines;
+	text += bytes->lines;
+	const auto count = [](std::size_t n) { return std::to_string(n) + (n == 1 ? " part" : " parts"); };
 	std::string missing;
-	if (bytes.unkept)
-		missing += std::to_string(bytes.unkept) + (bytes.unkept == 1 ? " part" : " parts") + " kept no bytes" +
-		           (bytes.cut ? " (past the save's room)" : "");
-	if (bytes.left)
-		missing += (missing.empty() ? "" : "; ") + std::to_string(bytes.left) + (bytes.left == 1 ? " part" : " parts") +
-		           " left out, past the report's room";
+	if (bytes->cut) missing += count(bytes->cut) + " kept no bytes, past the save's room";
+	if (bytes->left) missing += (missing.empty() ? "" : "; ") + count(bytes->left) + " left out, past the report's room";
 	if (!missing.empty()) text += "(" + missing + ")\n";
 	return text;
 }

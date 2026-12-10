@@ -12,8 +12,11 @@ Usage:
 A and B: a Bugsink event as JSON (its extra.logs["sfxt.log"]), the file the game spools for the launcher
 (<settings>/desync-reports/*.desync.json: its "comment" and "detail"), or the report's text.
 
-Exit: 0 the bytes agree; 1 some bytes differ; 3 a report carries no bytes, or the two are not of one match and checkpoint;
-2 bad usage.
+A report's own note on what it left out (bytes past its save's room or the report's) is shown with it. One side may hold
+no entry of a differing part (an object only the other copy has): that entry shows as "only in A".
+
+Exit: 0 the bytes agree; 1 some bytes differ; 3 a report carries no bytes (its save was gone, or no desync title), or the
+two are not of one match and checkpoint; 2 bad usage or a file that cannot be read.
 """
 import argparse
 import json
@@ -37,8 +40,9 @@ class Report:
         self.title = next((line for line in lines if TITLE.match(line)), None)
         m = TITLE.match(self.title) if self.title else None
         self.match = m[1] if m else None
-        self.checkpoint = None
+        self.checkpoint = None  # the dump's frame; None: the report carries no bytes
         self.lines = []
+        self.note = None        # "(... left out ...)" after the lines
         for i, line in enumerate(lines):
             heading = HEADING.match(line)
             if not heading:
@@ -47,6 +51,8 @@ class Report:
             for body in lines[i + 1:]:
                 dump = sfxtlog.dump_line(body)
                 if not dump:
+                    if body.startswith("(") and body.endswith(")"):
+                        self.note = body
                     break
                 self.lines.append(dump)
             break
@@ -75,30 +81,29 @@ def main(argv, out=sys.stdout):
     ap.add_argument("b")
     ap.add_argument("--parts", type=int, default=24, help="differing entries shown (24)")
     args = ap.parse_args(argv)
-    a, b = Report(args.a), Report(args.b)
+    try:
+        a, b = Report(args.a), Report(args.b)
+    except OSError as e:
+        print(f"desyncpair.py: {e}", file=sys.stderr)
+        return 2
     for name, r in (("A", a), ("B", b)):
         print(f"{name}: {r.title or 'no SFxT desync title'} ({r.path})", file=out)
+        if r.note:
+            print(f"   {name} says {r.note}", file=out)
+    for name, r in (("A", a), ("B", b)):
+        if r.title is None or r.checkpoint is None:
+            print(f"{name} carries no hashed bytes", file=out)
+            return 3
     if a.match != b.match:
         print(f"not one match: {a.match} and {b.match}", file=out)
         return 3
-    for name, r in (("A", a), ("B", b)):
-        if r.checkpoint is None or not r.lines:
-            print(f"{name} carries no hashed bytes", file=out)
-            return 3
     if a.checkpoint != b.checkpoint:
         print(f"not one checkpoint: {a.checkpoint} and {b.checkpoint}", file=out)
         return 3
-    keys = list(a.parts) + [k for k in b.parts if k not in a.parts]
-    differing = [k for k in keys if a.parts.get(k) != b.parts.get(k)]
-    print(f"checkpoint {a.checkpoint}: {len(keys)} entries, {len(differing)} differ", file=out)
-    for key in differing[:args.parts]:
-        if key not in a.parts or key not in b.parts:
-            print(f"  {key[0]} #{key[1]}: only in {'B' if key not in a.parts else 'A'}", file=out)
-            continue
-        runs = " ".join(f"+0x{s:X}..+0x{e:X}: {x}/{y}" for s, e, x, y in refdiff.byte_runs(a.parts[key], b.parts[key]))
-        print(f"  {key[0]} #{key[1]}: {runs}", file=out)
-    if len(differing) > args.parts:
-        print(f"  ... {len(differing) - args.parts} more", file=out)
+    entries, differing, lines = refdiff.dump_diff(a.parts, b.parts, args.parts)
+    print(f"checkpoint {a.checkpoint}: {entries} entries, {differing} differ", file=out)
+    for line in lines:
+        print(f"  {line}", file=out)
     return 1 if differing else 0
 
 

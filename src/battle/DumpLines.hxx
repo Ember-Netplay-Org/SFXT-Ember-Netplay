@@ -29,12 +29,11 @@ void AppendHex(std::string& out, std::span<const std::uint8_t> bytes);
 void AppendDumpLines(std::string& out, const ImagePart& part);
 
 // The lines of `parts`, whole parts only, in at most `room` characters; a part that does not fit is left out and the
-// ones after it are still tried.
+// ones after it are still tried. A part the hash read nothing of (stale, or masked whole) has no lines.
 struct DumpText {
 	std::string lines;
-	std::size_t written = 0; // parts whose lines are in
-	std::size_t unkept = 0;  // parts with no bytes kept (stale, or past their image's room)
-	std::size_t left = 0;    // parts left out for `room`
+	std::size_t cut = 0;  // parts whose bytes did not fit their image's room (ImagePart::cut)
+	std::size_t left = 0; // parts left out for `room`
 };
 DumpText DumpLines(std::span<const ImagePart> parts, std::size_t room);
 

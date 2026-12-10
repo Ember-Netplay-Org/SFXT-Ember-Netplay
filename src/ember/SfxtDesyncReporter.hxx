@@ -15,7 +15,6 @@
 
 #include <cstdint>
 #include <span>
-#include <vector>
 
 namespace sf4e {
 class SessionClient;
@@ -38,23 +37,14 @@ struct DesyncSite {
 	sf4e::reports::desync::Seen seen;
 };
 
-// This copy's save of the checkpoint as its hash read it, bytes and all (battle::CheckpointImages): its parts in the order
-// hashed (none: no longer kept) and whether the image's room cut some part's bytes. `changed` holds bytes a lab build's
-// forced desync changed, which `parts` point into (SfxtVerification).
-struct CheckpointImage {
-	std::vector<sfxt::battle::ImagePart> parts;
-	bool cut = false;
-	std::vector<std::uint8_t> changed;
-};
-
-// The checkpoint whose hashes differ: its frame, this copy's hash, part sums (null: none kept) and image (null: none),
-// and the other copy's hash and part sums.
+// The checkpoint whose hashes differ: its frame, this copy's hash, part sums (null: none kept) and save as its hash read
+// it, bytes and all (battle::CheckpointImages; empty: no longer kept), and the other copy's hash and part sums.
 struct CheckpointMismatch {
 	int frame = 0;
 	std::uint64_t local = 0, remote = 0;
 	const sfxt::netplay::PartSums* localParts = nullptr;
 	std::span<const std::uint32_t> remoteParts;
-	const CheckpointImage* localImage = nullptr;
+	std::span<const sfxt::battle::ImagePart> localImage;
 };
 
 // Game thread. Logs the parts that differ ("desync: Parts that differ: ...") and writes the report down, with this copy's

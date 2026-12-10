@@ -32,6 +32,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -54,18 +55,20 @@ struct ForcedDesync {
 			if (battle.CheckpointPartName(i) == part) parts.sums[i] ^= 0x44657379u;
 		}
 	}
-	void Change(const sfxt::battle::NetplayBattle& battle, int frame, sfxte::CheckpointImage& image) const {
+	// `image`'s parts of the named part get their bytes from `changed` (empty before), which must outlive them.
+	void Change(const sfxt::battle::NetplayBattle& battle, int frame, std::vector<sfxt::battle::ImagePart>& image,
+	            std::vector<std::uint8_t>& changed) const {
 		if (frame < from || part.empty()) return;
 		const auto named = [&](const sfxt::battle::ImagePart& p) { return !p.bytes.empty() && battle.CheckpointPartName(p.part) == part; };
 		std::size_t size = 0;
-		for (const sfxt::battle::ImagePart& p : image.parts) size += named(p) ? p.bytes.size() : 0;
-		image.changed.reserve(size); // the spans below point into it: no reallocation after this
-		for (sfxt::battle::ImagePart& p : image.parts) {
+		for (const sfxt::battle::ImagePart& p : image) size += named(p) ? p.bytes.size() : 0;
+		changed.reserve(changed.size() + size); // the spans below point into it: no reallocation after this
+		for (sfxt::battle::ImagePart& p : image) {
 			if (!named(p)) continue;
-			const std::size_t at = image.changed.size();
-			image.changed.insert(image.changed.end(), p.bytes.begin(), p.bytes.end());
-			image.changed[at] ^= 0xFF;
-			p.bytes = std::span<const std::uint8_t>(image.changed).subspan(at, p.bytes.size());
+			const std::size_t at = changed.size();
+			changed.insert(changed.end(), p.bytes.begin(), p.bytes.end());
+			changed[at] ^= 0xFF;
+			p.bytes = std::span<const std::uint8_t>(changed).subspan(at, p.bytes.size());
 		}
 	}
 };
@@ -122,14 +125,6 @@ private:
 		return parts;
 	}
 
-	// This copy's image of a recent checkpoint as it reports it (no parts: no longer kept).
-	sfxte::CheckpointImage ImageOf(const sfxt::battle::NetplayBattle& battle, int frame) const {
-		const sfxt::battle::CheckpointImages& kept = battle.CheckpointImagesKept();
-		sfxte::CheckpointImage image{kept.Parts(frame), kept.Cut(frame), {}};
-		if (forced_) forced_->Change(battle, frame, image);
-		return image;
-	}
-
 	void Publish(const sfxt::battle::NetplayBattle& battle, sf4e::SessionClient& client) {
 		for (auto& [frame, local] : local_) {
 			if (local.sent) continue;
@@ -166,9 +161,11 @@ private:
 					          static_cast<unsigned long long>(theirs.overall));
 				const auto& launched = sfxte::RoomBattles().Launched();
 				const std::optional<sfxt::netplay::PartSums> parts = PartsOf(battle, local.ggpoStateFrame);
-				const sfxte::CheckpointImage image = ImageOf(battle, local.ggpoStateFrame);
+				std::vector<sfxt::battle::ImagePart> image = battle.CheckpointImagesKept().Parts(local.ggpoStateFrame);
+				std::vector<std::uint8_t> changed; // a forced desync's bytes, which `image` may point into
+				if (forced_) forced_->Change(battle, local.ggpoStateFrame, image, changed);
 				sfxte::ReportDesync({battle, client, launched ? &*launched : nullptr, outcome.seen},
-				                    {local.ggpoStateFrame, local.overall, theirs.overall, parts ? &*parts : nullptr, theirs.parts, &image});
+				                    {local.ggpoStateFrame, local.overall, theirs.overall, parts ? &*parts : nullptr, theirs.parts, image});
 				if (!outcome.endsFight) return;
 				sf4e::NetplayFacade::PushDesyncNotice(false);
 				sfxte::RoomBattles().Fail();

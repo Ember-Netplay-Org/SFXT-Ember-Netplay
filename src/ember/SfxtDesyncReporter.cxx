@@ -16,7 +16,9 @@
 
 #include <windows.h>
 
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace sfxte {
 
@@ -61,22 +63,15 @@ desync::PartsFacts PartsOf(const sfxt::battle::NetplayBattle& battle, const Chec
 	return facts;
 }
 
-// This copy's hashed bytes of the parts whose sums differ, from its image of the checkpoint.
-desync::BytesFacts BytesOf(const CheckpointMismatch& mismatch, const desync::PartsFacts& parts) {
-	desync::BytesFacts facts;
-	if (!mismatch.localImage || mismatch.localImage->parts.empty()) return facts;
-	facts.kept = true;
-	facts.cut = mismatch.localImage->cut;
+// This copy's hashed bytes of the parts whose sums differ, from its save of the checkpoint (none: no longer kept).
+std::optional<desync::BytesFacts> BytesOf(const CheckpointMismatch& mismatch, const desync::PartsFacts& parts) {
+	if (mismatch.localImage.empty()) return std::nullopt;
 	std::vector<sfxt::battle::ImagePart> differing;
-	for (const sfxt::battle::ImagePart& part : mismatch.localImage->parts) {
+	for (const sfxt::battle::ImagePart& part : mismatch.localImage) {
 		if (part.part < parts.parts.size() && parts.parts[part.part].Differs()) differing.push_back(part);
 	}
 	sfxt::battle::DumpText text = sfxt::battle::DumpLines(differing, desync::kBytesRoom);
-	facts.lines = std::move(text.lines);
-	facts.written = text.written;
-	facts.unkept = text.unkept;
-	facts.left = text.left;
-	return facts;
+	return desync::BytesFacts{std::move(text.lines), text.cut, text.left};
 }
 
 desync::Facts Gather(const DesyncSite& site, const CheckpointMismatch& mismatch) {

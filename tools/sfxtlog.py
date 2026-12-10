@@ -1,5 +1,5 @@
 """The sidecar's text output that the tools read: the lines of sfxt.log (src/sfxt/Log.cxx, netplay::Logf) and the lab's
-state dumps (src/lab/StateDump.hxx). Every line kind a tool reads has one record type and one pattern here.
+state dump lines (src/battle/DumpLines.hxx: the lab's dumps and a desync report's bytes). Every line kind a tool reads has one record type and one pattern here.
 
 A log line starts with its tag ("checkpoint:", "rollback: present", ...): every writer of sfxt.log puts it first, and the
 scripts anchor their patterns at a line's start (src/sfxt/LogStamp.hxx). A "[...]" stamp before the tag, as other logs

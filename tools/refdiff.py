@@ -203,7 +203,7 @@ def report(d, out, parts_shown):
             print(f"    {name}: first {diff.first}, {diff.count} frames", file=out)
 
 
-# ---- state dumps (lab/StateDump.hxx format) ----
+# ---- state dumps (src/battle/DumpLines.hxx lines) ----
 
 def dump_parts(lines):
     """{(part, ordinal): {offset: byte}} of state dump lines (sfxtlog.DumpLine)."""
@@ -241,6 +241,23 @@ def byte_runs(a, b, gap=4, at_most=6):
     return [(r[0], r[1], show(a, r), show(b, r)) for r in runs]
 
 
+def dump_diff(pa, pb, shown):
+    """Two dumps' entries ({(part, ordinal): {offset: byte}}): how many there are, and one line per differing entry (at
+    most `shown`, then a count): its byte runs with both sides' bytes, or which side alone has it."""
+    keys = list(pa) + [k for k in pb if k not in pa]
+    differing = [k for k in keys if pa.get(k) != pb.get(k)]
+    lines = []
+    for key in differing[:shown]:
+        if key not in pa or key not in pb:
+            lines.append(f"{key[0]} #{key[1]}: only in {'B' if key not in pa else 'A'}")
+            continue
+        runs = " ".join(f"+0x{s:X}..+0x{e:X}: {x}/{y}" for s, e, x, y in byte_runs(pa[key], pb[key]))
+        lines.append(f"{key[0]} #{key[1]}: {runs}")
+    if len(differing) > shown:
+        lines.append(f"... {len(differing) - shown} more")
+    return len(keys), len(differing), lines
+
+
 def dump_report(battle, dir_a, dir_b, out, parts_shown):
     """The first dumped frame whose scope dumps differ, per scope, down to byte runs. True when any dump differs."""
     pattern = re.compile(rf"^ref-{battle}-(\d+)-(local|peers)\.txt$")
@@ -256,19 +273,14 @@ def dump_report(battle, dir_a, dir_b, out, parts_shown):
         if not frames:
             continue
         for frame in frames:
-            pa, pb = parse_dump(found[(frame, scope)]["a"]), parse_dump(found[(frame, scope)]["b"])
-            keys = list(pa) + [k for k in pb if k not in pa]
-            differing = [k for k in keys if pa.get(k) != pb.get(k)]
+            _, differing, lines = dump_diff(parse_dump(found[(frame, scope)]["a"]), parse_dump(found[(frame, scope)]["b"]),
+                                            parts_shown)
             if not differing:
                 continue
             any_diff = True
-            print(f"  {scope} dump, first differing frame {frame} of {frames[0]}..{frames[-1]}: {len(differing)} parts", file=out)
-            for key in differing[:parts_shown]:
-                if key not in pa or key not in pb:
-                    print(f"    {key[0]} #{key[1]}: only in {'B' if key not in pa else 'A'}", file=out)
-                    continue
-                runs = " ".join(f"+0x{s:X}..+0x{e:X}: {x}/{y}" for s, e, x, y in byte_runs(pa[key], pb[key]))
-                print(f"    {key[0]} #{key[1]}: {runs}", file=out)
+            print(f"  {scope} dump, first differing frame {frame} of {frames[0]}..{frames[-1]}: {differing} parts", file=out)
+            for line in lines:
+                print(f"    {line}", file=out)
             break
         else:
             print(f"  {scope} dumps equal over frames {frames[0]}..{frames[-1]} ({len(frames)} frames)", file=out)
