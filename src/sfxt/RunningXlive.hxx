@@ -11,7 +11,7 @@ namespace sfxt::running_xlive {
 
 enum class Xlive { Embers, Games };
 
-// Ember's when the xlive.dll's version resource names Ember's product (LeftOvers.hxx kProduct), the game's otherwise. Pure.
+// Ember's when the xlive.dll's version resource names Ember's product (EmberSidecar.hxx kProduct), the game's otherwise. Pure.
 Xlive FromProductName(const std::wstring& product);
 // The xlive.dll loaded in this process, read once (a version resource: never from DllMain). Any thread.
 Xlive Running();

@@ -16,6 +16,10 @@ constexpr const wchar_t* kRunCopy = L"SfxtSidecar.run.dll";
 // The names a loaded sidecar has: the drop-in start loads kFile, the launcher kRunCopy.
 constexpr const wchar_t* kLoadedNames[] = {kFile, kRunCopy};
 
+// The ProductName of Ember's binaries' version resources (xlive.dll, SfxtSidecar.dll): how the launcher and the sidecar
+// tell Ember's xlive.dll from the game folder's own (VersionResource.hxx).
+constexpr const wchar_t* kProduct = L"SFxT Ember";
+
 constexpr const char* kPlayerNameExport = "SfxtPlayerName";
 // Writes the name, UTF-8, NUL-terminated and cut to `size` - 1 bytes, into `name`; returns the bytes written before the
 // NUL (0: no name, "Player" stands). `size` 0 writes nothing.

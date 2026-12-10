@@ -23,7 +23,7 @@ struct File {
 	bool emberNetExport = false;
 };
 
-constexpr const wchar_t* kProduct = L"SFxT Ember"; // the ProductName of Ember's xlive.dll and SfxtSidecar.dll
+constexpr const wchar_t* kProduct = xlive::sidecar::kProduct; // the ProductName of Ember's xlive.dll and SfxtSidecar.dll
 constexpr const wchar_t* kXlive = L"xlive.dll";
 constexpr const wchar_t* kIni = L"ember.ini";
 constexpr const wchar_t* kSidecar = xlive::sidecar::kFile;
