@@ -580,7 +580,7 @@ players' diagnostics exports are needed to name what differed.
 A field desync gives no frame record and no dumps: only the two players' reports. Each report names the parts whose
 sums differ at the failing checkpoint, and below the part sums it carries this copy's hashed bytes of those parts
 (`src/ember/SfxtDesyncReport.hxx`, `BytesDetail`). The bytes come from the checkpoint's image as the peers' hash read
-it (`src/battle/CheckpointImages.hxx`: the latest six checkpoint saves, each with up to 2 MiB of bytes, held only
+it (`src/battle/CheckpointImages.hxx`: the latest six checkpoint saves, each with up to 512 KiB of bytes, held only
 while a battle runs; the battle's `game: battle over:` line gives the largest save it kept). They use
 the lab dump's line form (`src/battle/DumpLines.hxx`) under `# sfxt state dump: frame <checkpoint>, peers`, and a
 report keeps at most 96 KiB of them, whole parts only. Four fighters' E2 tails fit.

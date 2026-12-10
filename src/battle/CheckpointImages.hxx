@@ -26,9 +26,9 @@ namespace sfxt::battle {
 class CheckpointImages {
 public:
 	static constexpr std::size_t kImages = 6;
-	// The largest peers' save the lab measured, with room to spare (SaveImage::kMaxBytes holds the largest of either
-	// scope); past the room a part and the ones after it keep no bytes, and the report says so.
-	static constexpr std::size_t kByteRoom = std::size_t{2} << 20;
+	// About seven times the largest peers' save the lab measured (74 KiB: a 2v2 laptop pair, a whole match, 2026-12-09;
+	// the battle's end line gives it); past the room a part and the ones after it keep no bytes, and the report says so.
+	static constexpr std::size_t kByteRoom = std::size_t{512} << 10;
 
 	CheckpointImages(const game::GameplayHash& hash, const void* image);
 
