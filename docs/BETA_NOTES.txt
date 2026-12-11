@@ -1,26 +1,31 @@
-SFxT Ember Netplay Beta 21 (1.0.0-beta.21) - notes for the beta group
+SFxT Ember Netplay Beta 22 (1.0.0-beta.22) - notes for the beta group
 =====================================================================
 
-Beta 21 follows Beta 20 and replaces it. Beta 20 offers it by itself (Home, News: Update). Rooms of Beta 20 and
-Beta 21 do not meet: everyone moves to Beta 21.
+Beta 22 follows Beta 21 and replaces it. Beta 21 offers it by itself (Home, News: Update). Rooms of Beta 21 and
+Beta 22 do not meet: everyone moves to Beta 22.
 
-New in Beta 21
-- 2v2 from the start: Create room has a Teams row (1v1 or 2v2) for a private room, so a room of pairs no longer needs
-  its rules changed after it opens.
-- Borderless (Settings > Player) now works when the game's own display option is windowed too: the game fills its
-  monitor in a window without a frame. While it is on, Alt+Enter and the game's Fullscreen option change nothing; its
-  Resolution option still works, and the game keeps your own Fullscreen choice for when Borderless is off. It applies
-  from the next start.
-- Gems start on the Attack set: a fighter you have not given gems yet carries the Attack tournament set instead of
-  none, on every table that allows gems. Fighters you gave a set keep it; choose No gems to play without.
-- Replays recorded by an earlier beta (Beta 18 or later) play in this one. If the newer build plays the battle
-  differently, the replay says from which frame on.
-- Keyboard: your buttons no longer switch to another key table after pressing a key both of the game's keyboard
-  tables share (a quarter circle on W A S D was enough).
-- A desync report now also carries the bytes of the part that differed, so one report from each player can show
-  exactly what went apart.
-- The launcher no longer starts the game without Ember's xlive.dll beside it. If it is missing, it says so: reinstall
-  SFxT Ember, or allow the file in your antivirus.
+New in Beta 22
+- 2v2 Tag: a table of pairs now plays Tag (one fighter of each team on screen, the partner tags in) as well as
+  Scramble (all four on screen). The host chooses it in the table's Pair play row, in Create or in Table options.
+  Scramble stays the default.
+- No more slow motion before and after the fight on long links (worst at 2v2). The intro and the WIN used to wait for
+  every PC on every frame, so they played at half speed or less under "Waiting for opponent"; now they wait at most
+  twice a second.
+- Rematch at a table of pairs: all four get the Rematch prompt, and when all four choose it the next game starts in
+  place. A player who chose Rematch no longer keeps their game waiting after the others have left, so nobody is left
+  on the WIN or on a loading screen while the rest are back in the room, and a Rematch no longer fails with "Your
+  Ready did not go through" when a partner did not answer.
+- The Rematch panel answers only with the confirm button on the option you chose: a habitual MK (or any other single
+  press) after the KO no longer sends you back to the room.
+- Create room remembers Teams (1v1 or 2v2) and the Pair play rule for next time.
+- A room with no set length: the panel after each game names who is in the room waiting to play ("In the room, not
+  playing: ..."), so the pair at the table sees someone came in.
+- Add friend says why a player has no friend code to add: they have not connected friends in this game yet, or they
+  appear offline.
+- Crash reports and desync reports each have their own daily limit, so a run of desync reports no longer stops a crash
+  report from being sent (and the reverse).
+- Fixed the camera desync late in long sets: when the camera swung to a fighter, a rollback could leave its aim a hair
+  off on one PC, which counted as a desync though the fight was the same on both.
 
 What is in it
 - Rollback netplay: a match is the game's own Versus, both teams, costumes and colours, the stage and its floors,
@@ -32,9 +37,11 @@ What is in it
   floor you choose.
 - Training: Home's Training row, the dummy's team, Ember's lab (F6 controls, F7 record, F8 play, F5 hides the meter),
   and waiting in Training while you sit at a room's table.
-- Rematch in place at a table with Instant rematch on: both players choose Rematch over the WIN, and the next game starts
-  in the same battle (same fighters, costumes, colours, gems and stage) with no trip to the main menu. A Rematch with a
-  changed pick (an Ultra changed on the prompt) or a Random pick leaves and loads the next game from the room, as before.
+- 2v2 in private rooms (Create room, Teams 2v2): four players, two to a team, Scramble or Tag.
+- Rematch in place at a table with Instant rematch on: everyone at the table chooses Rematch over the WIN, and the next
+  game starts in the same battle (same fighters, costumes, colours, gems and stage) with no trip to the main menu. A
+  Rematch with a changed pick (an Ultra changed on the prompt) or a Random pick leaves and loads the next game from the
+  room, as before.
   The whole battle is one replay file, and its games are listed in it.
 
 What we would like you to try
@@ -42,13 +49,15 @@ What we would like you to try
 - The picker, the costume pictures, the room screens at your resolution, and pads of every kind.
 - Training while you wait for an opponent.
 - Gems in rooms, Watch on a busy table, and Home > Replays after a few matches.
+- 2v2 with four PCs, Scramble and Tag, with Rematch over the WIN, near and far.
 
 Known limits
 - The game: the Community "Complete PC Fix" v1.2 only (see README.txt, INSTALL).
 - Some room matches with gems still desync in round 2 or 3. If it happens to you, send the match's replay from
   Home > Replays.
-- Two desyncs are not found yet: one right at the start of the next battle (about half a second in), and one of the
-  camera late in long sets. Desync reports now carry the bytes that differed, so please keep reports on (Settings).
+- A watcher's game can still go apart from the match it watches (one report so far, not found yet). Desync reports
+  carry the bytes that differed, so please keep reports on (Settings).
+- 2v1 (one player against a pair) is not in yet.
 - Your name: the first start gives you one, "Player-" and four digits, so two new players can share a room. Change it
   in Settings (Player).
 - No ranks yet: the Battle Class needs the server side, which is not live for SFxT.
