@@ -77,8 +77,7 @@ struct Plan {
 	// 2 and 3 are a room of pairs' partners.
 	std::optional<int> seat;
 	// SFXT_DEV_TEAMS=scramble|tag (game::PairLineupOfWord; "pairs" is Scramble): the room's owner makes the room one of
-	// pairs (two players a side) before it sits, its tables' pairs playing that pair play (the rules it opens the room
-	// with). None: a room of singles.
+	// pairs (two players a side) before it sits, then sets its table's pair play. None: a room of singles.
 	std::optional<sfxt::game::Lineup> pairPlay;
 	std::wstring inviteFile;
 	std::optional<int> fixedDelay = 2; // empty: the library's Auto (the delay from the measured ping)
@@ -451,7 +450,8 @@ private:
 			return;
 		}
 		const auto& room = now.Room();
-		// SFXT_DEV_TEAMS: the owner's room of pairs first, so the partners' seats exist when the guests ask.
+		// SFXT_DEV_TEAMS: the owner's room of pairs first, so the partners' seats exist when the guests ask, then its
+		// table's pair play: a room that becomes one of pairs starts its tables at Tag (room::RulesSwitchedTo).
 		if (plan_.role.owner && plan_.pairPlay && room.teams != sf4e::room::Teams::Pairs) {
 			if (timer_.Every(3)) {
 				commands::RoomAction teams = TableAction(now, sf4e::room::ActionKind::SetTeams);
@@ -459,6 +459,16 @@ private:
 				facade::SubmitRuntimeCommand(std::move(teams));
 			}
 			if (timer_.Late(60)) Stop("seat", "the room never became a room of pairs");
+			return;
+		}
+		if (plan_.role.owner && plan_.pairPlay && room.tables[0].rules.pairPlay != PairPlayOf(*plan_.pairPlay)) {
+			if (timer_.Every(3)) {
+				commands::RoomAction rules = TableAction(now, sf4e::room::ActionKind::SetRules);
+				rules.roomAction.rules = room.tables[0].rules;
+				rules.roomAction.rules.pairPlay = PairPlayOf(*plan_.pairPlay);
+				facade::SubmitRuntimeCommand(std::move(rules));
+			}
+			if (timer_.Late(60)) Stop("seat", "the table never took its pair play");
 			return;
 		}
 		if (now.localSlot == SeatIndex()) {

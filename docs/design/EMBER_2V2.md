@@ -52,7 +52,8 @@ Setting +0x18 = 1: all four fighters on screen. **Tag** is the same four records
 device) with team mode 0 and +0x18 = 0: the game's ordinary tag battle, one fighter a side on screen, each human
 driving their own fighter and tagging it in (lab run tag-all, Beta 22: tags counted on both sides, one fighter a side in
 every shot). `game::Lineup` {Singles, Scramble, Tag} names the three launches (`ShapeOf` in `game/VersusLaunch.hxx`); a
-table of pairs plays one of the two by its rules' pair play (library `room::Rules::pairPlay`, default Scramble).
+table of pairs plays one of the two by its rules' pair play (library `room::Rules::pairPlay`; a table that becomes one
+of pairs starts at Tag since Beta 23, `room::RulesSwitchedTo`, and the wire's absent pair play stays Scramble).
 
 ## 2. The room model
 
@@ -141,10 +142,13 @@ Pairs; that is enough for four friends in a private room, the case Kate named.
 
 ### 2.7 Private and public
 
-Private rooms first: a private room's authority runs in its host's game (the library's `SessionServer` in that
-process), so a pair table works with no deploy. Public rooms (the room host on the VPS) run the same session server
-under each game's host catalog; SFxT has no public rooms yet (POLICY_DECISIONS item 4). When it gets them, the room
-host is rebuilt from this library with SFxT's host catalog saying `pairs` (Kate's deploy).
+A private room's authority runs in its host's game (the library's `SessionServer` in that process). A public room's
+runs in the room host on the VPS, the same session server under SFxT's host catalog. Since Beta 23 a public Classic
+room may be one of pairs too (the library's `PAIR_TABLES.md`): the room host opens every public room as singles, and
+its creator's game sends one SetTeams as it enters (Create's 2v2, `netplay::CreatedRules`). The listing marks such a
+room "2v2" and Quick join passes it by. A game at a table of pairs counts at no bridge, public or private
+(`room::GameCounted`): a result names one winner and one loser, and four played. The bridge and the room host must be
+the Beta 23 ones before a player build (Kate's deploy; the bridge's migration 076 is the listing's column).
 
 ## 3. Netplay
 
@@ -214,7 +218,7 @@ four report the same result or the match ends without one.
 | Four-machine `RollbackSession`, pacing on the mean rift, link over N remotes | SFxT `netplay/` | game-agnostic layer of SFxT's core |
 | `TeamPlay` launch (four records, +0x18 = 1), the director slot map, LabBot for four slots, the 2v2 synctest | SFxT `game/`, `battle/`, `lab/` | |
 | Room match to launch (each side's two members' points), the picker's one-fighter mode at a pair table, SFxT's catalog `pairs` / `validPair`, the verifier per sender | SFxT `ember/` | |
-| Public pair tables | the room host (VPS) | Kate's deploy, after SFxT gets public rooms |
+| Public pair tables | the room host and the bridge (VPS) | Beta 23; Kate's deploy before the player build |
 | Bridge | nothing | the bridge sees match facts only |
 
 ## 5. Staging
@@ -258,7 +262,7 @@ tests plus UiRender shots compared with the base.
 - **A leave mid-match ends the game for all four** (section 2.4): a CPU or an idle slot for the dropped player would need
   their inputs agreed by the other three for every later frame.
 - **Pair tables in Arcade and King rooms**, and rotation for teams: needs a team line.
-- **Public pair tables**: the room host rebuilt with SFxT's host catalog (Kate's deploy).
+- **Public pair tables**: in since Beta 23 (2.7); the room host and the bridge are Kate's deploy.
 
 ## 8. Open, to be measured in stage 1
 
@@ -384,7 +388,8 @@ results equal.
 
 Strawn asked for tag team 2v2 (Discord 12-10, Kate seconded). Section 1's +0x18 was the Scramble word, so every pair
 battle above was Scramble. Built: `game::Lineup` (Singles, Scramble, Tag) and `ShapeOf(Lineup)`; the library's table
-rule `Rules::pairPlay` (default Scramble, so a table of pairs plays as before until its host picks Tag), carried to
+rule `Rules::pairPlay` (Scramble by default in Beta 22; since Beta 23 a table that becomes one of pairs starts at Tag,
+what the beta group plays, and Scramble is the host's choice), carried to
 the game in `LobbyData::pairPlay` and turned into the lineup by `LineupOf` (two fighters Singles, four the pair play,
 any other count refused); the Pair play row in Create and in Table options, only at a table of pairs, and the library
 refuses Tag anywhere else (`ember::PlayableRules(rules, teams)`, PAIR_TABLES.md). Create now keeps Teams (and the pair play in the table rules) with the room
@@ -426,4 +431,4 @@ one fighter each, and the table card and words for it.
 - The thermo-nuclear review's structural recommendation (one array of seats on `Table`, `teams` as a table field, a
   `TableShape` query, one hash buffer keyed by sender): the readers it found blind to partners are fixed; the fold is
   owed (PAIR_TABLES.md "Not built").
-- Public tables of pairs (Kate's room host deploy), spectators, Arcade and King pairs: section 7.
+- Spectators, Arcade and King pairs: section 7. (Public tables of pairs came with Beta 23.)
