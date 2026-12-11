@@ -48,6 +48,7 @@
 // once it has failed, to build the report.
 
 #include "BattleGame.hxx"
+#include "ConfirmedPrompts.hxx"
 
 #include <array>
 #include <cstdint>
@@ -147,6 +148,7 @@ private:
 	int nextCheck_ = 0;
 	int nextDepth_ = 0;
 	std::vector<Entry> ring_;
+	PromptGates gates_; // each gate's decisions, as the session keeps them
 	Report report_;
 	Stats stats_;
 };

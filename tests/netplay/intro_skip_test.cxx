@@ -1,7 +1,7 @@
 // The intro's skip as netplay decides it (src/netplay/IntroSkipPrompt.hxx, ConfirmedPrompts.hxx, game/battle/DemoSkips):
-// both playing machines must ask, a frame carrying this machine's ask plays on confirmed inputs only, and the prompt
-// bits never reach the game's pads. On a frame the game ignores the other machine's word may be any stale guess of
-// GGPO's; the two rules leave no frame where that guess decides.
+// both playing machines must ask, the words decide on gate frames only, a gate carrying this machine's ask plays on
+// confirmed inputs only, and the prompt bits never reach the game's pads. On a frame the game ignores the other
+// machine's word may be any stale guess of GGPO's; the rules leave no frame where that guess decides.
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
@@ -15,7 +15,9 @@ using sfxt::netplay::BattleInputs;
 using sfxt::netplay::DecidedBy;
 using sfxt::netplay::FrameInputs;
 using sfxt::netplay::IntroSkipDecision;
+using sfxt::netplay::kPromptGateFrames;
 using sfxt::netplay::kPromptSkipIntro;
+using sfxt::netplay::PromptGates;
 using sfxt::netplay::SentPrompts;
 
 namespace {
@@ -44,15 +46,38 @@ TEST_CASE("the intro's skip needs both machines' ask")
 	CHECK_EQ(kPromptSkipIntro & 0x60000000u, 0u);
 }
 
-TEST_CASE("a frame this machine asks on plays on confirmed inputs; one it does not ask on never waits")
+TEST_CASE("a gate this machine asks on plays on confirmed inputs; any other frame never waits")
 {
+	constexpr int kGate = 2 * kPromptGateFrames;
 	SentPrompts sent;
-	sent.Sent(12, kPromptSkipIntro | 0x10u); // played on frame 12 (added on 10 at delay 2)
-	sent.Sent(13, 0x10u);                     // another bit: no decision reads it
-	CHECK(sent.Deciding(12));
-	CHECK_FALSE(sent.Deciding(13));
-	CHECK_FALSE(sent.Deciding(11)); // nothing sent for it: the delay's first frames
-	CHECK_FALSE(sent.Deciding(12 + 16)); // a frame the ring has not reached reads none, not frame 12's word
+	sent.Sent(kGate, kPromptSkipIntro | 0x10u);     // played on the gate (added two frames before at delay 2)
+	sent.Sent(kGate + 1, kPromptSkipIntro);         // asks too, but no gate: it plays at once
+	sent.Sent(kGate + kPromptGateFrames, 0x10u);    // the next gate, another bit: no decision reads it
+	CHECK(sent.Deciding(kGate));
+	CHECK_FALSE(sent.Deciding(kGate + 1));
+	CHECK_FALSE(sent.Deciding(kGate + kPromptGateFrames));
+	CHECK_FALSE(sent.Deciding(kGate - kPromptGateFrames)); // nothing sent for it: the delay's first frames
+	CHECK_FALSE(sent.Deciding(kGate + 16 * kPromptGateFrames)); // a frame the ring has not reached reads none
+}
+
+TEST_CASE("every frame plays its gate's decision, also in a rollback's replay")
+{
+	const FrameInputs both = Synced(kPromptSkipIntro, kPromptSkipIntro), one = Synced(kPromptSkipIntro, 0);
+	PromptGates gates;
+	CHECK_FALSE(gates.Decide(0, one).introSkip);   // a gate: one machine asked
+	CHECK_FALSE(gates.Decide(1, both).introSkip);  // its words between gates decide nothing
+	CHECK_FALSE(gates.Decide(kPromptGateFrames - 1, both).introSkip);
+	CHECK(gates.Decide(kPromptGateFrames, both).introSkip); // the next gate: both asked
+	CHECK(gates.Decide(kPromptGateFrames + 1, one).introSkip); // its frames keep the gate's decision
+	CHECK(gates.Decide(kPromptGateFrames + 5, one).introSkip);
+	// A rollback replays from the gate's frames: each reads its own gate's decision, not the latest one's.
+	CHECK_FALSE(gates.Decide(2 * kPromptGateFrames, one).introSkip);
+	CHECK(gates.Decide(kPromptGateFrames + 7, both).introSkip);
+	// A rollback that replays the gate itself decides it again from the words it replays.
+	CHECK_FALSE(gates.Decide(kPromptGateFrames, one).introSkip);
+	CHECK_FALSE(gates.Decide(kPromptGateFrames + 1, both).introSkip);
+	// No gate decided yet for a frame (a session's frames before its first gate never happen; a fresh one) reads none.
+	CHECK_FALSE(PromptGates{}.Decide(5, both).introSkip);
 }
 
 TEST_CASE("both machines decide alike whatever GGPO guessed for an unconfirmed frame")

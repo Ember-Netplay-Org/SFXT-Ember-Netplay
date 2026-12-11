@@ -89,6 +89,9 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 		0,
 		true,
 		&kPictures,
+		// The post-match prompt answers only through its buttons' confirm: the pad's MK is B, the prompt's Back to room,
+		// and a habitual MK after the KO must not leave the room or the next game (Beta 21 feedback).
+		true,
 	},
 	// Beside the sidecar (settingsBesideModule): SFxT Ember has no installer, and each copy on one PC (the two-copy
 	// test's folders) keeps its own settings and Ember ID.

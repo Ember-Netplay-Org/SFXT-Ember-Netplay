@@ -123,7 +123,7 @@ std::optional<RollbackSession::StepResult> RollbackSession::AdvanceLive(const Sf
 		if (const std::optional<StepResult> stopped = role_->Begin(local)) return stopped;
 		run_.sent.Sent(frame + (std::max)(role_->AppliedDelay(), 0), local.prompt);
 	}
-	// A frame this machine's prompt is up on plays on real words only (ConfirmedPrompts.hxx).
+	// A gate this machine's prompt is up on plays on real words only (ConfirmedPrompts.hxx).
 	if (run_.sent.Deciding(frame) && !role_->InputsIn(frame)) {
 		run_.heldFrame = frame;
 		++run_.stats.stalls;
@@ -142,8 +142,8 @@ void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 	role_->TellInputsIgnored(ignored);
 	run_.lastInputs = synced;
 	// What the frame gives the game: the pads (zeros on an ignored frame) and the frame's decisions, a pure function of
-	// its synced prompts (ConfirmedPrompts.hxx), so a replay or a watcher that holds the frame's record plays it alike.
-	const BattleFrame played = BattleInputs(synced, ignored, DecidedBy(synced));
+	// its gate's synced prompts (ConfirmedPrompts.hxx), so a replay or a watcher that holds the frame's record plays it alike.
+	const BattleFrame played = BattleInputs(synced, ignored, run_.gates.Decide(Frame(), synced));
 	PlayResolved(played, pass);
 }
 

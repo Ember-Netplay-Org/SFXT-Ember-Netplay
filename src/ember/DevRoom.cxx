@@ -90,6 +90,9 @@ struct Plan {
 	// SFXT_DEV_HOLD=<seconds>: the first Ready waits this long after the seat (time for SFXT_DEV_EDIT's editor visit
 	// while the seat is free, and for the other copy to close the room on it).
 	unsigned holdSeconds = 0;
+	// SFXT_DEV_REMATCH=0: no Rematch over a held WIN; the copy answers nothing there, as a player who goes back to the
+	// room does (the runtime hears no Back: RematchInput.hxx), and readies again in the room. Unset: Rematch.
+	bool rematchOverWin = true;
 	// SFXT_DEV_SET=<games>: the host's table plays sets of first to that many games, so its rotation seats the queue;
 	// unset, the room's own default (no set length: the same pair stays seated).
 	std::optional<sf4e::room::SetFormat> setFormat;
@@ -174,6 +177,7 @@ std::optional<Plan> ReadPlan() {
 		if (!plan.leave) sfxt::Log("dev room: SFXT_DEV_LEAVE=%s is not <s>, seat:<s>, quit:<s>, quit-seat:<s>, or (the room's owner) kick:<s> or close:<s>: the copy stays", leave);
 	}
 	if (const char* hold = std::getenv("SFXT_DEV_HOLD")) plan.holdSeconds = static_cast<unsigned>(std::strtoul(hold, nullptr, 10));
+	if (const char* rematch = std::getenv("SFXT_DEV_REMATCH")) plan.rematchOverWin = std::strcmp(rematch, "0") != 0;
 	if (const char* set = std::getenv("SFXT_DEV_SET"); set && sf4e::room::ValidGamesToWin(std::atoi(set)))
 		plan.setFormat = static_cast<sf4e::room::SetFormat>(std::atoi(set));
 	if (const char* watch = std::getenv("SFXT_DEV_WATCH")) plan.watchFirst = std::strcmp(watch, "watch") == 0;
@@ -509,7 +513,9 @@ private:
 			++played_;
 			sfxt::Log("dev room: match %d of %d live (in place)", played_, plan_.matches);
 		}
-		if (!battle.ResultHeld() || !battle.ResultScreenShown() || played_ >= plan_.matches || rematchSentFor_ == played_) return;
+		if (!plan_.rematchOverWin || !battle.ResultHeld() || !battle.ResultScreenShown() || played_ >= plan_.matches ||
+			rematchSentFor_ == played_)
+			return;
 		rematchSentFor_ = played_;
 		commands::Ready ready;
 		ready.generation = now.session.generation;
