@@ -409,6 +409,23 @@ in every process. The laptop rows are two Proton copies at once, one of them unf
 | supers | items | laptop | 7,954 | **EQUAL** every frame | result at 7558, side 0, 2-1; floor changes 0 |
 | supers | tekken | laptop | 5,124 | **EQUAL** every frame | result at 4735, side 0, 2-0; floor changes 0 |
 
+**The camera motion's aim (2026-12-11, EMBER-207, fix/b22-desync).** The field's camera desyncs (five matches, all
+"View::Director, E12 camera", fighters equal) came with a camera motion running. Its aim: vf15 (S 0x8A0610) starts a
+motion towards a point its caller takes on a fighter (actor +0xF0; +0x100 its time, +0x104 its length), and the
+motion's first update (S 0x8A09D0) sets the eye (+0xE0) halfway from the shown camera's; S 0x8A0280 then writes both
+into the shown EmCamera (+0x64) over the blend of the other two (S 0xAF8070), and View::Director copies its view. A
+replay of Psychoblue's 9.5.1 match (format 3, 25,564 frames) played on time matched all 852 checkpoints but 25560 (the
+one the match desynced on), the same value in two runs; played with P2's inputs 3 frames late (`SFXT_DEV_REPLAY=<path>,p2:3`:
+GGPO's guesses, 2,107 rollbacks) it matched the on-time run to 25530 and differed again at 25560. The frame dumps of the
+two runs differ first at frame 25550, where the motion starts, in the aim (+0xE0..+0xF8, 1 to 60 ULP), the shown
+EmCamera's view, position and target, and View::Director's view, and nowhere else: every hashed word of both fighters
+was equal. The point comes from what no hash reads, the fighters' pose (masked as render state a resimulation does not
+reproduce). No simulation code reads the aim or the shown camera (the projectiles' camera clamp is R25's, skipped in
+netplay), and the shown camera's position and view are rebuilt every update from the two source EmCameras, the blend and
+the aim, so the masks take the aim (E12's `CameraAim` region, whole), the shown EmCamera's view (+0x10..+0x50) and
+position and target (+0x90..+0xB0), and View::Director's view (+0x10..+0x50), in both scopes. The two source
+EmCameras, the blend, the motion's time and length and the rest of the actor stay hashed.
+
 ## 8. Re-running the reduced cross-machine pass
 
 This is the pass for any new `ember/game` or product-line tip: the final pass on the finished product line runs it
@@ -480,7 +497,8 @@ has them.
 
 **5. Where the masks live.** Peers masks are in `src/game/battle/HashMasks.cxx`, each row with its reason. Their
 counts are pinned by `tests/game/hash_masks_test.cxx`. The camera rows are View::Director's projection words and
-the EmCamera lens's display and CRT sin/cos terms (section 7). The fighter tail and Motion rows hold per-machine
+the EmCamera lens's display and CRT sin/cos terms, and in both scopes the camera motion's aim and the shown view that
+carries it (section 7). The fighter tail and Motion rows hold per-machine
 words. The regions themselves (E1 to E13) are in `src/game/battle/BattleExtras.cxx`, and E9's seeds are in the `SEED`
 rows of `src/game/BattleAddresses.inc`. Every run's log ends with a `seeds: ... audits` line, which must say "the table and the scan agree" (0 absent,
 0 unlisted). Add a mask only with its reader traced in the corpus. A new mask is a code change with

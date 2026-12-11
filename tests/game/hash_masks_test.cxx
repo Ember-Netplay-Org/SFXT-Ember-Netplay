@@ -155,19 +155,26 @@ bool Same(const std::vector<ByteRange>& a, std::initializer_list<ByteRange> b) {
 	                  [](ByteRange x, ByteRange y) { return x.begin == y.begin && x.end == y.end; });
 }
 
-// The camera between peers (EMBER_DETERMINISM.md section 7): only the display's words are masked (the actor's own state
-// has no mask row); in one process nothing is.
-void TheCameraMasksOnlyTheDisplaysWords() {
+// The camera (EMBER_DETERMINISM.md section 7): between peers the display's words are masked; in both scopes the motion's
+// aim and the shown view that carries it. The actor's own state has no mask row, and the two source EmCameras' position
+// and easing are hashed in both.
+void TheCameraMasksTheDisplaysWordsAndTheAim() {
 	const auto& rows = ClassMasks(*BattleAddressesFor(ExeBuild::Steam));
 	const auto view = std::find_if(rows.begin(), rows.end(), [](const ClassMask& r) { return std::strcmp(r.name, "View::Director") == 0; });
 	CHECK(view != rows.end());
 	const std::uint32_t from = kMementoVtable.end; // a memento's vftable word is never hashed
-	CHECK(Same(Runs(Masked(view->groups, HashScope::Peers, false, from, 0x200)), {{0, 4}, {0x50, 0x54}, {0x64, 0x68}}));
-	CHECK(Same(Runs(Masked(view->groups, HashScope::Local, false, from, 0x200)), {{0, 4}}));
+	CHECK(Same(Runs(Masked(view->groups, HashScope::Peers, false, from, 0x200)), {{0, 4}, {0x10, 0x54}, {0x64, 0x68}}));
+	CHECK(Same(Runs(Masked(view->groups, HashScope::Local, false, from, 0x200)), {{0, 4}, {0x10, 0x50}}));
 	CHECK(std::none_of(RegionMasks().begin(), RegionMasks().end(), [](const RegionMask& r) { return r.kind == RegionKind::Camera; }));
+	const auto aim = RegionRow(RegionKind::CameraAim);
+	CHECK(Same(Runs(Masked(aim, HashScope::Local, false, 0, 0x20)), {{0, 0x20}}));
+	constexpr std::uint32_t kLens = 0xE0 - 0x10;
 	const auto lens = RegionRow(RegionKind::CameraLens);
-	CHECK(Same(Runs(Masked(lens, HashScope::Peers, false, 0, 0xE0 - 0x10)), {{0x40, 0x44}, {0x54, 0x58}, {0xBC, 0xCC}}));
-	CHECK(Runs(Masked(lens, HashScope::Local, false, 0, 0xE0 - 0x10)).empty());
+	CHECK(Same(Runs(Masked(lens, HashScope::Peers, false, 0, kLens)), {{0x40, 0x44}, {0x54, 0x58}, {0xBC, 0xCC}}));
+	CHECK(Runs(Masked(lens, HashScope::Local, false, 0, kLens)).empty());
+	const auto shown = RegionRow(RegionKind::ShownLens);
+	CHECK(Same(Runs(Masked(shown, HashScope::Peers, false, 0, kLens)), {{0, 0x44}, {0x54, 0x58}, {0x80, 0xA0}, {0xBC, 0xCC}}));
+	CHECK(Same(Runs(Masked(shown, HashScope::Local, false, 0, kLens)), {{0, 0x40}, {0x80, 0xA0}}));
 }
 
 // The Action holders' entries (HashMasks.cxx "the holders"), in the fighter's memento and the projectile's alike: the
@@ -264,7 +271,7 @@ int main() {
 	EveryVectorsElementGroupsHold();
 	EveryHolderListCountsBetweenPeers();
 	TheScopesDifferExactlyByThePeersOnlyGroups();
-	TheCameraMasksOnlyTheDisplaysWords();
+	TheCameraMasksTheDisplaysWordsAndTheAim();
 	EveryGroupSaysWhyAndCoversWords();
 	EveryRecordingClassHasExactlyOneRow();
 	HashedPartsMergesClipsAndSkipsTheVtable();
