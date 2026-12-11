@@ -33,23 +33,14 @@ constexpr rematch::Win RematchDecision(const FrameInputs& inputs)
 
 class RematchPrompt {
 public:
-	// One frame: its decision (made from its words, or carried by a replay) and the fighters who chose Rematch in its
-	// words. Run once the game refused a Restart (Refuse), and for the rest of a WIN whose hold let go (Over).
+	// One frame: its decision (made from its words, or carried by a replay; a hold that let go already decides Run there,
+	// PromptGates) and the fighters who chose Rematch in its words. Run once the game refused a Restart (Refuse).
 	rematch::Win Frame(rematch::Win decided, unsigned choices)
 	{
-		if (decision_ == rematch::Win::Hold && decided == rematch::Win::Run) over_ = true;
-		decision_ = refused_ || over_ ? rematch::Win::Run : decided;
+		decision_ = refused_ ? rematch::Win::Run : decided;
 		choices_ = choices;
 		return decision_;
 	}
-
-	// The prompt held this WIN and let go (a fighter left it: their time ran out, or they went back to the room): the WIN
-	// runs out as the game has it and no word decides anything more over it, so no machine sends its bits again
-	// (NetplayBattle::LocalPrompt) and none waits for another's at a gate. The same frame on every machine: it is the
-	// frames' decision. Until the next game in place (NextGame).
-	bool Over() const { return over_; }
-	// The battle's Restart started the next game: its WIN asks again.
-	void NextGame() { over_ = false; }
 
 	// The fighters who chose Rematch in a frame's synchronised prompt words: bit m machine m. What the
 	// WIN shows; nothing decides on it.
@@ -76,7 +67,6 @@ private:
 	rematch::Win decision_ = rematch::Win::Run;
 	unsigned choices_ = 0;
 	bool refused_ = false;
-	bool over_ = false;
 };
 
 } // namespace sfxt::netplay

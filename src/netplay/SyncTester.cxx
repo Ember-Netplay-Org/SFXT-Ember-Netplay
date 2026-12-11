@@ -36,21 +36,25 @@ SyncTester::SyncTester(BattleGame& game, const Config& config)
 
 // One frame, live or replayed, on the decision its gate's inputs make (ConfirmedPrompts.hxx): the intro's skip cannot
 // differ between a first play and its re-simulation because both come through here.
-void SyncTester::Play(const FrameInputs& inputs, int frame, FramePass pass)
+// False when the frame's gate is not kept (reported).
+bool SyncTester::Play(const FrameInputs& inputs, int frame, FramePass pass)
 {
-	const BattleFrame played = BattleInputs(inputs, game_.InputsIgnored(), gates_.Decide(frame, inputs));
+	const std::optional<FrameDecisions> decisions = gates_.Decide(frame, inputs);
+	if (!decisions) return Fail(Verdict::GateLost, frame, 0, "the frame's prompt gate is not kept");
+	const BattleFrame played = BattleInputs(inputs, game_.InputsIgnored(), *decisions);
 	if (pass == FramePass::Live && played.decisions.introSkip) {
 		if (stats_.firstIntroSkip < 0) stats_.firstIntroSkip = frame;
 		++stats_.introSkips;
 	}
 	game_.Advance(played, pass);
+	return true;
 }
 
 bool SyncTester::Step(const FrameInputs& inputs)
 {
 	if (report_.verdict != Verdict::Clean) return false;
 	At(frame_).inputs = inputs;
-	Play(inputs, frame_, FramePass::Live);
+	if (!Play(inputs, frame_, FramePass::Live)) return false;
 	++frame_;
 	if (!SaveFrame(frame_)) return false; // also reports a failure the Advance latched
 	if (frame_ < nextCheck_) return true;
@@ -138,8 +142,8 @@ bool SyncTester::Check(int from, int now)
 	if (config_.mispredict) {
 		if (!Restore(from, depth)) return false;
 		for (int frame = from; frame < now; ++frame) {
-			Play(Perturbed(At(frame).inputs, frame, config_.perturbSeed), frame, FramePass::Check);
-			if (!Healthy(frame, depth)) return false;
+			const FrameInputs wrong = Perturbed(At(frame).inputs, frame, config_.perturbSeed);
+			if (!Play(wrong, frame, FramePass::Check) || !Healthy(frame, depth)) return false;
 		}
 	}
 	return CheckRestore(from, depth) && CheckReplay(from, now);
@@ -162,8 +166,7 @@ bool SyncTester::CheckReplay(int from, int now)
 {
 	const int depth = now - from;
 	for (int frame = from; frame < now; ++frame) {
-		Play(At(frame).inputs, frame, FramePass::Check);
-		if (!SaveTo(ScratchSlot(), frame + 1, depth)) return false;
+		if (!Play(At(frame).inputs, frame, FramePass::Check) || !SaveTo(ScratchSlot(), frame + 1, depth)) return false;
 		++stats_.compared;
 		if (game_.HashSlot(ScratchSlot(), HashScope::Local) == At(frame + 1).hash) continue;
 		std::string detail = Differences(RingSlot(frame + 1), ScratchSlot());
@@ -198,6 +201,9 @@ FrameInputs SyncTester::Perturbed(const FrameInputs& inputs, int frame, std::uin
 		mix *= 2246822519u;
 		mix ^= mix >> 13;
 		wrong.machine[machine].pad[0] ^= static_cast<std::uint16_t>((mix >> 8) | 1u);
+		// A machine on the rematch prompt answers the other way: asked chooses, chosen lets go. The gates the stretch
+		// plays decide on those words, and the replay on the true ones decides them again (PromptGates).
+		if (wrong.machine[machine].prompt & rematch::Bits) wrong.machine[machine].prompt ^= rematch::ChoiceBit;
 	}
 	return wrong;
 }

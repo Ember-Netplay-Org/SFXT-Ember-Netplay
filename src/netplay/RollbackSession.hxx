@@ -190,6 +190,8 @@ public:
 	// The GGPO frame the game holds the state of, so the input the next Step
 	// plays. Kept after Close until the next Start.
 	int Frame() const { return run_.timeline.Held() < 0 ? 0 : run_.timeline.Held(); }
+	// A rematch hold let go at the last gate played (PromptGates::Over): this machine sends no rematch bits any more.
+	bool PromptOver() const { return run_.gates.Over(); }
 	// The last frame whose inputs are final, or -1: GGPO's last frame every
 	// machine has given; for a watcher or a replay, the last one it played; the
 	// synctest confirms none.

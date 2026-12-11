@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "ConfirmedCheckpoint.hxx"
+#include "netplay/ConfirmedPrompts.hxx"
 
 namespace sfxt::battle {
 namespace {
@@ -43,8 +44,12 @@ void InPlaceGames::Loaded(int frame) {
 	if (resultScreenFrame_ > frame) resultScreenFrame_ = -1;
 }
 
-bool InPlaceGames::RestartDue(sf4e::rematch::Win decided, unsigned choices) {
-	const sf4e::rematch::Win win = prompt_.Frame(decided, choices);
+bool InPlaceGames::RestartDue(int frame, sf4e::rematch::Win decided, unsigned choices) {
+	// The gate whose End posted the Restart decided over the last game's WIN: its frames after the Restart, the next
+	// game's first, play Run, so the next game neither holds nor ends on a decision that was not its own.
+	const bool lastGames =
+		restartPosted_ >= 0 && frame > restartPosted_ && netplay::GateOf(frame) == netplay::GateOf(restartPosted_);
+	const sf4e::rematch::Win win = prompt_.Frame(lastGames ? sf4e::rematch::Win::Run : decided, choices);
 	// The WIN is the prompt's: a Rematch both chose goes on from it at once, as SF4's does, without waiting out the WIN
 	// and the outro. Its Restart takes the WIN down, so each WIN posts one.
 	return ResultScreenUp() && win == sf4e::rematch::Win::End;
@@ -54,7 +59,6 @@ void InPlaceGames::Restarted(int frame, std::optional<game::TeamResults> teams) 
 	// The game counts the next game's result from the counters this one left: the result watch begins again, as a new
 	// match at the same table does.
 	result_.Begin(teams);
-	prompt_.NextGame();
 	restartPosted_ = frame;
 	decided_.push_back(GameRestarted{frame});
 }

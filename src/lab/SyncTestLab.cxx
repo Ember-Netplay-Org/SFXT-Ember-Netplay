@@ -35,6 +35,7 @@ const char* Describe(netplay::SyncTester::Verdict verdict) {
 	case netplay::SyncTester::Verdict::ReplayMismatch: return "a replayed frame differs";
 	case netplay::SyncTester::Verdict::RestoreMismatch: return "the restored state differs from the save";
 	case netplay::SyncTester::Verdict::GameFailure: return "the game failed";
+	case netplay::SyncTester::Verdict::GateLost: return "a prompt gate was not kept";
 	}
 	return "?";
 }

@@ -68,30 +68,33 @@ constexpr ember::BattleHud kBattleHud = {
 
 constexpr ember::ProductIdentity kSfxtEmber = {
 	{
-		"SFxT Ember",
-		"SFxT Ember",
-		"Street Fighter X Tekken",
-		kRed,
-		sf4e::ui::brand::Pixels,
-		sf4e::ui::brand::Size,
+		.productName = "SFxT Ember",
+		.shortName = "SFxT Ember",
+		.gameName = "Street Fighter X Tekken",
+		.accent = kRed,
+		.mark = sf4e::ui::brand::Pixels,
+		.markSize = sf4e::ui::brand::Size,
 		// The menu artwork (assets/brand/README.md), beside the sidecar: the shell is a surface of its own, the game's
 		// menu never shows through it. Background artwork's Static keeps it; the gallery fades the game's pictures over it.
-		L"brand/sfxt-ember-menu-background.png",
-		&kTheme,
-		&kBattleHud,
+		.menuBackdrop = L"brand/sfxt-ember-menu-background.png",
+		.theme = &kTheme,
+		.battleHud = &kBattleHud,
 		// A seat shows a fighter only where its player shared a pick: SFxT Ember has no profile main yet.
-		true,
-		false,
+		.roomFacesArePicks = true,
+		// Another fighter's Rematch over the WIN shows once the room has their Ready, as in SF4 Ember.
+		.answersFromInput = false,
 		// The bands as the game's own Battle Classes, D to Grand Master, with its emblems (SfxtRanks.hxx).
-		sfxte::ranks::kBattleClasses,
-		nullptr,
-		false,
-		0,
-		true,
-		&kPictures,
+		.rankingClasses = sfxte::ranks::kBattleClasses,
+		.rankingClassName = nullptr,
+		.rematchOnResults = false,
+		.leaveGuardSeconds = 0,
+		.mainStartsUnset = true,
+		.pictures = &kPictures,
 		// The post-match prompt answers only through its buttons' confirm: the pad's MK is B, the prompt's Back to room,
 		// and a habitual MK after the KO must not leave the room or the next game (Beta 21 feedback).
-		true,
+		.postMatchConfirmOnly = true,
+		// Automatic desync reports get a day's budget of their own beside the crash reports' (Beta 22).
+		.problemReportsPerDay = 12,
 	},
 	// Beside the sidecar (settingsBesideModule): SFxT Ember has no installer, and each copy on one PC (the two-copy
 	// test's folders) keeps its own settings and Ember ID.

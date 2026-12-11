@@ -64,20 +64,20 @@ TEST_CASE("every frame plays its gate's decision, also in a rollback's replay")
 {
 	const FrameInputs both = Synced(kPromptSkipIntro, kPromptSkipIntro), one = Synced(kPromptSkipIntro, 0);
 	PromptGates gates;
-	CHECK_FALSE(gates.Decide(0, one).introSkip);   // a gate: one machine asked
-	CHECK_FALSE(gates.Decide(1, both).introSkip);  // its words between gates decide nothing
-	CHECK_FALSE(gates.Decide(kPromptGateFrames - 1, both).introSkip);
-	CHECK(gates.Decide(kPromptGateFrames, both).introSkip); // the next gate: both asked
-	CHECK(gates.Decide(kPromptGateFrames + 1, one).introSkip); // its frames keep the gate's decision
-	CHECK(gates.Decide(kPromptGateFrames + 5, one).introSkip);
+	CHECK_FALSE(gates.Decide(0, one)->introSkip);   // a gate: one machine asked
+	CHECK_FALSE(gates.Decide(1, both)->introSkip);  // its words between gates decide nothing
+	CHECK_FALSE(gates.Decide(kPromptGateFrames - 1, both)->introSkip);
+	CHECK(gates.Decide(kPromptGateFrames, both)->introSkip); // the next gate: both asked
+	CHECK(gates.Decide(kPromptGateFrames + 1, one)->introSkip); // its frames keep the gate's decision
+	CHECK(gates.Decide(kPromptGateFrames + 5, one)->introSkip);
 	// A rollback replays from the gate's frames: each reads its own gate's decision, not the latest one's.
-	CHECK_FALSE(gates.Decide(2 * kPromptGateFrames, one).introSkip);
-	CHECK(gates.Decide(kPromptGateFrames + 7, both).introSkip);
+	CHECK_FALSE(gates.Decide(2 * kPromptGateFrames, one)->introSkip);
+	CHECK(gates.Decide(kPromptGateFrames + 7, both)->introSkip);
 	// A rollback that replays the gate itself decides it again from the words it replays.
-	CHECK_FALSE(gates.Decide(kPromptGateFrames, one).introSkip);
-	CHECK_FALSE(gates.Decide(kPromptGateFrames + 1, both).introSkip);
-	// No gate decided yet for a frame (a session's frames before its first gate never happen; a fresh one) reads none.
-	CHECK_FALSE(PromptGates{}.Decide(5, both).introSkip);
+	CHECK_FALSE(gates.Decide(kPromptGateFrames, one)->introSkip);
+	CHECK_FALSE(gates.Decide(kPromptGateFrames + 1, both)->introSkip);
+	// A frame whose gate was never decided (a session starts on gate 0, so this never happens) is lost, not played Run.
+	CHECK_FALSE(PromptGates{}.Decide(5, both).has_value());
 }
 
 TEST_CASE("both machines decide alike whatever GGPO guessed for an unconfirmed frame")

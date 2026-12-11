@@ -69,7 +69,7 @@ public:
 	struct Config {
 		int distance = kMaxDistance;      // 0 (no checks) .. kMaxDistance; outside it is clamped
 		std::uint32_t scheduleSeed = 0;   // 0: a check every `distance` frames; else random spacing and depth
-		bool mispredict = false;          // replay once with perturbed inputs before each true replay
+		bool mispredict = false;          // replay once with perturbed inputs (pads, rematch answers) before each true replay
 		std::uint32_t perturbSeed = 1;    // which wrong inputs the perturbed replay plays
 		bool compareImages = false;       // also compare the restored image, not only its hash
 		// Also go back to frames that ignore the inputs but the game can load (BattleGame::Loadable: KOs, slow motion,
@@ -82,6 +82,7 @@ public:
 		ReplayMismatch,  // a replayed frame hashes differently from its first play
 		RestoreMismatch, // the restored state is not what was saved
 		GameFailure,     // the game refused a save or load, or latched a StateFailure
+		GateLost,        // a frame's prompt gate was not kept (PromptGates::Decide)
 	};
 
 	struct Report {
@@ -132,7 +133,7 @@ private:
 	int OldestRestorable(int now, int depth);
 	void ScheduleNextCheck();
 	int Random(int from, int to); // inclusive
-	void Play(const FrameInputs& inputs, int frame, FramePass pass);
+	bool Play(const FrameInputs& inputs, int frame, FramePass pass);
 	bool Check(int from, int now);
 	bool CheckRestore(int from, int depth);
 	bool CheckReplay(int from, int now);

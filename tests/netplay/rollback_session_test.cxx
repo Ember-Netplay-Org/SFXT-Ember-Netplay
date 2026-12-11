@@ -26,6 +26,9 @@
 //   rematch          the rematch prompt over ignored frames, the two choices made
 //                    apart: both games hold and end on the same frames (gates),
 //                    with equal checkpoints and records.
+//   letsgo           both players on the prompt, then P2's time runs out: both
+//                    sessions call the hold over on the same gate, decide Run
+//                    from then on, and neither machine sends its bits again.
 //   slowprompt       both players on the prompt for 300 frames over a link of
 //                    100 ms each way: the machines wait only at the prompt's
 //                    gates, not on every frame.
@@ -302,6 +305,36 @@ void DecidesTheRematchTogether()
 		static_cast<unsigned long long>(pair.sessions[1].GetStats().stalls));
 }
 
+// A hold that lets go, between two machines: both on the prompt from frame 5, then P2's time runs out at frame 70 (its
+// bits stop), and from 130 it would be asked again. Each machine's word is NetplayBattle::LocalPrompt's: no bits once its
+// session says the hold is over (PromptOver). Both hold from the same gate, let go on the same gate (the first P2's
+// silence is played on), call it over there, and decide Run to the end, so P2's later ask is never sent.
+void LetsGoOfTheHoldTogether()
+{
+	constexpr int kDelay = 2;
+	static constexpr int kTimedOut = 70, kAsksAgain = 130;
+	constexpr int kFrames = GateFrom(kAsksAgain + kDelay) + 60;
+	SessionPair pair(kCleanLink, kDelay, kDelay);
+	pair.promptBits = [&pair](int side, int frame) -> std::uint32_t {
+		if (pair.sessions[side].PromptOver() || frame < 5) return 0;
+		return side == 1 && frame >= kTimedOut && frame < kAsksAgain ? 0 : sf4e::rematch::AskingBit;
+	};
+	pair.Synchronize();
+	CHECK(pair.RunTo(kFrames, std::chrono::seconds(20)));
+	CHECK(!pair.sessions[0].Failed() && !pair.sessions[1].Failed());
+	const MockBattle::Decided holds = pair.games[0].RematchHolds();
+	CHECK_EQ(holds.first, GateFrom(5 + kDelay));
+	CHECK_EQ(holds.live, GateFrom(kTimedOut + kDelay) - GateFrom(5 + kDelay));
+	CHECK(pair.games[1].RematchHolds() == holds);
+	CHECK_EQ(pair.games[0].RematchEnds().live, 0);
+	CHECK(pair.sessions[0].PromptOver() && pair.sessions[1].PromptOver());
+	CHECK(pair.Settle(kFrames));
+	CHECK(pair.checkpoints[0] == pair.checkpoints[1]);
+	CHECK(pair.inputs[0] == pair.inputs[1]);
+	std::printf("lets go: held from frame %d (%d frames) on both, over from %d\n", holds.first, holds.live,
+		GateFrom(kTimedOut + kDelay));
+}
+
 // Both players on the prompt for 300 frames over a link whose one-way time (100 ms) is far over the input delay (2
 // frames). The pair ticks every 4 ms, so GGPO's prediction window (8 frames past the last confirmed) alone keeps it near
 // (8 + 2) frames per 100 ms: about 3.3 s for these frames. Before the gates (Beta 18 to 21) every prompt frame also waited
@@ -368,6 +401,7 @@ int main(int argc, char** argv)
 	else if (!std::strcmp(which, "disconnect")) LosesThePeer();
 	else if (!std::strcmp(which, "intro")) SkipsTheIntroTogether();
 	else if (!std::strcmp(which, "rematch")) DecidesTheRematchTogether();
+	else if (!std::strcmp(which, "letsgo")) LetsGoOfTheHoldTogether();
 	else if (!std::strcmp(which, "slowprompt")) WaitsOnlyAtThePromptsGates();
 	else if (!std::strcmp(which, "synctest")) PassesGgposSyncTest();
 	else CHECK(!"unknown case");

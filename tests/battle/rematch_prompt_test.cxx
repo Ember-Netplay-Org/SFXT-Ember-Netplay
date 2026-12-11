@@ -100,23 +100,38 @@ void ARefusedRestartRunsFromThenOn() {
 	CHECK_EQ(prompt.Choices(), 3u);
 }
 
-// A hold that lets go (a fighter left the prompt: their time ran out, or they went back to the room) ends the prompt for
-// this WIN: the rest of it runs, whatever words come later, and Over tells the machines to send no more bits. The next
-// game's WIN asks again.
+// A hold that lets go (a fighter left the prompt: their time ran out, or they went back to the room) is over
+// (PromptGates): the gate that decides Run after a gate that held, and every gate after it, decides Run whatever its
+// words, and Over tells the machines to send no more bits. A rollback's replay of a gate reads its over from the gate
+// before it, as its first play did, so the replay undoes an over its real words do not make.
 void AHoldThatLetsGoIsOver() {
-	RematchPrompt prompt;
-	CHECK_EQ(Frame(prompt, rematch::AskingBit, 0), rematch::Win::Run); // not every prompt open yet: not over
-	CHECK_FALSE(prompt.Over());
-	CHECK_EQ(Frame(prompt, rematch::AskingBit, rematch::AskingBit), rematch::Win::Hold);
-	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, 0), rematch::Win::Run);
-	CHECK(prompt.Over());
-	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::Run);
-	CHECK_FALSE(prompt.Holding());
-	prompt.NextGame();
-	CHECK_FALSE(prompt.Over());
-	CHECK_EQ(Frame(prompt, rematch::AskingBit, rematch::AskingBit), rematch::Win::Hold);
-	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::End); // a hold that ends is not over
-	CHECK_FALSE(prompt.Over());
+	constexpr int kGate = sfxt::netplay::kPromptGateFrames;
+	sfxt::netplay::PromptGates gates;
+	const auto at = [&](int frame, unsigned machine0, unsigned machine1) {
+		return gates.Decide(frame, Words(machine0, machine1))->rematch;
+	};
+	CHECK_EQ(at(0, rematch::AskingBit, 0), rematch::Win::Run); // not every prompt open yet: not over
+	CHECK_FALSE(gates.Over());
+	CHECK_EQ(at(kGate, rematch::AskingBit, rematch::AskingBit), rematch::Win::Hold);
+	CHECK_EQ(at(2 * kGate, rematch::ChoiceBit, 0), rematch::Win::Run);
+	CHECK(gates.Over());
+	CHECK_EQ(at(2 * kGate + 1, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::Run); // its frames
+	CHECK_EQ(at(3 * kGate, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::Run);     // and every gate after it
+	CHECK(gates.Over());
+	// A rollback replays gate 2 with the word that came for real (the other still on the prompt): not over from it on.
+	CHECK_EQ(at(2 * kGate, rematch::ChoiceBit, rematch::AskingBit), rematch::Win::Hold);
+	CHECK_FALSE(gates.Over());
+	CHECK_EQ(at(3 * kGate, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::End); // a hold that ends is not over
+	CHECK_FALSE(gates.Over());
+}
+
+// A frame whose gate is not kept cannot be decided: the session fails rather than playing Run.
+void AFrameWithoutItsGateIsLost() {
+	sfxt::netplay::PromptGates gates;
+	CHECK_FALSE(gates.Decide(5, Words(0, 0)).has_value());                                   // no gate 0 yet
+	CHECK_FALSE(gates.Decide(sfxt::netplay::kPromptGateFrames, Words(0, 0)).has_value());    // gate 1 without gate 0
+	CHECK(gates.Decide(0, Words(0, 0)).has_value());
+	CHECK_FALSE(gates.Decide(3 * sfxt::netplay::kPromptGateFrames - 1, Words(0, 0)).has_value()); // gate 2 never decided
 }
 
 // The bits ride beside the pads and never reach the game: a frame is shaped once, its prompts kept beside the pads it
@@ -146,6 +161,7 @@ TEST_CASE("the rematch prompt keeps the frame's decision")
 	ARecordedDecisionIsKept();
 	ARefusedRestartRunsFromThenOn();
 	AHoldThatLetsGoIsOver();
+	AFrameWithoutItsGateIsLost();
 }
 
 TEST_CASE("the prompt bits travel beside the game's inputs")

@@ -34,6 +34,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace sfxt::netplay {
 
@@ -42,6 +43,9 @@ constexpr std::uint32_t kDecidingPromptBits = kPromptSkipIntro | rematch::Bits;
 
 // A gate every half second of frames: an answer waits at most this long, and a slow link's wait comes twice a second.
 constexpr int kPromptGateFrames = 30;
+// A word is played its input delay after it is sent, so a word sent once a gate's decision is known lands before the
+// next gate: after a hold lets go (PromptGates::Over) no later gate reads a bit sent before the machine knew.
+static_assert(sf4e::InputDelayWireCeiling < kPromptGateFrames, "the input delay stays under a gate's frames");
 
 // Whether the prompts' words decide on `frame`, and the gate whose decision `frame` plays.
 constexpr bool PromptGate(int frame) { return frame % kPromptGateFrames == 0; }
@@ -53,30 +57,65 @@ constexpr FrameDecisions DecidedBy(const FrameInputs& inputs) { return {IntroSki
 
 // Each frame's decisions: a gate's from its words (DecidedBy), every other frame's its gate's. A rollback's replay of a
 // gate decides it again from the words it replays; a frame after it reads its own gate's, whichever frames were played
-// since. Keyed by the gate, so the answer for a frame is a function of that gate's words alone.
+// since. Keyed by the gate, so the answer for a frame is a function of the gates' words alone.
+//
+// A rematch hold that lets go is over (a fighter left the prompt: their time ran out, or they went back to the room): a
+// gate that decides Run after a gate that decided Hold, and every gate after it, decides Run, whatever its words, and no
+// machine sends its bits again (NetplayBattle::LocalPrompt reads Over), so no gate waits on them. Kept in the gates'
+// entries, each from the gate before it, so a replay of a gate reads its over as it first did. Over lasts for the rest
+// of the battle: a held WIN that let go is never followed by a game in place (only End restarts in place).
 class PromptGates {
 public:
-	// The decisions frame `frame` plays with, given its synchronised words. Frames come in the session's order (a gate
-	// before the frames that follow it, also in a rollback's replay).
-	FrameDecisions Decide(int frame, const FrameInputs& synced)
+	// The ring keeps two gates past the oldest frame a load reaches (GameBattle.cxx asserts it against
+	// game::kRollbackReach): a replayed gate reads the gate before it.
+	static constexpr int kGates = 4;
+	static constexpr int kFramesPastReach = (kGates - 2) * kPromptGateFrames;
+
+	// The decisions frame `frame` plays with, given its synchronised words; none when its gate, or the gate a gate is
+	// decided after, is not kept: a frame the session cannot decide, which fails it. Frames come in the session's order
+	// from frame 0 (a gate before the frames that follow it, also in a rollback's replay).
+	std::optional<FrameDecisions> Decide(int frame, const FrameInputs& synced)
 	{
-		Entry& entry = ring_[Slot(GateOf(frame))];
-		if (PromptGate(frame)) entry = {frame, DecidedBy(synced)};
-		return entry.gate == GateOf(frame) ? entry.decisions : FrameDecisions{};
+		const int gate = GateOf(frame);
+		Entry& entry = ring_[Slot(gate)];
+		if (PromptGate(frame)) {
+			static constexpr Entry kNothingHeld{}; // what the session's first gate is decided after
+			const Entry* before = gate == 0 ? &kNothingHeld : Kept(gate - kPromptGateFrames);
+			if (!before) return std::nullopt;
+			FrameDecisions decided = DecidedBy(synced);
+			const bool letGo = before->decisions.rematch == rematch::Win::Hold && decided.rematch == rematch::Win::Run;
+			const bool over = before->over || letGo;
+			if (over) decided.rematch = rematch::Win::Run;
+			entry = {gate, decided, over};
+			lastGate_ = gate;
+		}
+		if (entry.gate != gate) return std::nullopt;
+		return entry.decisions;
+	}
+
+	// The last gate decided ended a rematch hold that let go: this machine sends no rematch bits any more.
+	bool Over() const
+	{
+		const Entry* last = lastGate_ < 0 ? nullptr : Kept(lastGate_);
+		return last && last->over;
 	}
 
 private:
-	// A rollback reaches back a few frames (GGPO's prediction window), never past the gate before the last one.
-	static constexpr int kGates = 4;
-
 	struct Entry {
 		int gate = -1;
 		FrameDecisions decisions;
+		bool over = false;
 	};
 
 	static std::size_t Slot(int gate) { return static_cast<std::size_t>(gate / kPromptGateFrames % kGates); }
+	const Entry* Kept(int gate) const
+	{
+		const Entry& entry = ring_[Slot(gate)];
+		return entry.gate == gate ? &entry : nullptr;
+	}
 
 	std::array<Entry, kGates> ring_{};
+	int lastGate_ = -1;
 };
 
 // This machine's prompt words by the frame they are played on, for the frames GGPO's input delay keeps ahead.
