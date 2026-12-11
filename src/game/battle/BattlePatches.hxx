@@ -12,7 +12,7 @@
 //        the same reason as R22: the first update's reset writes the same value.
 //   R25  the projectile camera clamp skipped (a CodePatch in Projectile SuspendState's update): a resim leaves the camera
 //        a few ULP off, so a projectile at its bound died a frame apart on two machines. Applied for a netplay battle and
-//        reverted after it, so offline battles keep the game's own rule.
+//        reverted after it, so offline battles keep the game's own rule. Without its site there is no netplay.
 //   R39  the game's end-of-battle save held while frames can still be replayed (its save thread serialised records a
 //        rollback was rewriting: SaveError, the battle torn down), started once the result is final or the battle's
 //        netplay ends.
@@ -42,7 +42,7 @@ namespace sfxt::game {
 
 // What the patches did in one netplay battle, for its end line.
 struct PatchesReport {
-	bool cameraPatched = false;     // R25 took (false: its site was not found, or the bytes there were not the game's)
+	bool cameraPatched = false;     // R25 took (false: the bytes at its site changed after install, or the write failed)
 	unsigned itemsZeroed = 0;       // R22, since the battle began
 	bool saveHeld = false;          // R39: the game asked to save while the result was open
 	std::optional<std::uint32_t> seedBase; // R19: the fighters' seed base at MatchStart (none: no MatchStart in netplay)
@@ -56,8 +56,9 @@ public:
 	BattlePatches& operator=(const BattlePatches&) = delete;
 
 	// The four hooks (item and attack holder constructors, save request, match seed) and the camera site, for the exe image at `image`.
-	// False when the camera site is not found once in its function (the battle then keeps the game's clamp: logged by the
-	// caller, never fatal). One owner per process: the hooks reach it through one static.
+	// False when the camera site is not found once in its function: the caller then refuses netplay (battle/BattleStack),
+	// since the game's clamp reads the camera, which the hash does not hold whole (HashMasks.cxx, the camera's aim). One
+	// owner per process: the hooks reach it through one static.
 	bool InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 
 	// Called after the game's MatchStart of every match, netplay or not (set once, before the first battle).

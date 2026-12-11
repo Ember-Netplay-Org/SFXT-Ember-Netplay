@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace sfxte {
 
@@ -25,20 +26,21 @@ struct DevReplayChoice {
 	sfxt::netplay::LateSide late; // on time unless the switch names a late side
 };
 
-// The switch's value read, or none when it is empty or its late part is not p1:<n> / p2:<n> (the range is the seat's to
-// refuse).
-std::optional<DevReplayChoice> ReadDevReplay(std::string_view value)
+// The switch's value read, or why it cannot be. The part after the last comma names the late side, so a path with a comma
+// in it is given with one after it (",p2:0": on time). The range is the seat's to refuse.
+std::variant<DevReplayChoice, std::string> ReadDevReplay(std::string_view value)
 {
-	if (value.empty()) return std::nullopt;
 	const std::size_t comma = value.rfind(',');
 	if (comma == std::string_view::npos) return DevReplayChoice{std::string(value), {}};
 	// ",p<side>:<frames>"
 	const std::string_view late = value.substr(comma + 1);
-	if (late.size() < 4 || late[0] != 'p' || (late[1] != '1' && late[1] != '2') || late[2] != ':') return std::nullopt;
+	const std::string notLate = "the part after the last comma, \"" + std::string(late) +
+	                            "\", is not p1:<n> or p2:<n> (a path with a comma takes one after it: ,p2:0 plays on time)";
+	if (late.size() < 4 || late[0] != 'p' || (late[1] != '1' && late[1] != '2') || late[2] != ':') return notLate;
 	int frames = 0;
 	const std::string_view count = late.substr(3);
 	const auto [end, error] = std::from_chars(count.data(), count.data() + count.size(), frames);
-	if (error != std::errc{} || end != count.data() + count.size()) return std::nullopt;
+	if (error != std::errc{} || end != count.data() + count.size()) return notLate;
 	return DevReplayChoice{std::string(value.substr(0, comma)), sfxt::netplay::LateSide{late[1] - '1', frames}};
 }
 
@@ -47,15 +49,16 @@ std::optional<DevReplayChoice> ReadDevReplay(std::string_view value)
 void TickDevReplay()
 {
 	static const char* setting = std::getenv("SFXT_DEV_REPLAY");
-	static const std::optional<DevReplayChoice> choice = ReadDevReplay(setting ? setting : "");
+	static const std::variant<DevReplayChoice, std::string> read = ReadDevReplay(setting ? setting : "");
 	enum class Step { Start, Playing, Done };
 	static Step step = setting && *setting ? Step::Start : Step::Done;
 	if (step == Step::Done) return;
-	if (!choice) {
-		sfxt::Log("dev replay: SFXT_DEV_REPLAY=%s is not <path>[,p1:<n>|,p2:<n>]: nothing played", setting);
+	if (const std::string* why = std::get_if<std::string>(&read)) {
+		sfxt::Log("dev replay: SFXT_DEV_REPLAY=%s is not <path>[,p1:<n>|,p2:<n>]: %s; nothing played", setting, why->c_str());
 		step = Step::Done;
 		return;
 	}
+	const DevReplayChoice* choice = &std::get<DevReplayChoice>(read);
 	ReplayPlayback& playback = RoomBattles().Playback();
 	if (step == Step::Playing) {
 		if (const std::optional<ReplayPlayback::Played> played = playback.TakePlayed()) {

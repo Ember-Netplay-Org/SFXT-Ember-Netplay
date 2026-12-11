@@ -39,7 +39,8 @@ def _read(repo, rel):
 class Constants:
     """Every constexpr constant a C++ source defines, evaluated the way the compiler would for the forms this code uses:
     integer literals (with u/l suffixes), references to constants defined before, + - * << | and parentheses, brace
-    initialisers ({b, e} ranges, arrays of numbers or of ranges, std::array), and string literals. One reader for every
+    initialisers ({b, e} ranges, arrays of numbers or of ranges, std::array), string literals, and scoped enumerators
+    (RegionKind::Camera reads as the string "Camera"). One reader for every
     number the checker takes from the code; a constant it cannot evaluate is an error when it is asked for, never a
     silent default."""
 
@@ -64,6 +65,7 @@ class Constants:
         if expr.startswith('"'):
             return "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', expr))
         e = re.sub(r"\b(0x[0-9A-Fa-f]+|\d+)[uUlL]+\b", r"\1", expr).replace("{", "[").replace("}", "]")
+        e = re.sub(r"\b[A-Z]\w*::(\w+)\b", r'"\1"', e)
         return _evaluate(ast.parse(e, mode="eval").body, self.values)
 
     def __getitem__(self, name):
@@ -99,7 +101,7 @@ _BINARY = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: l
 
 
 def _evaluate(node, names):
-    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, str)):
         return node.value
     if isinstance(node, ast.Name):
         return names[node.id]
@@ -163,9 +165,9 @@ def extras(repo):
     for name in ("kScene", "kPending"):
         add("E10", machine, flow[name], flow[name] + 4)
     add("E10", machine, flow["kRequest"], flow["kRequest"] + 0x1C)  # the scene request's std::string (0x1C bytes)
-    for b, e in cx["kCameraState"]:
+    for (b, e), _kind in cx["kCameraState"]:  # the kind only picks the region's masks (the motion's aim: CameraAim)
         add("E12", camera, b, e)
-    for at in cx["kEmCameras"]:
+    for at, _kind in cx["kEmCameras"]:
         add("E12", "%s->+0x%X" % (camera, at), *cx.range("kEmCamera"))
     unique = _class_family(cx["kUniqueControlName"], cx["kBattleCharaDetail"])
     add("E13", unique, *cx.range("kUniqueSound"))

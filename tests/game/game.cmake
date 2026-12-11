@@ -2,6 +2,9 @@
 # synthetic memory, with no game. Rung R0 of docs/design/EMBER_ROLLBACK_CORE.md section 7 is tools/check_addresses.py,
 # which checks the real tables against the real exes.
 sfxt_add_unit_test(NAME SfxtGameCodePatch LABELS unit SOURCES code_patch_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
+# R25 (game/battle/BattlePatches): the projectile camera clamp's site found at install (netplay is refused without it),
+# jumped over for a netplay battle and put back after it.
+sfxt_add_unit_test(NAME SfxtGameBattlePatches LABELS unit SOURCES battle_patches_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
 sfxt_add_unit_test(NAME SfxtGameHookSet LABELS unit SOURCES hook_set_test.cxx LIBS sfxt_game STD 20 TIMEOUT 30)
 sfxt_add_unit_test(NAME SfxtGameBattleAddresses LABELS unit SOURCES battle_addresses_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
 sfxt_add_unit_test(NAME SfxtGameBattleDriver LABELS unit SOURCES battle_driver_test.cxx LIBS sfxt_game STD 20 TIMEOUT 30)

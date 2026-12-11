@@ -167,6 +167,20 @@
 "part": "E12",
 "owner": "XG::SFTK::Battle::Camera::Detail::Actor",
 "begin": 176,
+"end": 224,
+"kind": "saved"
+},
+{
+"part": "E12",
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor",
+"begin": 224,
+"end": 256,
+"kind": "saved"
+},
+{
+"part": "E12",
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor",
+"begin": 256,
 "end": 296,
 "kind": "saved"
 },
@@ -767,6 +781,16 @@
 }
 ],
 "XG::SFTK::Battle::View::Director": [
+{
+"scope": "Both",
+"when": "Always",
+"ranges": [
+[
+16,
+80
+]
+]
+},
 {
 "scope": "PeersOnly",
 "when": "Always",
@@ -31629,7 +31653,7 @@
 ],
 "memento": "yes",
 "extra": "",
-"hashed": "L+P",
+"hashed": "no",
 "coverage": "covered",
 "pointer": false,
 "readers": []
