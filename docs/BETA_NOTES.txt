@@ -1,31 +1,21 @@
-SFxT Ember Netplay Beta 22 (1.0.0-beta.22) - notes for the beta group
+SFxT Ember Netplay Beta 23 (1.0.0-beta.23) - notes for the beta group
 =====================================================================
 
-Beta 22 follows Beta 21 and replaces it. Beta 21 offers it by itself (Home, News: Update). Rooms of Beta 21 and
-Beta 22 do not meet: everyone moves to Beta 22.
+Beta 23 follows Beta 22 and replaces it. Beta 22 offers it by itself (Home, News: Update). Rooms of Beta 22 and
+Beta 23 do not meet: everyone moves to Beta 23.
 
-New in Beta 22
-- 2v2 Tag: a table of pairs now plays Tag (one fighter of each team on screen, the partner tags in) as well as
-  Scramble (all four on screen). The host chooses it in the table's 2v2 play row, in Create or in Table options.
-  Scramble stays the default.
-- No more slow motion before and after the fight on long links (worst at 2v2). The intro and the WIN used to wait for
-  every PC on every frame, so they played at half speed or less under "Waiting for opponent"; now they wait at most
-  twice a second.
-- Rematch at a table of pairs: all four get the Rematch prompt, and when all four choose it the next game starts in
-  place. A player who chose Rematch no longer keeps their game waiting after the others have left, so nobody is left
-  on the WIN or on a loading screen while the rest are back in the room, and a Rematch no longer fails with "Your
-  Ready did not go through" when a partner did not answer.
-- The Rematch panel answers only with the confirm button on the option you chose: a habitual MK (or any other single
-  press) after the KO no longer sends you back to the room.
-- Create room remembers Teams (1v1 or 2v2) and 2v2 play for next time.
-- A room with no set length: the panel after each game names who is in the room waiting to play ("In the room, not
-  playing: ..."), so the pair at the table sees someone came in.
-- Add friend says why a player has no friend code to add: they have not connected friends in this game yet, or they
-  appear offline.
-- Crash reports and desync reports each have their own daily limit, so a run of desync reports no longer stops a crash
-  report from being sent (and the reverse).
-- Fixed the camera desync late in long sets: when the camera swung to a fighter, a rollback could leave its aim a hair
-  off on one PC, which counted as a desync though the fight was the same on both.
+New in Beta 23
+- 2v2 in public rooms: Create room's Teams row offers 2v2 for a public room as well as a private one. A public room of
+  pairs carries a 2v2 mark in the room list. Quick join still takes you to 1v1 rooms. A 2v2 game does not count for
+  rating or points, in a public room or a private one.
+- Tag is the 2v2 default: a room turned to 2v2 plays Tag (one fighter of each team on screen, the partner tags in)
+  unless the host chooses Scramble in the 2v2 play row. A 2v2 Scramble room you saved in Beta 22 opens at Tag once;
+  choose Scramble again and Create room keeps it.
+- The whole team on the fighter board: the Team pane beside the board now has each fighter's Costume, Colours and Gems
+  under their name, and the Stage. Left and Right change a row where you are; Select on Gems shows every set, Select on
+  Stage shows the stages, and both come back to the board. "Team and stage" is still there, with Customize colours and
+  the stage's floor.
+- Gems in Table options: a Gems row between Appearance and Stage opens your gem sets. The room bar's Gems button stays.
 
 What is in it
 - Rollback netplay: a match is the game's own Versus, both teams, costumes and colours, the stage and its floors,
@@ -37,7 +27,7 @@ What is in it
   floor you choose.
 - Training: Home's Training row, the dummy's team, Ember's lab (F6 controls, F7 record, F8 play, F5 hides the meter),
   and waiting in Training while you sit at a room's table.
-- 2v2 in private rooms (Create room, Teams 2v2): four players, two to a team, Scramble or Tag.
+- 2v2 in public and private rooms (Create room, Teams 2v2): four players, two to a team, Tag or Scramble.
 - Rematch in place at a table with Instant rematch on: everyone at the table chooses Rematch over the WIN, and the next
   game starts in the same battle (same fighters, costumes, colours, gems and stage) with no trip to the main menu. A
   Rematch with a changed pick (an Ultra changed on the prompt) or a Random pick leaves and loads the next game from the
@@ -49,7 +39,8 @@ What we would like you to try
 - The picker, the costume pictures, the room screens at your resolution, and pads of every kind.
 - Training while you wait for an opponent.
 - Gems in rooms, Watch on a busy table, and Home > Replays after a few matches.
-- 2v2 with four PCs, Scramble and Tag, with Rematch over the WIN, near and far.
+- 2v2 with four PCs in a public room, Tag and Scramble, with Rematch over the WIN, near and far.
+- Making your team (costumes, colours, gems, stage) from the fighter board alone, with a pad and with a mouse.
 
 Known limits
 - The game: the Community "Complete PC Fix" v1.2 only (see README.txt, INSTALL).
