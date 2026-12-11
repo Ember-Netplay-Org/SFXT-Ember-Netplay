@@ -292,7 +292,8 @@ void ATableOfPairsLaunchesEachMembersPoint() {
 	picks::SeatTeam partner1;
 	partner1.team.point = {roster::FighterIdOf("NIN"), 1, static_cast<int>(Colour::Second)};
 	partner1.team.partner = {roster::FighterIdOf("KAZ"), 0, static_cast<int>(Colour::Own)};
-	match.lineup = sfxt::game::Lineup::Tag;
+	match.fighters = 4;
+	match.pairPlay = sf4e::room::PairPlay::Tag;
 	match.picks[2] = picks::ToPick(partner0.team);
 	match.picks[3] = picks::ToPick(partner1.team);
 	match.payloads[2] = picks::ToPayload(partner0);
@@ -314,17 +315,34 @@ void ATableOfPairsLaunchesEachMembersPoint() {
 	CHECK(LaunchOf(BattleLaunchFromRoom(Match())).lineup == sfxt::game::Lineup::Singles);
 	// Scramble plays the same four picks the same way: only the lineup differs.
 	match.payloads[3] = picks::ToPayload(partner1);
-	match.lineup = sfxt::game::Lineup::Scramble;
+	match.pairPlay = sf4e::room::PairPlay::Scramble;
 	CHECK(LaunchOf(BattleLaunchFromRoom(match)).lineup == sfxt::game::Lineup::Scramble);
 	CHECK_EQ(Text(LaunchOf(BattleLaunchFromRoom(match)).teams[1].partner.code), std::string("NIN"));
 }
 
-// The table's pair play makes the lineup of a match of four; a match of two is Singles whatever the rule says.
+// The table's pair play makes the lineup of a match of four; a match of two is Singles whatever the rule says; any
+// other count is no match the game plays, refused rather than played as singles. PairPlayOf is the way back.
 void ThePairPlayIsTheLineup() {
-	CHECK(LineupOf(2, sf4e::room::PairPlay::Scramble) == sfxt::game::Lineup::Singles);
-	CHECK(LineupOf(2, sf4e::room::PairPlay::Tag) == sfxt::game::Lineup::Singles);
-	CHECK(LineupOf(4, sf4e::room::PairPlay::Scramble) == sfxt::game::Lineup::Scramble);
-	CHECK(LineupOf(4, sf4e::room::PairPlay::Tag) == sfxt::game::Lineup::Tag);
+	using sf4e::room::PairPlay;
+	using sfxt::game::Lineup;
+	for (const PairPlay play : {PairPlay::Scramble, PairPlay::Tag}) {
+		const auto two = LineupOf(2, play);
+		CHECK(std::holds_alternative<Lineup>(two) && std::get<Lineup>(two) == Lineup::Singles);
+		for (const int odd : {0, 1, 3, 5, 6}) {
+			const auto refused = LineupOf(odd, play);
+			CHECK(std::holds_alternative<LaunchRefused>(refused));
+			if (const auto* why = std::get_if<LaunchRefused>(&refused))
+				CHECK(why->reason == ember::game::EntryRefusal::UnsupportedMatch);
+		}
+	}
+	const auto scramble = LineupOf(4, PairPlay::Scramble), tag = LineupOf(4, PairPlay::Tag);
+	CHECK(std::holds_alternative<Lineup>(scramble) && std::get<Lineup>(scramble) == Lineup::Scramble);
+	CHECK(std::holds_alternative<Lineup>(tag) && std::get<Lineup>(tag) == Lineup::Tag);
+	CHECK(PairPlayOf(Lineup::Tag) == PairPlay::Tag && PairPlayOf(Lineup::Scramble) == PairPlay::Scramble);
+	// A room's match of three fighters launches nothing.
+	RoomMatch three = Match();
+	three.fighters = 3;
+	CHECK(Refusal(three) == ember::game::EntryRefusal::UnsupportedMatch);
 }
 
 // All floors (the game's own default): the battle starts on floor 0 and the floor-change gate is set; a fixed floor starts

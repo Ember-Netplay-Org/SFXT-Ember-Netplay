@@ -149,7 +149,7 @@ FakeSetting BuildOn(const Machine& m, std::optional<Lineup> launched) {
 	Put<int>(d, 0x04, kCpu[m.cpuIndex]);
 	Put<int>(d, 0x08, kRounds[m.roundsIndex]);
 	Put<int>(d, 0x0C, kTimer[m.timerIndex]);
-	const int teamMode = launched ? ShapeOf(*launched).teamModeIndex : m.teamMode;
+	const int teamMode = launched ? ShapeOf(*launched).scramble : m.teamMode;
 	Put<int>(d, 0x18, kTeamTable[teamMode] == 1);
 	Put<std::uint32_t>(d, 0x70, m.clockSeed);
 	// Group 7 from ScreenSettings and the window.
@@ -261,7 +261,7 @@ void WritesEveryForcedField(Lineup players) {
 	CHECK_EQ(Get<int>(d, 0x04), 3);
 	CHECK_EQ(Get<int>(d, 0x08), 1);
 	CHECK_EQ(Get<int>(d, 0x0C), 1800);
-	CHECK_EQ(Get<int>(d, 0x18), shape.scramble);
+	CHECK_EQ(Get<int>(d, 0x18), players == Lineup::Scramble ? 1 : 0);
 	CHECK_EQ(Get<std::uint32_t>(d, 0x70), 0x1234ABCDu);
 	CHECK_EQ(Get<int>(d, 0xB8), 1);
 	CHECK_EQ(Get<int>(d, 0xBC), 1);
@@ -343,7 +343,7 @@ void TheShapesAreTheGamesOwn() {
 	for (const Lineup players : {Lineup::Singles, Lineup::Scramble, Lineup::Tag}) {
 		const LaunchShape shape = ShapeOf(players);
 		std::vector<std::uint8_t> records;
-		CreatePlayers(records, shape.devices, shape.teamModeIndex, 3, 0);
+		CreatePlayers(records, shape.devices, shape.scramble, 3, 0);
 		CHECK_EQ(records.size(), static_cast<std::size_t>(shape.players) * setting::kPlayerRecord);
 		for (int index = 0; index < shape.players; ++index) {
 			const std::uint8_t* player = records.data() + static_cast<std::size_t>(index) * setting::kPlayerRecord;
@@ -357,7 +357,16 @@ void TheShapesAreTheGamesOwn() {
 	CHECK_EQ(ShapeOf(Lineup::Singles).scramble, 0);
 	CHECK_EQ(ShapeOf(Lineup::Scramble).scramble, 1);
 	CHECK_EQ(ShapeOf(Lineup::Tag).scramble, 0);
-	CHECK_EQ(ShapeOf(Lineup::Tag).teamModeIndex, 0);
+}
+
+// The developer switches' words: Name's word reads back as its lineup, the older words still mean Scramble, and any
+// other word (singles included: the switches choose a pair play) is none.
+void TheWordsAreTheLineups() {
+	for (const Lineup lineup : {Lineup::Scramble, Lineup::Tag}) CHECK(PairLineupOfWord(Name(lineup)) == lineup);
+	CHECK(PairLineupOfWord("1") == Lineup::Scramble);
+	CHECK(PairLineupOfWord("pairs") == Lineup::Scramble);
+	for (const char* other : {"", "0", "singles", "Tag", "tags", "2"}) CHECK(!PairLineupOfWord(other));
+	CHECK(SidePlayersOf(Lineup::Singles) == SidePlayers::One && SidePlayersOf(Lineup::Tag) == SidePlayers::Two);
 }
 
 } // namespace
@@ -372,6 +381,7 @@ int main() {
 	TwoMachinesBuildTheSameSetting(Lineup::Scramble);
 	TwoMachinesBuildTheSameSetting(Lineup::Tag);
 	TheShapesAreTheGamesOwn();
+	TheWordsAreTheLineups();
 	std::puts("versus_launch_test: ok");
 	return 0;
 }

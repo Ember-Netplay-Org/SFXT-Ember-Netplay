@@ -182,7 +182,7 @@ void CreateRequest(void* mode, const LaunchShape& shape) {
 	const std::optional<std::uintptr_t> part = SavePart(kSaveOptions);
 	auto* options = part ? reinterpret_cast<std::uint8_t*>(*part) : nullptr;
 	const int teamMode = options ? At<int>(options, kOptionTeamMode) : 0;
-	if (options) At<int>(options, kOptionTeamMode) = shape.teamModeIndex;
+	if (options) At<int>(options, kOptionTeamMode) = shape.scramble; // the option's index 1 is Scramble
 	else GameLog("match: no game options to read the team mode from");
 	{
 		const fill::ForcedDevices devices(shape.devices);

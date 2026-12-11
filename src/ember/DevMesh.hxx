@@ -1,7 +1,7 @@
 #pragma once
 
 // A developer's netplay battle between N copies with no room (docs/design/EMBER_2V2.md, the step between stage 2 and the
-// room): each copy plays the developer launch (SFXT_FORCE_PICKS, SFXT_FORCE_PAIRS=1 for two humans a side) as GGPO player
+// room): each copy plays the developer launch (SFXT_FORCE_PICKS, SFXT_FORCE_PAIRS=scramble|tag for two humans a side) as GGPO player
 // <me> of <machines>, every copy on this PC at 127.0.0.1:<base port + its player number>, through the rollback core's own
 // NetplayBattle exactly as a room's match would (only the room's links and its facts are not there). A lab build's only:
 //

@@ -37,23 +37,22 @@ enum class BgmRule { StageTheme };
 
 // What a launch hands create-request in place of this machine's inputs (EMBER_VERSUS_RE Q1, C 0x9A4A80), and what it
 // makes of them: the device of each of the four select slots (side 1's two, side 2's two: two different devices on one
-// side make two players there), the Versus team mode option's index (+0x40 of the options: index 1 is Scramble, which
-// also makes two players a side), the player records that gives, and the Setting's Scramble word (+0x18) the battle
-// reads (rules[6]: 1 puts all four fighters on screen; the PC benchmark's battle, S 0x7D09D0, and the online lobby's
-// Scramble, S 0xA9EA60, set it too).
+// side make two players there), the player records that gives, and Scramble: both the Versus team mode option's index
+// (+0x40 of the options, table S 0xE096F4: index 1 is Scramble, which also makes two players a side) and the Setting's
+// Scramble word (+0x18, rules[6]) the battle reads, 1 putting all four fighters on screen (the PC benchmark's battle,
+// S 0x7D09D0, and the online lobby's Scramble, S 0xA9EA60, set it too).
 struct LaunchShape {
 	fill::DeviceSlots devices;
-	int teamModeIndex;
 	int players;
 	int scramble;
 };
 constexpr LaunchShape ShapeOf(Lineup lineup) {
 	switch (lineup) {
-	case Lineup::Scramble: return {{0, 1, 2, 3}, 1, SlotsOf(lineup), 1};
-	case Lineup::Tag: return {{0, 1, 2, 3}, 0, SlotsOf(lineup), 0};
-	case Lineup::Singles: break;
+	case Lineup::Singles: return {{0, 0, 1, 1}, SlotsOf(SidePlayers::One), 0};
+	case Lineup::Scramble: return {{0, 1, 2, 3}, SlotsOf(SidePlayers::Two), 1};
+	case Lineup::Tag: return {{0, 1, 2, 3}, SlotsOf(SidePlayers::Two), 0};
 	}
-	return {{0, 0, 1, 1}, 0, SlotsOf(lineup), 0};
+	return {}; // no lineup: no players, which the battle's start refuses
 }
 
 struct BattleLaunch {

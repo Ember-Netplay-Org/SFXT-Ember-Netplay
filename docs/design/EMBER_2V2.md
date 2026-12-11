@@ -271,7 +271,7 @@ tests plus UiRender shots compared with the base.
   `ShapeOf` give create-request the device list and team mode of each layout; the Setting's +0x18 is the layout's; the
   Setting format is `versus-setting/5` (after the merge with the voices). `DirectorSlots` (battle/) maps each GGPO player to its input slot and checks one
   slot per machine; `SessionPlan` carries the layout, this machine, the map and every remote. `LabBot` plays two or four
-  slots with a played mask (`SFXT_LAB_SLOTS`); `SFXT_FORCE_PAIRS=1` makes the developer launch two humans a side.
+  slots with a played mask (`SFXT_LAB_SLOTS`); `SFXT_FORCE_PAIRS=scramble|tag` (`1` is Scramble) makes the developer launch two humans a side.
 - Proof (laptop, Proton, lab rigs `~/sf4/scratch/sfxt/2v2/lab*`): "players per side 2/2", "4 player records", the lab's
   "4 input slots"; whole matches to their result.
 - Control map (section 1), `SFXT_LAB_SLOTS`: slot 0 alone: only fighter 0 acts (attacks, wins the round); slot 1 alone
@@ -350,7 +350,7 @@ fighters, the hash relay stamped with the sender's slot, the leave that ends the
   the table limit (room::TableLimit) and the switch halves its tables; a table of pairs is two tables tall, each player a
   row with their own full face and lines, an open place one Sit here (walked lead then partner, left side first); every
   member of a room of pairs shows their one fighter. Renders: notes\sfxt\2v2-shots\ui\pair-*.png.
-- Dev room: `SFXT_DEV_ROOM=host|guest,<matches>,<seat>`, `SFXT_DEV_TEAMS=pairs` (the host's SetTeams); runner
+- Dev room: `SFXT_DEV_ROOM=host|guest,<matches>,<seat>`, `SFXT_DEV_TEAMS=scramble|tag` (the host's SetTeams; `pairs` is Scramble; both switches read `game::PairLineupOfWord`); runner
   `laptop-setup/linux/sfxt-2v2/room4.sh` (four copies of the mesh rig).
 
 ### Stage 5: four humans through a private room (laptop, Proton, `room4.sh`, no global input)
@@ -381,8 +381,9 @@ results equal.
 Strawn asked for tag team 2v2 (Discord 12-10, Kate seconded). Section 1's +0x18 was the Scramble word, so every pair
 battle above was Scramble. Built: `game::Lineup` (Singles, Scramble, Tag) and `ShapeOf(Lineup)`; the library's table
 rule `Rules::pairPlay` (default Scramble, so a table of pairs plays as before until its host picks Tag), carried to
-the game in `LobbyData::pairPlay` and turned into the lineup by `LineupOf`; the Pair play row in Create and in Table
-options, only at a table of pairs. Create now keeps Teams (and the pair play in the table rules) with the room
+the game in `LobbyData::pairPlay` and turned into the lineup by `LineupOf` (two fighters Singles, four the pair play,
+any other count refused); the Pair play row in Create and in Table options, only at a table of pairs, and the library
+refuses Tag anywhere else (`ember::PlayableRules(rules, teams)`, PAIR_TABLES.md). Create now keeps Teams (and the pair play in the table rules) with the room
 defaults and in templates. `SFXT_FORCE_PAIRS=tag` (lab) and `SFXT_DEV_TEAMS=tag` (dev room) launch Tag; TeamWatch
 counts each fighter's moves and point frames.
 

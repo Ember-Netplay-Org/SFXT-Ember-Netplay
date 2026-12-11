@@ -42,7 +42,8 @@ std::optional<RoomMatch> RoomMatchNow() {
 	const auto& lobby = netplay->client._lobbyData;
 	const auto& match = netplay->client._matchData;
 	RoomMatch room;
-	room.lineup = LineupOf(match.Fighters(), lobby.pairPlay); // two a side at a table of pairs, in its pair play
+	room.fighters = static_cast<int>(match.Fighters()); // four at a table of pairs, in its pair play
+	room.pairPlay = lobby.pairPlay;
 	for (std::size_t slot = 0; slot < match.Fighters(); ++slot) {
 		room.picks[slot] = sf4e::selection::FromNative(match.CharaOf(slot));
 		room.payloads[slot] = match.PayloadOf(slot);

@@ -9,6 +9,7 @@
 #include "ember/DevMesh.hxx"
 #include "ember/DevTraining.hxx"
 #include "ember/RoomBattle.hxx"
+#include "ember/RoomLaunch.hxx"
 
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtLook.hxx"
@@ -71,9 +72,10 @@ struct Plan {
 	// SFXT_DEV_ROOM's third number: the seat this copy takes at table 0 (the library's TableSeats) in place of its role's;
 	// 2 and 3 are a room of pairs' partners.
 	std::optional<int> seat;
-	// SFXT_DEV_TEAMS=pairs|tag: the room's owner makes the room one of pairs (two players a side) before it sits, its
-	// tables' pairs playing Scramble or Tag (the rules it opens the room with). Empty: a room of singles.
-	std::optional<sf4e::room::PairPlay> pairs;
+	// SFXT_DEV_TEAMS=scramble|tag (game::PairLineupOfWord; "pairs" is Scramble): the room's owner makes the room one of
+	// pairs (two players a side) before it sits, its tables' pairs playing that pair play (the rules it opens the room
+	// with). None: a room of singles.
+	std::optional<sfxt::game::Lineup> pairPlay;
 	std::wstring inviteFile;
 	std::optional<int> fixedDelay = 2; // empty: the library's Auto (the delay from the measured ping)
 	int rounds = 1, roundSeconds = 30;
@@ -147,9 +149,7 @@ std::optional<Plan> ReadPlan() {
 		return std::nullopt;
 	}
 	if (seat >= 0) plan.seat = seat;
-	const char* teams = std::getenv("SFXT_DEV_TEAMS");
-	if (teams && std::strcmp(teams, "pairs") == 0) plan.pairs = sf4e::room::PairPlay::Scramble;
-	if (teams && std::strcmp(teams, "tag") == 0) plan.pairs = sf4e::room::PairPlay::Tag;
+	if (const char* teams = std::getenv("SFXT_DEV_TEAMS")) plan.pairPlay = sfxt::game::PairLineupOfWord(teams);
 	wchar_t file[MAX_PATH] = {};
 	const DWORD length = GetEnvironmentVariableW(L"SFXT_DEV_INVITE", file, MAX_PATH);
 	if (!role->ThroughService() && (!length || length >= MAX_PATH)) {
@@ -215,9 +215,9 @@ constexpr int kOpenings = 3;
 class DevRoom {
 public:
 	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
-		sfxt::Log("dev room: %s%.*s at seat %d%s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s",
+		sfxt::Log("dev room: %s%.*s at seat %d%s%s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s",
 		          plan_.trust && !plan_.role.ThroughService() ? "trusting " : "", static_cast<int>(plan_.role.word.size()), plan_.role.word.data(),
-		          SeatIndex() + 1, !plan_.pairs ? "" : *plan_.pairs == sf4e::room::PairPlay::Tag ? " of a room of tag pairs" : " of a room of pairs", plan_.matches, plan_.fixedDelay.value_or(-1), plan_.rounds,
+		          SeatIndex() + 1, plan_.pairPlay ? " of a room of pairs playing " : "", plan_.pairPlay ? sfxt::game::Name(*plan_.pairPlay) : "", plan_.matches, plan_.fixedDelay.value_or(-1), plan_.rounds,
 		          plan_.roundSeconds, static_cast<int>(plan_.type),
 		          !plan_.leave ? "" : plan_.leave->from == Leave::From::Seat ? ", leaving after its seat" : ", leaving during its first match",
 		          plan_.waitInTraining ? ", waiting in Training until called" : "", plan_.sitWhenOtherTrains ? ", sitting once the other trains" : "");
@@ -259,7 +259,7 @@ private:
 		if (plan_.fixedDelay) preferences.inputDelay = *plan_.fixedDelay;
 		preferences.tableRules.roundCount = static_cast<std::uint8_t>(plan_.rounds);
 		preferences.tableRules.roundTime = static_cast<std::uint16_t>(plan_.roundSeconds);
-		preferences.tableRules.pairPlay = plan_.pairs.value_or(sf4e::room::PairPlay::Scramble);
+		if (plan_.pairPlay) preferences.tableRules.pairPlay = PairPlayOf(*plan_.pairPlay);
 		preferences.lobby.roundCount = plan_.rounds;
 		preferences.lobby.roundTime = plan_.roundSeconds;
 		if (plan_.setFormat) preferences.tableRules.format = *plan_.setFormat;
@@ -439,8 +439,8 @@ private:
 			return;
 		}
 		const auto& room = now.Room();
-		// SFXT_DEV_TEAMS=pairs: the owner's room of pairs first, so the partners' seats exist when the guests ask.
-		if (plan_.role.owner && plan_.pairs && room.teams != sf4e::room::Teams::Pairs) {
+		// SFXT_DEV_TEAMS: the owner's room of pairs first, so the partners' seats exist when the guests ask.
+		if (plan_.role.owner && plan_.pairPlay && room.teams != sf4e::room::Teams::Pairs) {
 			if (timer_.Every(3)) {
 				commands::RoomAction teams = TableAction(now, sf4e::room::ActionKind::SetTeams);
 				teams.roomAction.teams = sf4e::room::Teams::Pairs;

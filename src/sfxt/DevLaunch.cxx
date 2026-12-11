@@ -9,7 +9,6 @@
 #include <cstring>
 #include <optional>
 #include <string>
-#include <string_view>
 
 #include "Guests.hxx"
 #include "PolledFile.hxx"
@@ -90,11 +89,11 @@ bool Configure() {
 		for (game::LaunchTeam& team : launch.teams) team.point.gems = team.partner.gems = gems;
 	}
 	if (const char* rules = getenv("SFXT_FORCE_RULES")) sscanf_s(rules, "%d/%d", &launch.rounds, &launch.roundSeconds);
-	// SFXT_FORCE_PAIRS: two humans a side, each playing one fighter (docs/design/EMBER_2V2.md): four player records,
-	// all four fighters on screen (1, the game's Scramble) or one a side, tagging (tag).
+	// SFXT_FORCE_PAIRS=scramble|tag (game::PairLineupOfWord; "1" is Scramble): two humans a side, each playing one fighter
+	// (docs/design/EMBER_2V2.md): four player records, all four fighters on screen (the game's Scramble) or one a side,
+	// tagging. Unset or any other word: one human a side.
 	const char* pairs = getenv("SFXT_FORCE_PAIRS");
-	const std::string_view pairPlay = pairs ? pairs : "";
-	launch.lineup = pairPlay == "1" ? game::Lineup::Scramble : pairPlay == "tag" ? game::Lineup::Tag : game::Lineup::Singles;
+	launch.lineup = pairs ? game::PairLineupOfWord(pairs).value_or(game::Lineup::Singles) : game::Lineup::Singles;
 	const char* seed = getenv("SFXT_FORCE_SEED");
 	launch.seed = seed ? static_cast<uint32_t>(strtoul(seed, nullptr, 16)) : 0x5EED0000u;
 	if (const std::optional<game::LaunchRefusal> refusal = game::CheckLaunch(launch)) {

@@ -6,6 +6,9 @@
 // player record k and chara k, in the order side 0's point, side 0's partner, side 1's point, side 1's partner. The one
 // owner of that layout. Header only. Includes: the C++ library alone.
 
+#include <optional>
+#include <string_view>
+
 namespace sfxt::game {
 
 enum class SidePlayers { One, Two };
@@ -16,10 +19,23 @@ enum class SidePlayers { One, Two };
 // player records and +0x18 clear, as its online pair play builds it, S 0xA9EA60).
 enum class Lineup { Singles, Scramble, Tag };
 
-// The lineup's word in logs.
+// The lineup's word, in logs and in the developer switches that choose one (PairLineupOfWord).
 constexpr const char* Name(Lineup lineup) {
-	return lineup == Lineup::Scramble ? "scramble" : lineup == Lineup::Tag ? "tag" : "singles";
+	switch (lineup) {
+	case Lineup::Singles: return "singles";
+	case Lineup::Scramble: return "scramble";
+	case Lineup::Tag: return "tag";
+	}
+	return "?";
 }
+// The developer switches' word for two humans a side (SFXT_FORCE_PAIRS, SFXT_DEV_TEAMS): Name's "scramble" or "tag",
+// with "1" and "pairs" kept as the older words for Scramble. None for any other word.
+constexpr std::optional<Lineup> PairLineupOfWord(std::string_view word) {
+	if (word == Name(Lineup::Scramble) || word == "1" || word == "pairs") return Lineup::Scramble;
+	if (word == Name(Lineup::Tag)) return Lineup::Tag;
+	return std::nullopt;
+}
+// The slot layout of a lineup: Scramble and Tag both seat two humans a side.
 constexpr SidePlayers SidePlayersOf(Lineup lineup) {
 	return lineup == Lineup::Singles ? SidePlayers::One : SidePlayers::Two;
 }
@@ -31,9 +47,6 @@ constexpr int SlotsOf(SidePlayers players) {
 // The side players of a battle with `slots` input slots (one per playing machine): two humans a side at four.
 constexpr SidePlayers SidePlayersOfSlots(int slots) {
 	return slots == SlotsOf(SidePlayers::Two) ? SidePlayers::Two : SidePlayers::One;
-}
-constexpr int SlotsOf(Lineup lineup) {
-	return SlotsOf(SidePlayersOf(lineup));
 }
 // The side a slot plays.
 constexpr int SideOfSlot(SidePlayers players, int slot) {
