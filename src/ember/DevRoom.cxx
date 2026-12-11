@@ -487,8 +487,15 @@ private:
 			Enter(Stage::Done);
 			return;
 		}
-		// A set's rotation moved this copy off its seat (SFXT_DEV_SET): its part is over.
+		// Off its seat after a game. A copy that answered nothing over the WIN (SFXT_DEV_REMATCH=0) was stood up by the
+		// post-match prompt (no answer gives the seat up): it sits down again, as a player back at the table does.
+		// Otherwise a set's rotation moved it (SFXT_DEV_SET): its part is over.
 		if (played_ >= 1 && sf4e::room::PlaceOf(now.Room(), now.Room().localMember).kind != sf4e::room::Place::Kind::Seat) {
+			if (plan_.rematch == false) {
+				sfxt::Log("dev room: stood up after match %d (no answer over its WIN): sitting down again", played_);
+				Enter(Stage::Seat);
+				return;
+			}
 			sfxt::Log("dev room: done: rotated out after %d match(es)", played_);
 			Enter(Stage::Done);
 			return;
