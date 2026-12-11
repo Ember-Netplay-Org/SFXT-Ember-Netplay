@@ -18,6 +18,8 @@
 // The game side's window agrees with the session's: GGPO's prediction limit and the synctest's deepest check.
 static_assert(sfxt::game::kMaxRollbackFrames == GGPO_MAX_PREDICTION_FRAMES);
 static_assert(sfxt::game::kMaxRollbackFrames == sfxt::netplay::SyncTester::kMaxDistance);
+static_assert(sfxt::netplay::PromptGates::kFramesPastReach > sfxt::game::kRollbackReach,
+	"a replayed gate's gate before it is kept");
 
 namespace sfxt::battle {
 namespace {
@@ -320,7 +322,7 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	// The frame's decision (made from both machines' prompt words, or carried by a replay) decides the WIN before its
 	// update runs: a Rematch both chose over the WIN posts the game's own Restart to the System now, so the MatchRestart
 	// Request is this frame's (once per WIN, InPlaceGames::RestartDue).
-	if (games_.RestartDue(frame.decisions.rematch, netplay::RematchPrompt::ChoicesIn(frame.prompts)))
+	if (games_.RestartDue(held_, frame.decisions.rematch, netplay::RematchPrompt::ChoicesIn(frame.prompts)))
 		RestartInPlace();
 	const bool readsInputs = !InputsIgnored();
 	fought_ = fought_ || readsInputs;

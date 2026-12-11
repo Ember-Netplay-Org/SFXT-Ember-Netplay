@@ -2,6 +2,7 @@
 // passes at every depth, a game with a broken save is caught and named by region, and the schedule is repeatable.
 
 #include "MockBattle.hxx"
+#include "netplay/RematchPrompt.hxx"
 #include "netplay/SyncTester.hxx"
 
 #include "test_support.hxx"
@@ -267,6 +268,29 @@ void MispredictModeFindsWhatOnlyChangedInputsShow()
 	CHECK(Names(tester.FirstMismatch(), "total"));
 }
 
+// Both machines on the rematch prompt from frame 1,000; machine 1 lets go at 1,200 (its time ran out). The mispredicted
+// stretches play the gates with the other answers (asked chooses, chosen lets go), so the wrong timeline ends the hold,
+// which restarts the mock's round, and the replay on the true words decides each gate again: held, then over, never
+// ended, and the replay still matches the first play.
+FrameInputs OnThePrompt(int frame)
+{
+	FrameInputs inputs = ScriptedInputs(frame);
+	if (frame >= 1000) inputs.machine[0].prompt = sf4e::rematch::AskingBit;
+	if (frame >= 1000 && frame < 1200) inputs.machine[1].prompt = sf4e::rematch::AskingBit;
+	return inputs;
+}
+
+void ReplaysAGateWithItsTrueWords()
+{
+	MockBattle mock;
+	SyncTester tester(mock, {.distance = 8, .scheduleSeed = 4242, .mispredict = true});
+	CHECK_EQ(Play(tester, 2000, OnThePrompt), 2000);
+	CHECK(tester.FirstMismatch().verdict == SyncTester::Verdict::Clean);
+	CHECK_EQ(mock.RematchHolds().live, 1200 - 1020);
+	CHECK(mock.RematchEnds().first >= 1000); // a mispredicted stretch ended the hold
+	CHECK_EQ(mock.RematchEnds().live, 0);     // the true words never did
+}
+
 // A game whose frames all ignore the inputs is never restored to, so there is nothing to check.
 void NeverRestoresToAnIgnoredFrame()
 {
@@ -312,6 +336,7 @@ int main()
 	FindsAFlowOutsideTheSaveOnlyByComparingImages();
 	CannotSeeWhatOnlyPeersSee();
 	MispredictModeFindsWhatOnlyChangedInputsShow();
+	ReplaysAGateWithItsTrueWords();
 	NeverRestoresToAnIgnoredFrame();
 	StopsWithTheGamesReasonWhenItFails();
 	std::puts("sync_tester_test: ok");

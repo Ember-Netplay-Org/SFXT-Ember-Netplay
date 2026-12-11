@@ -47,10 +47,11 @@ public:
 	// taken back until the replay decides it again.
 	void Loaded(int frame);
 
-	// A frame's rematch decision (made from its prompt words, or carried by a replay) and the fighters who chose Rematch,
-	// before its update. True when the frame posts the Restart: both chose Rematch while the WIN is up (the WIN, not the
-	// battle's end after the outro: the next game starts at once, as SF4's does).
-	bool RestartDue(sf4e::rematch::Win decided, unsigned choices);
+	// Frame `frame`'s rematch decision (made from its gate's prompt words, or carried by a replay) and the fighters who
+	// chose Rematch, before its update. True when the frame posts the Restart: both chose Rematch while the WIN is up (the
+	// WIN, not the battle's end after the outro: the next game starts at once, as SF4's does). The frames after a Restart
+	// that still play its gate's End play Run.
+	bool RestartDue(int frame, sf4e::rematch::Win decided, unsigned choices);
 	// The Restart went to the System before frame `frame`'s update: the next game counts from `teams`.
 	void Restarted(int frame, std::optional<game::TeamResults> teams);
 	// The game refused the Restart: the prompt runs every WIN of the battle from now on.

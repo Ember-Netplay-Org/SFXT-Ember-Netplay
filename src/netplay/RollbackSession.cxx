@@ -143,8 +143,9 @@ void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 	run_.lastInputs = synced;
 	// What the frame gives the game: the pads (zeros on an ignored frame) and the frame's decisions, a pure function of
 	// its gate's synced prompts (ConfirmedPrompts.hxx), so a replay or a watcher that holds the frame's record plays it alike.
-	const BattleFrame played = BattleInputs(synced, ignored, run_.gates.Decide(Frame(), synced));
-	PlayResolved(played, pass);
+	const std::optional<FrameDecisions> decisions = run_.gates.Decide(Frame(), synced);
+	if (!decisions) return Fail(Failure::StateLost, "frame " + std::to_string(Frame()) + "'s prompt gate is not kept");
+	PlayResolved(BattleInputs(synced, ignored, *decisions), pass);
 }
 
 void RollbackSession::PlayRecorded(const FrameRecord& record, FramePass pass)

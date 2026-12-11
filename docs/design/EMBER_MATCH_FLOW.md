@@ -189,8 +189,12 @@ as before.
    words decide on gate frames only (every 30th frame; the frames between play their gate's decision), and a gate this
    machine's own word carries a prompt bit on plays only once every other machine's input for it has come
    (`netplay/ConfirmedPrompts.hxx`, the intro skip's rule; EMBER_ROLLBACK_CORE.md 4.6). A `Hold` that goes `Run` (a
-   fighter off the prompt) ends the prompt for that WIN (`RematchPrompt::Over`): the WIN runs out and no machine sends
-   its bits again until the next game in place. Neither the room's offer nor its
+   fighter off the prompt) is over (`PromptGates::Over`): that gate and every later one decides `Run`, and no machine
+   sends its bits again (`NetplayBattle::LocalPrompt`). Over is kept in each gate's entry, read from the gate before it,
+   so a rollback's replay of a gate decides it as its words do; only `End` restarts in place, so it lasts for the rest
+   of the battle. A frame whose gate is not kept fails the session (`StateLost`) rather than playing `Run`; the input
+   delay stays under a gate's 30 frames, and the frames after a Restart that still play its gate's `End` play `Run`
+   (`InPlaceGames::RestartDue`). Neither the room's offer nor its
    taken result reaches the decision: both are wall-clock events that come on different frames on the two machines, and
    they act only through the bits each machine's runtime sends (none without a held result). When the decision is `End`
    over the WIN (`InPlaceGames::RestartDue`: the WIN over a counted result, which the Restart takes down, so one per
