@@ -15,7 +15,8 @@
 //
 // SFXT_DEV_ROOM=<role>,<matches>,<seat>: the seat a P1 or P2 role takes in place of its own (0 to 3).
 // SFXT_DEV_TEAMS=pairs: the room's owner first makes the room one of pairs (docs/design/EMBER_2V2.md), whose seats 2 and 3
-// are each side's partner, and every copy readies once all four seats are filled: four copies, four humans.
+// are each side's partner, and every copy readies once all four seats are filled: four copies, four humans. =tag: the
+// same, its pairs playing Tag (the table rules' pair play) in place of Scramble.
 // SFXT_DEV_ROOM_TYPE=classic|arcade|king: the host opens a room of that type (the units board of a team game is Arcade's
 // and King's). SFXT_DEV_LEAVE=<seconds>|seat:<seconds>: this copy leaves the room that long into its first match (a player who
 // walks out mid-round; the other copy sees its opponent go), or that long after taking its seat (the room closes on a

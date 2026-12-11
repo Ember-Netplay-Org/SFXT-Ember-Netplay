@@ -17,9 +17,9 @@ using namespace sfxt::game;
 
 namespace {
 
-BattleLaunch Launch(SidePlayers players = SidePlayers::One) {
+BattleLaunch Launch(Lineup lineup = Lineup::Singles) {
 	BattleLaunch launch;
-	launch.sidePlayers = players;
+	launch.lineup = lineup;
 	launch.teams[0] = {{{'R', 'Y', 'U', 0}, 0, 0}, {{'M', 'G', 'M', 0}, 0, 2}};
 	launch.teams[1] = {{{'K', 'A', 'Z', 0}, 1, 4}, {{'J', 'I', 'N', 0}, 2, 0}};
 	launch.teams[0].point.voice = Voice::Japanese;
@@ -130,10 +130,10 @@ void CreatePlayers(std::vector<std::uint8_t>& players, std::array<int, 4> d, int
 	}
 }
 
-// create-request on a machine, with the inputs it reads replaced as a launch of `launched` players a side replaces them (none:
+// create-request on a machine, with the inputs it reads replaced as a launch of lineup `launched` replaces them (none:
 // the machine's own); then the
 // game's own writers of the fighters, stage and BGM, which write the launch's data the same on every machine.
-FakeSetting BuildOn(const Machine& m, std::optional<SidePlayers> launched) {
+FakeSetting BuildOn(const Machine& m, std::optional<Lineup> launched) {
 	constexpr int kRounds[4] = {1, 3, 5, 7}, kTimer[4] = {1800, 3600, 5940, -2}, kCpu[8] = {0, 1, 2, 3, 4, 5, 6, 7};
 	constexpr int kTeamTable[4] = {0, 1, 0, 0};
 	FakeSetting s; // the Setting ctor writes every byte of its own; only the fields below come from the machine
@@ -149,7 +149,7 @@ FakeSetting BuildOn(const Machine& m, std::optional<SidePlayers> launched) {
 	Put<int>(d, 0x04, kCpu[m.cpuIndex]);
 	Put<int>(d, 0x08, kRounds[m.roundsIndex]);
 	Put<int>(d, 0x0C, kTimer[m.timerIndex]);
-	const int teamMode = launched ? ShapeOf(*launched).teamModeIndex : m.teamMode;
+	const int teamMode = launched ? ShapeOf(*launched).scramble : m.teamMode;
 	Put<int>(d, 0x18, kTeamTable[teamMode] == 1);
 	Put<std::uint32_t>(d, 0x70, m.clockSeed);
 	// Group 7 from ScreenSettings and the window.
@@ -251,7 +251,7 @@ void RefusesWhatTheGameDoesNotTake() {
 	CHECK(!LaunchedBattle());
 }
 
-void WritesEveryForcedField(SidePlayers players) {
+void WritesEveryForcedField(Lineup players) {
 	const LaunchShape shape = ShapeOf(players);
 	FakeSetting s = BuildOn(kOdd, players);
 	const auto defaults = Defaults();
@@ -261,7 +261,7 @@ void WritesEveryForcedField(SidePlayers players) {
 	CHECK_EQ(Get<int>(d, 0x04), 3);
 	CHECK_EQ(Get<int>(d, 0x08), 1);
 	CHECK_EQ(Get<int>(d, 0x0C), 1800);
-	CHECK_EQ(Get<int>(d, 0x18), shape.twoHumansPerSide);
+	CHECK_EQ(Get<int>(d, 0x18), players == Lineup::Scramble ? 1 : 0);
 	CHECK_EQ(Get<std::uint32_t>(d, 0x70), 0x1234ABCDu);
 	CHECK_EQ(Get<int>(d, 0xB8), 1);
 	CHECK_EQ(Get<int>(d, 0xBC), 1);
@@ -298,7 +298,7 @@ void WritesEveryForcedField(SidePlayers players) {
 }
 
 // THE property the netcode needs, for either shape.
-void TwoMachinesBuildTheSameSetting(SidePlayers players) {
+void TwoMachinesBuildTheSameSetting(Lineup players) {
 	// Without the launch's inputs the odd machine's create-request makes four player records, and its Setting differs.
 	FakeSetting unforced = BuildOn(kOdd, std::nullopt);
 	CHECK_EQ(PlayerRecords(unforced.data.data()), 4);
@@ -335,14 +335,15 @@ void TheStageGroupCarriesTheFloorAndTheGate() {
 	CHECK_EQ(group[3], 0u);
 }
 
-// What each shape makes create-request build (its model above, C 0x9A4A80): one human a side, two records, each side's
-// two slots on one device; two humans a side, four records in slot order (side 0 point, partner, side 1 point,
-// partner), each the human of its own device: player record k plays chara k (EMBER_2V2.md section 1).
+// What each shape makes create-request build (its model above, C 0x9A4A80): Singles, two records, each side's two slots
+// on one device; Scramble and Tag, four records in slot order (side 0 point, partner, side 1 point, partner), each the
+// human of its own device: player record k plays chara k (EMBER_2V2.md section 1). Scramble by the team mode option,
+// Tag by the four devices alone, so only Scramble sets the Setting's Scramble word.
 void TheShapesAreTheGamesOwn() {
-	for (const SidePlayers players : {SidePlayers::One, SidePlayers::Two}) {
+	for (const Lineup players : {Lineup::Singles, Lineup::Scramble, Lineup::Tag}) {
 		const LaunchShape shape = ShapeOf(players);
 		std::vector<std::uint8_t> records;
-		CreatePlayers(records, shape.devices, shape.teamModeIndex, 3, 0);
+		CreatePlayers(records, shape.devices, shape.scramble, 3, 0);
 		CHECK_EQ(records.size(), static_cast<std::size_t>(shape.players) * setting::kPlayerRecord);
 		for (int index = 0; index < shape.players; ++index) {
 			const std::uint8_t* player = records.data() + static_cast<std::size_t>(index) * setting::kPlayerRecord;
@@ -350,20 +351,37 @@ void TheShapesAreTheGamesOwn() {
 			CHECK_EQ(Get<int>(player, setting::kPlayerDevice), index);
 		}
 	}
-	CHECK_EQ(ShapeOf(SidePlayers::One).twoHumansPerSide, 0);
-	CHECK_EQ(ShapeOf(SidePlayers::Two).twoHumansPerSide, 1);
+	CHECK_EQ(ShapeOf(Lineup::Singles).players, 2);
+	CHECK_EQ(ShapeOf(Lineup::Scramble).players, 4);
+	CHECK_EQ(ShapeOf(Lineup::Tag).players, 4);
+	CHECK_EQ(ShapeOf(Lineup::Singles).scramble, 0);
+	CHECK_EQ(ShapeOf(Lineup::Scramble).scramble, 1);
+	CHECK_EQ(ShapeOf(Lineup::Tag).scramble, 0);
+}
+
+// The developer switches' words: Name's word reads back as its lineup, the older words still mean Scramble, and any
+// other word (singles included: the switches choose a pair play) is none.
+void TheWordsAreTheLineups() {
+	for (const Lineup lineup : {Lineup::Scramble, Lineup::Tag}) CHECK(PairLineupOfWord(Name(lineup)) == lineup);
+	CHECK(PairLineupOfWord("1") == Lineup::Scramble);
+	CHECK(PairLineupOfWord("pairs") == Lineup::Scramble);
+	for (const char* other : {"", "0", "singles", "Tag", "tags", "2"}) CHECK(!PairLineupOfWord(other));
+	CHECK(SidePlayersOf(Lineup::Singles) == SidePlayers::One && SidePlayersOf(Lineup::Tag) == SidePlayers::Two);
 }
 
 } // namespace
 
 int main() {
 	RefusesWhatTheGameDoesNotTake();
-	WritesEveryForcedField(SidePlayers::One);
-	WritesEveryForcedField(SidePlayers::Two);
+	WritesEveryForcedField(Lineup::Singles);
+	WritesEveryForcedField(Lineup::Scramble);
+	WritesEveryForcedField(Lineup::Tag);
 	TheStageGroupCarriesTheFloorAndTheGate();
-	TwoMachinesBuildTheSameSetting(SidePlayers::One);
-	TwoMachinesBuildTheSameSetting(SidePlayers::Two);
+	TwoMachinesBuildTheSameSetting(Lineup::Singles);
+	TwoMachinesBuildTheSameSetting(Lineup::Scramble);
+	TwoMachinesBuildTheSameSetting(Lineup::Tag);
 	TheShapesAreTheGamesOwn();
+	TheWordsAreTheLineups();
 	std::puts("versus_launch_test: ok");
 	return 0;
 }

@@ -17,9 +17,11 @@ Evidence: the decompile corpus (`D:\sfxt-re\corpus`), `VersusMode_CreateRequest`
 full for this design), `online/BATTLE_INPUT.md` (the input director, static RE of 2026-11-08), `EMBER_VERSUS_RE.md` Q1.
 
 **Two humans per side is an offline Versus option, not only an online mode.** The Versus window's team mode (game
-options +0x40, index 1 = "two players on each side", table S 0xE096F4 {0,1,0,0}) makes create-request build:
+options +0x40, index 1, table S 0xE096F4 {0,1,0,0}) makes create-request build:
 
-- Setting +0x18 = 1 (rules word 6, "two humans per side"; 0 in every Ember match so far);
+- Setting +0x18 = 1 (rules word 6). **Corrected 2026-12-11 (Beta 22 Tag):** this word is **Scramble** (all four
+  fighters on screen at once), not "two humans per side"; every pair battle of stages 1 to 5 below was a Scramble
+  battle, which is why TeamWatch counted no tag in any of them;
 - `players per side` 2 and 2 (the Request's constructor S 0x817E80 is sized by them);
 - **four player records** (Setting +0x84, 96 bytes each), in this order: [0] the device of select slot 0 (side 0's
   point), [1] select slot 1 (side 0's partner), [2] select slot 2 (side 1's point), [3] select slot 3 (side 1's partner).
@@ -45,8 +47,12 @@ need nothing from netplay beyond four synchronised slots.
 side records (+0x74, two of them) are per side as before. A launch that asks for four records and gets another count
 leaves the battle (`LaunchFault`, as for two today).
 
-**Scramble is not this.** Scramble (4 fighters on screen at once) is criteria mode 2 with the Request's 4-player rule;
-it is out of scope.
+**Scramble and Tag (Beta 22).** Both are four records, one per human. **Scramble** is the team mode above with
+Setting +0x18 = 1: all four fighters on screen. **Tag** is the same four records ({0,1,2,3}, each human their own
+device) with team mode 0 and +0x18 = 0: the game's ordinary tag battle, one fighter a side on screen, each human
+driving their own fighter and tagging it in (lab run tag-all, Beta 22: tags counted on both sides, one fighter a side in
+every shot). `game::Lineup` {Singles, Scramble, Tag} names the three launches (`ShapeOf` in `game/VersusLaunch.hxx`); a
+table of pairs plays one of the two by its rules' pair play (library `room::Rules::pairPlay`, default Scramble).
 
 ## 2. The room model
 
@@ -269,7 +275,7 @@ tests plus UiRender shots compared with the base.
   `ShapeOf` give create-request the device list and team mode of each layout; the Setting's +0x18 is the layout's; the
   Setting format is `versus-setting/5` (after the merge with the voices). `DirectorSlots` (battle/) maps each GGPO player to its input slot and checks one
   slot per machine; `SessionPlan` carries the layout, this machine, the map and every remote. `LabBot` plays two or four
-  slots with a played mask (`SFXT_LAB_SLOTS`); `SFXT_FORCE_PAIRS=1` makes the developer launch two humans a side.
+  slots with a played mask (`SFXT_LAB_SLOTS`); `SFXT_FORCE_PAIRS=scramble|tag` (`1` is Scramble) makes the developer launch two humans a side.
 - Proof (laptop, Proton, lab rigs `~/sf4/scratch/sfxt/2v2/lab*`): "players per side 2/2", "4 player records", the lab's
   "4 input slots"; whole matches to their result.
 - Control map (section 1), `SFXT_LAB_SLOTS`: slot 0 alone: only fighter 0 acts (attacks, wins the round); slot 1 alone
@@ -348,7 +354,7 @@ fighters, the hash relay stamped with the sender's slot, the leave that ends the
   the table limit (room::TableLimit) and the switch halves its tables; a table of pairs is two tables tall, each player a
   row with their own full face and lines, an open place one Sit here (walked lead then partner, left side first); every
   member of a room of pairs shows their one fighter. Renders: notes\sfxt\2v2-shots\ui\pair-*.png.
-- Dev room: `SFXT_DEV_ROOM=host|guest,<matches>,<seat>`, `SFXT_DEV_TEAMS=pairs` (the host's SetTeams); runner
+- Dev room: `SFXT_DEV_ROOM=host|guest,<matches>,<seat>`, `SFXT_DEV_TEAMS=scramble|tag` (the host's SetTeams; `pairs` is Scramble; both switches read `game::PairLineupOfWord`); runner
   `laptop-setup/linux/sfxt-2v2/room4.sh` (four copies of the mesh rig).
 
 ### Stage 5: four humans through a private room (laptop, Proton, `room4.sh`, no global input)
@@ -373,6 +379,42 @@ each of the four copies drew it (`same-frame.py` over each copy's own frame stre
 
 1v1 regression through a room on the same build (`pair.sh`): delay 2, 2 matches, 652/652; delay 0, 2 matches, 673/673;
 results equal.
+
+### Beta 22: Tag (app `feat/b22-tag-pairs`, library `sfxt/b22-tag`)
+
+Strawn asked for tag team 2v2 (Discord 12-10, Kate seconded). Section 1's +0x18 was the Scramble word, so every pair
+battle above was Scramble. Built: `game::Lineup` (Singles, Scramble, Tag) and `ShapeOf(Lineup)`; the library's table
+rule `Rules::pairPlay` (default Scramble, so a table of pairs plays as before until its host picks Tag), carried to
+the game in `LobbyData::pairPlay` and turned into the lineup by `LineupOf` (two fighters Singles, four the pair play,
+any other count refused); the Pair play row in Create and in Table options, only at a table of pairs, and the library
+refuses Tag anywhere else (`ember::PlayableRules(rules, teams)`, PAIR_TABLES.md). Create now keeps Teams (and the pair play in the table rules) with the room
+defaults and in templates. `SFXT_FORCE_PAIRS=tag` (lab) and `SFXT_DEV_TEAMS=tag` (dev room) launch Tag; TeamWatch
+counts each fighter's moves and point frames.
+
+Proof (laptop, Proton, 2026-12-11; RYU/GUL v KEN/DSM on UWZ in the lab):
+
+- One process, four LabBot slots (`tag-all`, 1 round of 99 s): result 1-0 at frame 5016, tags 5 (side 0) and 7
+  (side 1), all four fighters with hits; shots (`notes\sfxt\2v2-shots\tag`) show one fighter a side, both teams'
+  portraits, the on-screen fighter's player named.
+- Control map, the bot on one slot (1 round of 60 s): slot 0 (side 0's point) tags once and then nothing moves; slot 1
+  and slot 3 (the partners, off screen) move nothing and call no tag; slot 2 (side 1's point) attacks and wins by KO.
+  So slot k drives fighter k; only the fighter on screen acts and tags, which hands the point to the partner's player.
+  Cross Assault run (full gauges): both of side 1's fighters start one (`AssaultStart` fighters 2 and 3); Cross Art
+  run: attack kind 0x100 tallied for both of side 0's fighters.
+- In-game synctest, whole matches of 3 rounds of 60 s: N = 2, 11,077 frames, 4,299 checks, 0 mismatches (tags 6/13);
+  N = 8 with full gauges, 11,402 frames, 1,135 checks to depth 8, 0 mismatches (tags 14/11, Pandora used).
+- Four copies through a private room (`room4.sh` on the branch's own rig, `SFXT_DEV_TEAMS=tag`, delay 2, 2 matches of
+  3 rounds of 60 s): every copy launched "4 player records, tag"; checkpoints 558/558 equal a-b, a-c, a-d; results
+  equal (2-0, 0-2); tags on both sides; each fighter moved (47 to 62 moves) and held the point (4,836 to 5,605 frames).
+- App release build: 144/144 ctest. Library (SF4 build): the room tests, RoomPrivateGolden, RoomPairTables,
+  RoomDefaultsTeams, CreateTeams/CreateTeamsOn, SettingsStore, PlayerPreferencesLoad, Localization pass; PrivateGames
+  fails as it did before this branch (KB, Beta 20).
+
+**2v1 (Stealphie's question): not built.** The game makes it with create-request team mode 0 and devices {0,0,1,2}
+(three player records: one human plays side 0's whole team, two humans side 1's one fighter each). Ember would need a
+third lineup and launch shape, a table seating three (one partner seat empty) with its own Ready and pair rule, a
+three-machine GGPO session and director map (the core takes 2 to 4), the solo picking a whole team while the pair picks
+one fighter each, and the table card and words for it.
 
 ## 10. Not done (end of this pass)
 

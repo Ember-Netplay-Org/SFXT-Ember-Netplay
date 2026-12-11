@@ -30,6 +30,10 @@ std::optional<std::array<std::uint32_t, 2>> CockpitPoints(const game::BattleSyst
 	return points;
 }
 
+// The fighter a side has on point: side s's fighters are 2s (its point at the start) and 2s + 1, and the low bit
+// of the cockpit's point index says which of the two is in.
+constexpr std::size_t PointFighter(std::size_t side, std::uint32_t point) { return 2 * side + (point & 1u); }
+
 // visit(team index, Team::Detail::StatusComponent address) for each team, in the actor map's order.
 template <class F> void ForEachTeamStatus(const game::BattleSystem& s, F&& visit) {
 	const std::uintptr_t status = s.Resolved(s.Addresses().objects.teamStatus);
@@ -57,6 +61,9 @@ void TeamWatch::Live(const game::BattleSystem& s, bool fight) {
 	if (const std::optional<std::array<std::uint32_t, 2>> points = CockpitPoints(s)) {
 		for (std::size_t side = 0; side < 2 && points_; ++side)
 			if (fight && (*points)[side] != (*points_)[side]) ++counts_["tag side " + std::to_string(side)];
+		// Which fighter each side has on point, in fight frames: the tag battle's control map (EMBER_2V2.md section 1).
+		for (std::size_t side = 0; side < 2 && fight; ++side)
+			++counts_["point frames fighter " + std::to_string(PointFighter(side, (*points)[side]))];
 		points_ = points;
 	}
 	s.ForEachActor([&](void* actor) {
@@ -72,6 +79,7 @@ void TeamWatch::Live(const game::BattleSystem& s, bool fight) {
 				char key[16];
 				std::snprintf(key, sizeof key, "move 0x%x", risen & (0u - risen));
 				++counts_[key];
+				++counts_["moves fighter " + std::to_string(index)]; // which fighter each input slot drives
 			}
 		}
 		f = {true, assault, moveFlags};
@@ -101,7 +109,7 @@ std::array<Forward, LabBot::kMaxSlots> TeamWatch::SlotForwards(const game::Battl
 	const std::optional<std::array<std::uint32_t, 2>> points = CockpitPoints(s);
 	std::array<Forward, LabBot::kMaxSlots> forward{};
 	for (std::size_t side = 0; side < static_cast<std::size_t>(kTeams); ++side)
-		forward[side] = facing[2 * side + (points ? (*points)[side] & 1u : 0u)];
+		forward[side] = facing[PointFighter(side, points ? (*points)[side] : 0u)];
 	return forward;
 }
 

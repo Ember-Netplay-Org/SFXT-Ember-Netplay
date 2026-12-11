@@ -53,18 +53,35 @@ std::array<char, 4> StageCodeOf(const roster::StageFloor& stage) {
 	return Code(roster::StageAt(stage.stage)->code);
 }
 
+std::variant<sfxt::game::Lineup, LaunchRefused> LineupOf(int fighters, sf4e::room::PairPlay pairPlay) {
+	if (fighters == sfxt::game::SlotsOf(sfxt::game::SidePlayers::One)) return sfxt::game::Lineup::Singles;
+	if (fighters != sfxt::game::SlotsOf(sfxt::game::SidePlayers::Two))
+		return LaunchRefused{EntryRefusal::UnsupportedMatch, "a match of " + std::to_string(fighters) + " fighters"};
+	switch (pairPlay) {
+	case sf4e::room::PairPlay::Scramble: return sfxt::game::Lineup::Scramble;
+	case sf4e::room::PairPlay::Tag: return sfxt::game::Lineup::Tag;
+	}
+	return LaunchRefused{EntryRefusal::UnsupportedMatch, "pair play " + std::to_string(static_cast<int>(pairPlay))};
+}
+
+sf4e::room::PairPlay PairPlayOf(sfxt::game::Lineup lineup) {
+	return lineup == sfxt::game::Lineup::Tag ? sf4e::room::PairPlay::Tag : sf4e::room::PairPlay::Scramble;
+}
+
 RoomLaunch BattleLaunchFromRoom(const RoomMatch& match) {
 	BattleLaunch launch;
-	launch.sidePlayers = match.sidePlayers;
+	const auto lineup = LineupOf(match.fighters, match.pairPlay);
+	if (const auto* refused = std::get_if<LaunchRefused>(&lineup)) return *refused;
+	launch.lineup = std::get<sfxt::game::Lineup>(lineup);
 	std::array<picks::SeatTeam, sfxt::game::SlotsOf(sfxt::game::SidePlayers::Two)> seats{};
-	for (int slot = 0; slot < match.Fighters(); ++slot) {
+	for (int slot = 0; slot < match.fighters; ++slot) {
 		const auto at = static_cast<std::size_t>(slot);
 		if (!picks::ValidSeat(match.picks[at], match.payloads[at], match.gameRule))
 			return LaunchRefused{EntryRefusal::UnsupportedMatch, "seat " + std::to_string(slot + 1) + "'s pick"};
 		seats[at] = picks::FromSeat(match.picks[at], match.payloads[at]);
 	}
 	for (std::size_t side = 0; side < 2; ++side)
-		launch.teams[side] = match.sidePlayers == sfxt::game::SidePlayers::Two ? PairTeamOf(seats[side], seats[side + 2]) : LaunchTeamOf(seats[side]);
+		launch.teams[side] = sfxt::game::SidePlayersOf(launch.lineup) == sfxt::game::SidePlayers::Two ? PairTeamOf(seats[side], seats[side + 2]) : LaunchTeamOf(seats[side]);
 	const std::optional<roster::StageFloor> stage = roster::StageFloorOf(match.stage);
 	if (!stage) return LaunchRefused{EntryRefusal::UnsupportedStage, "stage choice " + std::to_string(match.stage)};
 	launch.stage = StageCodeOf(*stage);

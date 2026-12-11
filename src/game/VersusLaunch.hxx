@@ -5,9 +5,9 @@
 //   - VersusMode's first step ("VersusMode Launch Init") takes the stage select's Next row instead (MenuFlow's flow
 //     redirect): straight to the VS screen, as the title demo goes;
 //   - VersusEvent::Created builds the Request the select screens would have: the game's own create-request runs with
-//     the machine's inputs it reads replaced by the launch's shape (ShapeOf: one human a side reads the device list
-//     {0, 0, 1, 1} and team mode 0, so two player records, one per side; two humans a side {0, 1, 2, 3} and team mode 1,
-//     so four), then the four fighters, the stage, its BGM and every field of the Setting that came from this machine
+//     the machine's inputs it reads replaced by the launch's shape (ShapeOf: Singles reads the device list
+//     {0, 0, 1, 1} and team mode 0, so two player records, one per side; two humans a side {0, 1, 2, 3}, so four, with
+//     team mode 1 for Scramble and 0 for Tag), then the four fighters, the stage, its BGM and every field of the Setting that came from this machine
 //     are written from the launch or to a fixed value (the table in VersusLaunch.cxx), and the VS screen gets its
 //     character list;
 //   - VersusEvent::Started writes those fields once more, checks the player records' count, logs the Setting ("setting:"
@@ -37,21 +37,27 @@ enum class BgmRule { StageTheme };
 
 // What a launch hands create-request in place of this machine's inputs (EMBER_VERSUS_RE Q1, C 0x9A4A80), and what it
 // makes of them: the device of each of the four select slots (side 1's two, side 2's two: two different devices on one
-// side make two players there), the Versus team mode option's index (+0x40 of the options: index 1 is two players on
-// each side), the player records that gives, and the Setting's "two humans per side" word (+0x18) the battle reads.
+// side make two players there), the player records that gives, and Scramble: both the Versus team mode option's index
+// (+0x40 of the options, table S 0xE096F4: index 1 is Scramble, which also makes two players a side) and the Setting's
+// Scramble word (+0x18, rules[6]) the battle reads, 1 putting all four fighters on screen (the PC benchmark's battle,
+// S 0x7D09D0, and the online lobby's Scramble, S 0xA9EA60, set it too).
 struct LaunchShape {
 	fill::DeviceSlots devices;
-	int teamModeIndex;
 	int players;
-	int twoHumansPerSide;
+	int scramble;
 };
-constexpr LaunchShape ShapeOf(SidePlayers players) {
-	return players == SidePlayers::Two ? LaunchShape{{0, 1, 2, 3}, 1, SlotsOf(players), 1} : LaunchShape{{0, 0, 1, 1}, 0, SlotsOf(players), 0};
+constexpr LaunchShape ShapeOf(Lineup lineup) {
+	switch (lineup) {
+	case Lineup::Singles: return {{0, 0, 1, 1}, SlotsOf(SidePlayers::One), 0};
+	case Lineup::Scramble: return {{0, 1, 2, 3}, SlotsOf(SidePlayers::Two), 1};
+	case Lineup::Tag: return {{0, 1, 2, 3}, SlotsOf(SidePlayers::Two), 0};
+	}
+	return {}; // no lineup: no players, which the battle's start refuses
 }
 
 struct BattleLaunch {
 	LaunchTeams teams;               // [0] side 1 (P1), [1] side 2 (P2)
-	SidePlayers sidePlayers = SidePlayers::One;
+	Lineup lineup = Lineup::Singles;
 	std::array<char, 4> stage{};     // const.lua `fields`: "UWZ"
 	// All floors (start on floor 0, the next floor after each KO round that does not end the match: Flow::Main::RoundOver
 	// S 0x835CA0 asks S 0xBB4FC0, which reads the gate, Setting +0xB0) or one fixed floor (Floors.hxx).
@@ -76,7 +82,7 @@ std::optional<LaunchRefusal> CheckLaunch(const BattleLaunch& launch);
 
 // The set of Setting fields a launch forces, as a version: a build id names it, so two copies that force different
 // fields never meet in a room (EMBER_VERSUS_RE Q7). Bump it with any change to the table in VersusLaunch.cxx.
-constexpr const char* kVersusSettingFormat = "versus-setting/5";
+constexpr const char* kVersusSettingFormat = "versus-setting/6";
 
 // Writes every field of a Setting the launch forces (the table in VersusLaunch.cxx) into `data`, a Setting with its
 // three vectors as the game's create-request built it: rules, seed, the screen group, the +0x104 block (`defaults`:

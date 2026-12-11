@@ -41,8 +41,9 @@
 //                                            same)
 //   SFXT_LAB_SLOTS=<mask>                    the input slots the bot plays (decimal mask, 1 to 15: 1 slot 0, 2 slot 1, 4
 //                                            slot 2, 8 slot 3); the others read 0. With two humans a side
-//                                            (SFXT_FORCE_PAIRS=1) slot k plays fighter k: which fighter each slot drives,
-//                                            and what an off-screen partner's input does (docs/design/EMBER_2V2.md section 1)
+//                                            (SFXT_FORCE_PAIRS=1 Scramble, =tag Tag) slot k plays fighter k: which fighter
+//                                            each slot drives, and what an off-screen partner's input does (coverage's
+//                                            "moves fighter k" and "point frames fighter k"; docs/design/EMBER_2V2.md section 1)
 //   SFXT_LAB_TRACE=<a>-<b>[,...]             every Vfx spawn and kill and Eva creation and destruction in the updates of
 //                                            these battle frames, both plays, with callers (lab/EffectTrace.hxx), and
 //                                            the Vfx arena words those updates and their restores change (ArenaWatch)
