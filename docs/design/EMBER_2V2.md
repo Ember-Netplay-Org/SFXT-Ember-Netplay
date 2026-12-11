@@ -100,8 +100,12 @@ the player sees "Your partner plays Ryu: pick another fighter". The other side m
 
 ### 2.4 Rematch, rotation, the line, leaving
 
-- **Rematch**: Ember SFxT has no rematch in place (off by design, `EMBER_SHELL.md`). After each game the four go back
-  to the table and Ready again, as 1v1 does today.
+- **Rematch**: as a 1v1's, in place (`EMBER_MATCH_FLOW.md`, "Rematch in place"). Each of the four gets the post-match
+  prompt over the WIN, with a row for each of the three others (the library's `PostMatchPrompt::others`); the next game
+  goes on in place once all four chose Rematch, and a fighter whose prompt runs out, or who goes back to the room,
+  sends all four back to the table to Ready again. The WIN's decision reads all four machines' words
+  (`RematchDecision`). Until Beta 22 the prompt opened for the two leads only, so a pair table never went on in place
+  (Discord, 2026-12-10).
 - **Rotation and the line**: a pair table does not rotate. Its four seats stay with their members until they stand up;
   a member in the table's line takes the first free seat (lowest seat number) when one opens. Winner stays / loser
   stays / both rotate are 1v1 rules; for teams they need a team line (who rotates with whom), which nobody asked for.

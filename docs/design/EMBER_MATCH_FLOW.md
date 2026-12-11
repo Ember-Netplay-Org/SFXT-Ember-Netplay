@@ -185,9 +185,12 @@ as before.
 3. **The decision is the frame's, from both machines' real words.** The WIN's frames are ones the battle ignores, where
    GGPO's guess of the other machine's word can stay stale for the whole WIN, so SFxT does not use the library's
    `Decide` (Hold on either fighter's ask). `netplay::RematchDecision` (`netplay/RematchPrompt.hxx`) decides from both
-   words: `End` when both carry `ChoiceBit`, `Hold` when both carry a prompt bit, else `Run`; and a frame this machine's
-   own word carries a prompt bit on plays only once the other machine's input for it has come
-   (`netplay/ConfirmedPrompts.hxx`, the intro skip's rule; EMBER_ROLLBACK_CORE.md 4.6). Neither the room's offer nor its
+   words: `End` when every fighter's carries `ChoiceBit`, `Hold` when every one carries a prompt bit, else `Run`. The
+   words decide on gate frames only (every 30th frame; the frames between play their gate's decision), and a gate this
+   machine's own word carries a prompt bit on plays only once every other machine's input for it has come
+   (`netplay/ConfirmedPrompts.hxx`, the intro skip's rule; EMBER_ROLLBACK_CORE.md 4.6). A `Hold` that goes `Run` (a
+   fighter off the prompt) ends the prompt for that WIN (`RematchPrompt::Over`): the WIN runs out and no machine sends
+   its bits again until the next game in place. Neither the room's offer nor its
    taken result reaches the decision: both are wall-clock events that come on different frames on the two machines, and
    they act only through the bits each machine's runtime sends (none without a held result). When the decision is `End`
    over the WIN (`InPlaceGames::RestartDue`: the WIN over a counted result, which the Restart takes down, so one per
@@ -231,5 +234,7 @@ by a load that restores at or before the posting frame), so a lab run's logs sho
 frame" line per game; a pair that never went on shows none. The edge, its rollback and the confirmed continuation are
 covered by the fake battle's tests and `InPlaceGames`' own, the install-time availability and a replay's held WIN by the NetplayBattle ones, a
 battle's several games by the replay recorder's, and the two machines' decision over a link slower than the input delay by
-`SfxtNetplayRollbackSessionRematch`. Holding the WIN on confirmed inputs plays it in lockstep: on a link whose one-way
-time is well over the input delay the WIN's prompt frames run slower than real time.
+`SfxtNetplayRollbackSessionRematch`. Waiting for confirmed inputs costs a link's one-way time less the input delay per
+wait. Beta 18 to 21 waited on every prompt frame, which played the intro and the WIN in lockstep, at half speed or less on
+most links and under "waiting for opponent" (four players at a table of pairs, Discord 2026-12-10); since Beta 22 only
+the gates wait, twice a second (`SfxtNetplayRollbackSessionSlowPrompt`: 300 prompt frames over 100 ms each way).
