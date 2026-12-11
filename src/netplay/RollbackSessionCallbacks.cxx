@@ -122,6 +122,33 @@ bool RollbackSession::SaveForward(int frame)
 	return true;
 }
 
+bool RollbackSession::LoadForward(int frame)
+{
+	return LoadSaved(frame, frame % SavePool::kSlots);
+}
+
+bool RollbackSession::LoadSaved(int frame, int slot)
+{
+	const int from = Frame();
+	if (!run_.timeline.Load(frame, [&] { return game_.Load(slot); })) {
+		// The game may hold a half-restored state: playing on would desync.
+		if (!FailedByGame()) Fail(Failure::StateLost, "the game could not restore a save");
+		return false;
+	}
+	const int depth = from - frame;
+	++run_.stats.rollbacks;
+	run_.stats.deepest = (std::max)(run_.stats.deepest, depth);
+	run_.window.deepest = (std::max)(run_.window.deepest, depth);
+	run_.hud.Begin(NowMs());
+	return true;
+}
+
+void RollbackSession::Resimulated()
+{
+	++run_.stats.resimulated;
+	run_.hud.Replayed(NowMs());
+}
+
 bool RollbackSession::LoadFrame(const unsigned char* buffer)
 {
 	Scope scope(run_.latch);
@@ -138,18 +165,7 @@ bool RollbackSession::LoadFrame(const unsigned char* buffer)
 		Fail(Failure::StateLost, freed ? "GGPO loaded a save it had freed" : "GGPO loaded a save that is not the session's");
 		return false;
 	}
-	const int from = Frame();
-	if (!run_.timeline.Load(slot->frame, [&] { return game_.Load(slot->index); })) {
-		// The game may hold a half-restored state: playing on would desync.
-		if (!FailedByGame()) Fail(Failure::StateLost, "the game could not restore a save");
-		return false;
-	}
-	const int depth = from - slot->frame;
-	++run_.stats.rollbacks;
-	run_.stats.deepest = (std::max)(run_.stats.deepest, depth);
-	run_.window.deepest = (std::max)(run_.window.deepest, depth);
-	run_.hud.Begin(NowMs());
-	return true;
+	return LoadSaved(slot->frame, slot->index);
 }
 
 void RollbackSession::FreeBuffer(const void* buffer)
@@ -187,8 +203,7 @@ void RollbackSession::AdvanceFromRollback()
 		const GGPOErrorCode result = Synchronize(synced);
 		if (GGPO_SUCCEEDED(result)) {
 			PlayFrame(synced, FramePass::Resim);
-			++run_.stats.resimulated;
-			run_.hud.Replayed(NowMs());
+			Resimulated();
 		} else {
 			Fail(Failure::GgpoRefused, "synchronize_input failed in a rollback");
 		}

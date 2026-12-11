@@ -29,8 +29,9 @@ public:
 	void Install(sfxt::battle::NetplayBattle& battle, std::string battleId);
 
 	// Plays the replay at `path` from the main menu: nothing when it starts, else why it cannot (as a player reads it;
-	// logged too).
-	std::optional<std::string> Play(const std::filesystem::path& path);
+	// logged too). `late`: on time for a player; late for a lab build's rollbacks on the recorded match
+	// (netplay::ReplaySeat::late).
+	std::optional<std::string> Play(const std::filesystem::path& path, sfxt::netplay::LateSide late = {});
 	// Each outer tick: the session once the battle has loaded, the checkpoints compared, the end.
 	void Poll();
 	// Stop watching (SfxtReplays: the pad's View or Esc): the battle leaves as at the file's last frame
@@ -58,6 +59,7 @@ private:
 	struct Current {
 		std::string name;                          // the file's name, for the log
 		sfxt::replay::Replay replay;               // its frames move into the session when the battle has loaded
+		sfxt::netplay::LateSide late;              // the session's (ReplaySeat::late)
 		std::size_t compared = 0;                  // the battle's checkpoints compared so far
 		std::optional<int> apartFrom;              // the first checkpoint that differed (logged once)
 		bool started = false;

@@ -11,7 +11,8 @@
 //             machine with no peer (netplay::ReplaySeat): every checkpoint equal frame for frame, the same result, the
 //             battle leaves once the file's last frame is played; the file cut short (a crash while it was written)
 //             plays to its cut and stops there; the whole file stopped by the player a third of the way in leaves on
-//             LeaveReason::ReplayStopped at that frame, alike up to there, and ends left
+//             LeaveReason::ReplayStopped at that frame, alike up to there, and ends left; played with either side's
+//             inputs late (netplay::ReplaySeat::late: GGPO's guesses and rollbacks), every checkpoint is still equal
 
 #include <winsock2.h>
 #include <windows.h>
@@ -468,19 +469,20 @@ struct Playback {
 	std::vector<Checkpoint> checkpoints;
 	std::vector<sfxt::battle::BattleResult> games; // the game results, in order (a battle that went on has several)
 	std::optional<Ending> ending;
-	int frames = 0; // the session's frame when the battle left
+	int frames = 0;           // the session's frame when the battle left
+	std::uint64_t rollbacks = 0; // the session's loads (a late side's)
 };
 
 // `replay` played on a fresh machine as ember/ReplayPlayback plays it: armed on its seed, its battle launched, the
 // session started on a ReplaySeat; stepped until the battle leaves, at the file's end or, with `stopAt`, once the
 // session reaches that frame, where the player stops watching (ReplayPlayback::Stop). Its controller holds buttons the
-// whole time: a replay plays the recorded inputs only.
-Playback PlayBack(const sfxt::replay::Replay& replay, std::optional<int> stopAt = std::nullopt) {
+// whole time: a replay plays the recorded inputs only. `late`: one side's inputs come late (ReplaySeat::late).
+Playback PlayBack(const sfxt::replay::Replay& replay, std::optional<int> stopAt = std::nullopt, sfxt::netplay::LateSide late = {}) {
 	Machine m("replay");
 	CHECK(m.netplay.Arm(replay.header.launch.seed));
 	m.Launch();
 	std::string why;
-	CHECK(m.netplay.StartSession(sfxt::netplay::ReplaySeat{replay.frames}, &why));
+	CHECK(m.netplay.StartSession(sfxt::netplay::ReplaySeat{replay.frames, late}, &why));
 	CHECK(m.netplay.Session().Running());
 	Flow::leaves.clear();
 	Playback played;
@@ -499,6 +501,7 @@ Playback PlayBack(const sfxt::replay::Replay& replay, std::optional<int> stopAt 
 	CHECK(Flow::leaves == std::vector<LeaveReason>{stopAt ? LeaveReason::ReplayStopped : LeaveReason::ReplayEnded});
 	CHECK(!m.netplay.Session().Failed());
 	played.frames = m.netplay.Session().Frame();
+	played.rollbacks = m.netplay.Session().GetStats().rollbacks;
 	played.checkpoints.assign(m.netplay.Checkpoints().begin(), m.netplay.Checkpoints().end());
 	m.Update(); // alone: the game's own update
 	m.Gone();
@@ -540,6 +543,20 @@ void AMatchPlayedAgainReachesItsRecordedStates() {
 	CHECK(played.ending && played.ending->kind == Ending::Kind::Finished && played.ending->sessionStarted);
 	std::printf("replay: %zu frames, %zu checkpoints, %zu game(s), last result at %d; played %zu checkpoints alike\n", full.frames.size(),
 	            full.checkpoints.size(), full.games.size(), recordedResult.stateFrame, played.checkpoints.size());
+	CHECK(played.rollbacks == 0);
+
+	// Either side's inputs late by GGPO's whole window or less: the guesses its presses contradict are loaded and played
+	// again, and every checkpoint, the result and the ending are the recording's.
+	for (const sfxt::netplay::LateSide late : {sfxt::netplay::LateSide{1, 3}, sfxt::netplay::LateSide{0, 8}}) {
+		const Playback rolled = PlayBack(full, std::nullopt, late);
+		CHECK_EQ(rolled.frames, static_cast<int>(full.frames.size()));
+		CHECK(rolled.rollbacks > 0);
+		CheckSameCheckpoints(full.checkpoints, rolled.checkpoints);
+		CHECK(rolled.games.size() == played.games.size());
+		CHECK(rolled.ending && rolled.ending->kind == Ending::Kind::Finished);
+		std::printf("replay with P%d %d frame(s) late: %llu rollbacks, %zu checkpoints alike\n", late.side + 1, late.frames,
+		            static_cast<unsigned long long>(rolled.rollbacks), rolled.checkpoints.size());
+	}
 
 	// Cut where half its frames are read (the file's shortest such prefix: a game that stopped while writing it): it
 	// reads ended early and plays to its cut, alike up to there, and stops.

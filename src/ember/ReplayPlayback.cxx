@@ -27,7 +27,7 @@ void ReplayPlayback::Install(sfxt::battle::NetplayBattle& battle, std::string ba
 	battleId_ = std::move(battleId);
 }
 
-std::optional<std::string> ReplayPlayback::Play(const std::filesystem::path& path)
+std::optional<std::string> ReplayPlayback::Play(const std::filesystem::path& path, sfxt::netplay::LateSide late)
 {
 	const std::string name = sf4e::platform::WideToUtf8(path.filename().wstring());
 	const auto refuse = [&name](std::string why) -> std::optional<std::string> {
@@ -42,6 +42,7 @@ std::optional<std::string> ReplayPlayback::Play(const std::filesystem::path& pat
 	const std::optional<std::string> bytes = replays::ReadFile(path, &why);
 	if (!bytes) return refuse(why);
 	Current current{name};
+	current.late = late;
 	if (!replay::Decode(*bytes, &current.replay, &why)) return refuse("it is not a replay this build reads: " + why);
 	if (const std::optional<std::string> unplayable = replay::Unplayable(current.replay, ThisCopy(battleId_))) return refuse(*unplayable);
 	const sfxt::game::BattleLaunch& launch = current.replay.header.launch;
@@ -73,7 +74,7 @@ void ReplayPlayback::Poll()
 	if (battle.Phase() == BattlePhase::Loaded && !current.started) {
 		current.started = true;
 		std::string why;
-		if (!battle.StartSession(sfxt::netplay::ReplaySeat{std::move(current.replay.frames)}, &why)) {
+		if (!battle.StartSession(sfxt::netplay::ReplaySeat{std::move(current.replay.frames), current.late}, &why)) {
 			sfxt::Log("replay: %s: the session did not start: %s", current.name.c_str(), why.c_str());
 			battle.Leave(sfxt::game::LeaveReason::Aborted);
 		}

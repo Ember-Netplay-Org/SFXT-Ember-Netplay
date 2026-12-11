@@ -53,6 +53,10 @@ std::optional<std::string> Refusal(const Seat& seat)
 		},
 		[](const ReplaySeat& replay) -> std::optional<std::string> {
 			if (replay.frames.empty()) return "a replay with no frames";
+			if (replay.late.frames < 0 || replay.late.frames > GGPO_MAX_PREDICTION_FRAMES)
+				return "a late side's inputs come 0 to " + std::to_string(GGPO_MAX_PREDICTION_FRAMES) + " frames late";
+			if (replay.late.side < 0 || replay.late.side >= kMinMachines) return "a late side is P1 or P2";
+			if (replay.late.frames > 0 && replay.frames.front().inputs.machines != kMinMachines) return "a late side plays a 1v1's replay";
 			return std::nullopt;
 		},
 	}, seat);
