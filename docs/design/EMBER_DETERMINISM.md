@@ -421,10 +421,11 @@ two runs differ first at frame 25550, where the motion starts, in the aim (+0xE0
 EmCamera's view, position and target, and View::Director's view, and nowhere else: every hashed word of both fighters
 was equal. The point comes from what no hash reads, the fighters' pose (masked as render state a resimulation does not
 reproduce). No simulation code reads the aim or the shown camera (the projectiles' camera clamp is R25's, skipped in
-netplay), and the shown camera's position and view are rebuilt every update from the two source EmCameras, the blend and
-the aim, so the masks take the aim (E12's `CameraAim` region, whole), the shown EmCamera's view (+0x10..+0x50) and
-position and target (+0x90..+0xB0), and View::Director's view (+0x10..+0x50), in both scopes. The two source
-EmCameras, the blend, the motion's time and length and the rest of the actor stay hashed.
+netplay; without R25's site the battle stack refuses netplay, BattleStack.cxx), and the shown camera's position and view
+are rebuilt every update from the two source EmCameras, the blend and the aim, so the masks take the aim (E12's
+`CameraAim` region, whole), the shown EmCamera's view (+0x10..+0x50) and position and target (+0x90..+0xB0), and
+View::Director's view (+0x10..+0x50), in both scopes. The two source EmCameras, the blend, the motion's time and length
+and the rest of the actor stay hashed.
 
 ## 8. Re-running the reduced cross-machine pass
 

@@ -17,7 +17,7 @@ pads.InstallInto(hooks, a);              // game::PadIo
 sound.InstallInto(hooks, a);             // game::BattleSound; sound.SetLog(sink, true) for the sound: lines
 hud.InstallInto(hooks, a);               // game::HudUndo (the HUD's two undos, ROLLBACK_CORE 4.8)
 effects.InstallInto(hooks, a);           // game::BattleEffects
-const bool camera = patches.InstallInto(hooks, a);   // game::BattlePatches; false: log "R25 site not found"
+if (!patches.InstallInto(hooks, a)) refuse;           // game::BattlePatches; no R25 site: no netplay
 const game::HookResult hooked = hooks.Commit();      // log hooked.status and hooked.hook on failure
 game::GameEngineCalls engine(a);
 battle::GameBattle game(a, {engine, pads, sound, hud, effects, patches}, log, game::MainImage());
