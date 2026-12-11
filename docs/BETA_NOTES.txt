@@ -6,7 +6,7 @@ Beta 22 do not meet: everyone moves to Beta 22.
 
 New in Beta 22
 - 2v2 Tag: a table of pairs now plays Tag (one fighter of each team on screen, the partner tags in) as well as
-  Scramble (all four on screen). The host chooses it in the table's Pair play row, in Create or in Table options.
+  Scramble (all four on screen). The host chooses it in the table's 2v2 play row, in Create or in Table options.
   Scramble stays the default.
 - No more slow motion before and after the fight on long links (worst at 2v2). The intro and the WIN used to wait for
   every PC on every frame, so they played at half speed or less under "Waiting for opponent"; now they wait at most
@@ -17,7 +17,7 @@ New in Beta 22
   Ready did not go through" when a partner did not answer.
 - The Rematch panel answers only with the confirm button on the option you chose: a habitual MK (or any other single
   press) after the KO no longer sends you back to the room.
-- Create room remembers Teams (1v1 or 2v2) and the Pair play rule for next time.
+- Create room remembers Teams (1v1 or 2v2) and 2v2 play for next time.
 - A room with no set length: the panel after each game names who is in the room waiting to play ("In the room, not
   playing: ..."), so the pair at the table sees someone came in.
 - Add friend says why a player has no friend code to add: they have not connected friends in this game yet, or they
