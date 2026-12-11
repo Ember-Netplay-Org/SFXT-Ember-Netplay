@@ -250,13 +250,33 @@ constexpr MaskGroup kBlackOut[] = {{MaskScope::Both, MaskWhen::Always, kBlackOut
 // (EMBER_DETERMINISM.md section 7: two processes at 4:3 and 16:9, two 16:9 sizes, Windows and Proton, low and high
 // quality): the aspect ratio, the field of view the camera derives from it and the projection's two scale terms. The
 // position, target, distance and easing are hashed.
+//
+// Except the camera motion's aim, in both scopes (EMBER_DETERMINISM.md section 7, EMBER-207): vf15 (S 0x8A0610) starts
+// a motion towards a point its caller takes on a fighter, and the motion's first update (S 0x8A09D0) puts its eye
+// halfway from the shown camera's. A rollback leaves that point a few ULP off: a replay of a field match with one side's
+// inputs 3 frames late (SFXT_DEV_REPLAY, 2026-12-11) played every checkpoint as the on-time replay did but 25560, where
+// the aim set at frame 25550 differed by 1-60 ULP while every hashed word of both fighters was equal (the point comes
+// from what no hash reads: the fighters' pose, masked above for the same reason). The aim is presentation: the shown
+// EmCamera takes it over the easing of the other two, the view of the shown one and View::Director's copy of it follow,
+// and no simulation code reads any of them (the projectiles' one read of the camera is R25's, skipped in netplay). The
+// shown EmCamera's position and view are rebuilt every update from the two source EmCameras, the blend and the aim
+// (S 0xAF8070, then S 0x8A0280), so masking them hides no state of their own: the sources and the blend stay hashed.
+constexpr const char* kAimedView =
+	"the shown camera's view, which carries the camera motion's aim: a point on a fighter that a rollback leaves a few "
+	"ULP off (EMBER_DETERMINISM.md 7, EMBER-207)";
 constexpr const char* kDisplayTerms = "each machine's display aspect: the projection's scale terms (EMBER_DETERMINISM.md 7)";
-// View::Director's memento: the projection's two scale terms, copied from the third EmCamera.
+// View::Director's memento: +0x10 the view matrix and the projection's two scale terms, copied from the shown EmCamera.
+constexpr ByteRange kViewMatrix[] = {{0x10, 0x50}};
 constexpr ByteRange kViewProjection[] = {{0x50, 0x54}, {0x64, 0x68}};
-constexpr MaskGroup kCamera[] = {{MaskScope::PeersOnly, MaskWhen::Always, kViewProjection, kDisplayTerms}};
+constexpr MaskGroup kCamera[] = {{MaskScope::Both, MaskWhen::Always, kViewMatrix, kAimedView},
+                                 {MaskScope::PeersOnly, MaskWhen::Always, kViewProjection, kDisplayTerms}};
+// E12's region of the actor's +0xE0..+0x100: the motion's eye and target.
+constexpr MaskGroup kCameraAim[] = {{MaskScope::Both, MaskWhen::Always, kWhole,
+                                     "the camera motion's eye and target: a point on a fighter that a rollback leaves a "
+                                     "few ULP off (EMBER_DETERMINISM.md 7, EMBER-207)"}};
 // E12, each EmCamera (saved from its +0x10, past the padding its constructor S 0xAF85B0 never writes): +0x50 and +0x64
 // the projection's scale terms, +0xD4 the aspect ratio and +0xD8 the field of view from it. The camera actor's own state
-// (three regions without its unwritten padding) has no display word: hashed whole.
+// (its regions without its unwritten padding) has no display word: hashed whole but for the aim.
 constexpr std::uint32_t kLensBegin = 0x10;
 constexpr ByteRange kLensDisplayTerms[] = {
 	{0x50 - kLensBegin, 0x54 - kLensBegin}, {0x64 - kLensBegin, 0x68 - kLensBegin}, {0xD4 - kLensBegin, 0xDC - kLensBegin}};
@@ -264,12 +284,18 @@ constexpr ByteRange kLensDisplayTerms[] = {
 // builds with the C runtime's tan and sqrt; Windows' and Wine's runtimes put them 1 ULP apart. Read by the Eva renderer's
 // culling only (EMBER_DETERMINISM.md section 7).
 constexpr ByteRange kLensRuntimeTerms[] = {{0xCC - kLensBegin, 0xD4 - kLensBegin}};
-constexpr MaskGroup kCameraLens[] = {
-	{MaskScope::PeersOnly, MaskWhen::Always, kLensDisplayTerms,
-	 "each machine's display: the aspect ratio, its field of view and the projection's scale terms (EMBER_DETERMINISM.md 7)"},
-	{MaskScope::PeersOnly, MaskWhen::Always, kLensRuntimeTerms,
-	 "sin/cos of half the field of view from each machine's C runtime: 1 ULP apart between Windows and Wine; feeds only "
-	 "the projection"}};
+constexpr MaskGroup kLensDisplay = {
+	MaskScope::PeersOnly, MaskWhen::Always, kLensDisplayTerms,
+	"each machine's display: the aspect ratio, its field of view and the projection's scale terms (EMBER_DETERMINISM.md 7)"};
+constexpr MaskGroup kLensRuntime = {
+	MaskScope::PeersOnly, MaskWhen::Always, kLensRuntimeTerms,
+	"sin/cos of half the field of view from each machine's C runtime: 1 ULP apart between Windows and Wine; feeds only the "
+	"projection"};
+constexpr MaskGroup kCameraLens[] = {kLensDisplay, kLensRuntime};
+// The shown EmCamera (the actor's +0x64) also carries the aim: its view matrix (+0x10..+0x50) and its position and target
+// (+0x90..+0xB0).
+constexpr ByteRange kShownAim[] = {{0x10 - kLensBegin, 0x50 - kLensBegin}, {0x90 - kLensBegin, 0xB0 - kLensBegin}};
+constexpr MaskGroup kShownLens[] = {kLensDisplay, kLensRuntime, {MaskScope::Both, MaskWhen::Always, kShownAim, kAimedView}};
 constexpr ByteRange kAiOwnBuffer[] = {{0x1A4, 0x1A8}};
 constexpr MaskGroup kAi[] = {{MaskScope::Both, MaskWhen::Always, kAiOwnBuffer, kOwnBuffer},
                              {MaskScope::PeersOnly, MaskWhen::Always, kWhole,
@@ -349,7 +375,8 @@ constexpr MaskGroup kMotionGroups[] = {
 	{MaskScope::PeersOnly, MaskWhen::Always, kMotionPointers, "the motion records' heap pointers (constructor 0x8E74D0)"},
 	{MaskScope::PeersOnly, MaskWhen::Always, kMotionUnwritten, "bytes the constructor never writes: heap leftovers"}};
 constexpr RegionMask kRegions[] = {{RegionKind::FighterTail, kTailGroups}, {RegionKind::Motion, kMotionGroups},
-                                   {RegionKind::CameraLens, kCameraLens}};
+                                   {RegionKind::CameraAim, kCameraAim}, {RegionKind::CameraLens, kCameraLens},
+                                   {RegionKind::ShownLens, kShownLens}};
 
 } // namespace
 

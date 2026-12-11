@@ -332,6 +332,13 @@ private:
 	// backend makes for it: state `frame` into the slots in turn, its checkpoint
 	// hashed when one is due (RollbackSessionCallbacks.cxx).
 	bool SaveForward(int frame);
+	// Back to state `frame` as SaveForward kept it, counted as a rollback: a replay's late side (ReplaySeat::late). The
+	// frame must be one of the last SavePool::kSlots saved.
+	bool LoadForward(int frame);
+	// What every load shares: state `frame` from save slot `slot`, counted as a rollback (stats, window, HUD).
+	bool LoadSaved(int frame, int slot);
+	// A frame replayed after a rollback, counted (stats, HUD).
+	void Resimulated();
 	// ggpo_idle(0); false when a failure latched inside it closed the session.
 	bool Idle(int diagOp);
 	// How a step ends after a GGPO call that returned `result`, or nothing when

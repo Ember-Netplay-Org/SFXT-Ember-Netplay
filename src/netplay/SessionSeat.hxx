@@ -11,6 +11,7 @@
 //                 (docs/design/EMBER_REPLAYS.md, "Playback")
 // RollbackSession::Start takes a seat as it is; a seat that cannot start says why (Refusal).
 
+#include "LateInputs.hxx"
 #include "SfxtInput.hxx"
 #include "WatcherStreams.hxx"
 
@@ -69,6 +70,10 @@ struct SyncTestSeat {
 
 struct ReplaySeat {
 	std::vector<FrameRecord> frames; // each frame as it was played, from frame 0 (a replay file's); at least one
+	// On time (a player's replay): every frame played as recorded, once. Late (a lab build's rollbacks on a recorded 1v1):
+	// one side's inputs come as a GGPO peer's do, the frames after its last input in play on GGPO's guess, and a frame the
+	// record then contradicts is loaded and played again (LateInputs.hxx).
+	LateSide late;
 };
 
 using Seat = std::variant<FighterSeat, WatcherSeat, SyncTestSeat, ReplaySeat>;

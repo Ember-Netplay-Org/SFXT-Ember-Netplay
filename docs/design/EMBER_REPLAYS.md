@@ -179,12 +179,18 @@ differs by seat. A replay is the third role beside the fighter and the watcher.
 1. **One frame path.** Every role's live frame goes through `RollbackSession::AdvanceLive`: the role's `Begin`, its
    `Inputs` for the frame, `PlayFrame` (the `InputHistory` note and `game_.Advance(BattleInputs(...))`, the hook of
    section 3, so for every role), then the role's `End`. Nothing of the frame body is per role.
-2. **The replay's role** (`RollbackSessionReplay.cxx`, `ReplaySeat{frames}`). Opens no backend; the session runs from
+2. **The replay's role** (`RollbackSessionReplay.cxx`, `ReplaySeat{frames, late}`). Opens no backend; the session runs from
    `Start` (there is no peer to wait for). Each step plays the next recorded frame; its saves are the watcher's
    (`SaveForward`: frame 0 before the first input, then each next frame after the one before), so the game's
    presentation keeps a fighter's regime and the checkpoints are hashed from those saves. It never predicts and never
    loads; every frame it plays is final (`LastConfirmed` is the last one played). After the file's last frame every
    step answers `StepResult::Ended` and plays nothing: the end of the frames is a normal end, not a failure.
+   A lab build can play a 1v1's file with one side late (`ReplaySeat::late`, `src/netplay/LateInputs.hxx`,
+   `SFXT_DEV_REPLAY`): that side's inputs come n frames late as a GGPO peer's do, the frames after its last input in
+   play on GGPO's guess (its last pads held), and each step first loads the first frame a newly arrived input
+   contradicts and plays on to the newest again. A checkpoint is confirmed once every input before it is in, so the
+   checkpoints compared with the file's are those a fighter's session would have sent: real human inputs through
+   real rollbacks, which the synctest's bots and perturbed replays do not give.
 3. **The battle side.** `NetplayBattle` arms a replay as it arms a room match (`Arm(seed)`, then
    `StartSession(ReplaySeat)` once its battle has loaded); its phases are unchanged, its result is taken on the frame it
    is played. The replay's WIN is the recording's to hold: `RoomBattle::Holding` (through `NetplayBattle::HoldsWin`)
@@ -219,7 +225,9 @@ then played on a fresh fake battle through `NetplayBattle` on a `ReplaySeat` wit
 checkpoint equal frame for frame, the same result, the battle leaves on `ReplayEnded` at the file's last frame and the
 match ends `Finished`. The same file cut where half its frames are read plays to exactly its cut, alike up to there,
 and stops. The whole file stopped a third of the way in leaves on `ReplayStopped` at that frame, alike up to there,
-with no session failure and no result, and ends `Left`. `replay_file_test.cxx` covers `Unplayable`.
+with no session failure and no result, and ends `Left`. The whole file played with P2 3 frames late and with P1 8
+frames late rolls back and still meets every checkpoint, result and ending. `replay_file_test.cxx` covers `Unplayable`;
+`tests/netplay/late_inputs_test.cxx` covers a late side's guesses and the frames it loads.
 
 ## 6. The Replays service and screen (piece 3)
 

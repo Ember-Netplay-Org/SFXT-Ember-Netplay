@@ -23,7 +23,8 @@
 //       a replay stepped the camera again from where the first play left it: the picture snapped at every rollback (the
 //       in-game synctest, MSR/0, N = 1, 2026-12-04: View::Director's matrices differed after 2091 of 2093 replays, up to
 //       0.395). The shared_ptr pair at +0x6C (the current camera, the third one, set every update) stays live. Optional:
-//       a battle without a camera binds without it.//
+//       a battle without a camera binds without it.
+//
 // The owners of E1-E3 and E5-E8 live for the whole battle and are found once, at Bind. Projectiles and seed-holding
 // objects come and go, so their regions are found again at each Save, inside the slot's preallocated capacity (a
 // save that does not fit fails whole, never in part). A region
@@ -59,7 +60,9 @@ enum class RegionKind : std::uint8_t {
 	Motion,       // copied back except the current Action shared_ptr
 	EmbeddedSeed, // written back only where an EmRandom still holds it
 	Camera,       // the camera actor's state: copied back as it was saved
-	CameraLens,   // one of its EmCameras: the same, with masks of its own layout (HashMasks)
+	CameraAim,    // its motion's aim (+0xE0..+0x100): the same, masked whole (HashMasks)
+	CameraLens,   // one of its two source EmCameras (+0x54, +0x5C): the same, with masks of their layout (HashMasks)
+	ShownLens,    // the EmCamera shown (+0x64): the same, with the lens masks and those of its aimed view (HashMasks)
 };
 
 // Which row of the gap list a region is (the table above), for names in dumps and synctest reports.

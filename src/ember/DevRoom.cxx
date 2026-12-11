@@ -7,6 +7,7 @@
 #include "ember/DevRoomRoles.hxx"
 #include "ember/DevStepTimer.hxx"
 #include "ember/DevMesh.hxx"
+#include "ember/DevReplay.hxx"
 #include "ember/DevTraining.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/RoomLaunch.hxx"
@@ -680,6 +681,7 @@ void TickDevRoom() {
 	TickDevEdit();
 	TickDevMesh();  // DevMesh.hxx
 	TickDevTrainingSwitches(); // DevTraining.hxx
+	TickDevReplay();           // DevReplay.hxx
 	if (std::optional<DevRoom>& room = TheDevRoom()) room->Tick();
 }
 

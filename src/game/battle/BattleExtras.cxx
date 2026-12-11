@@ -40,8 +40,22 @@ constexpr Range kVoiceState = {0x170, 0x178};
 // matrix (0xE0 bytes, constructor S 0xAF85B0; +0x4..+0x10 is padding before the 16-aligned matrix it never writes). The
 // unwritten words are each process's heap leftovers (the determinism lane, 12-04: desktop and Proton differ there on
 // every frame): neither saved, restored nor hashed.
-constexpr Range kCameraState[] = {{0x74, 0x84}, {0x90, 0xA4}, {0xB0, 0x128}};
-constexpr std::size_t kEmCameras[] = {0x54, 0x5C, 0x64};
+// The motion's aim (+0xE0 its eye, +0xF0 its target; set by vf15, S 0x8A0610, and the motion's first update, S 0x8A09D0)
+// is its own region, for its mask; the third EmCamera, the one shown, is its own kind for the same reason (HashMasks).
+struct CameraPart {
+	Range range;
+	RegionKind kind;
+};
+constexpr CameraPart kCameraState[] = {{{0x74, 0x84}, RegionKind::Camera},
+                                       {{0x90, 0xA4}, RegionKind::Camera},
+                                       {{0xB0, 0xE0}, RegionKind::Camera},
+                                       {{0xE0, 0x100}, RegionKind::CameraAim},
+                                       {{0x100, 0x128}, RegionKind::Camera}};
+struct Lens {
+	std::size_t at;
+	RegionKind kind;
+};
+constexpr Lens kEmCameras[] = {{0x54, RegionKind::CameraLens}, {0x5C, RegionKind::CameraLens}, {0x64, RegionKind::ShownLens}};
 constexpr Range kEmCamera = {0x10, 0xE0};
 // E13: the looping sounds a fighter's UniqueControlComponent keeps playing while its condition holds (Pandora's, a
 // character's own): the handle of the one playing, which its update (vf9, S 0x8A49E0) plays when the word is 0 and stops
@@ -213,11 +227,13 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 		});
 	});
 	if (void* camera = s.Find(a.objects.cameraActor)) {
-		for (const Range part : kCameraState) AddFixed(ExtraPart::Camera, RegionKind::Camera, camera, Bytes(camera) + part.begin, part.end - part.begin);
-		for (const std::size_t at : kEmCameras) {
+		for (const CameraPart& part : kCameraState) {
+			AddFixed(ExtraPart::Camera, part.kind, camera, Bytes(camera) + part.range.begin, part.range.end - part.range.begin);
+		}
+		for (const Lens& lens : kEmCameras) {
 			std::uint8_t* em;
-			std::memcpy(&em, Bytes(camera) + at, sizeof em);
-			if (em) AddFixed(ExtraPart::Camera, RegionKind::CameraLens, camera, em + kEmCamera.begin, kEmCamera.end - kEmCamera.begin);
+			std::memcpy(&em, Bytes(camera) + lens.at, sizeof em);
+			if (em) AddFixed(ExtraPart::Camera, lens.kind, camera, em + kEmCamera.begin, kEmCamera.end - kEmCamera.begin);
 		}
 	}
 	if (fighters == 0) return ExtrasBind::NoFighters;
@@ -297,7 +313,9 @@ ExtrasRestore BattleExtras::Restore(int slotIndex, const BattleSystem& s) {
 		switch (r.kind) {
 		case RegionKind::Plain:
 		case RegionKind::Camera:
-		case RegionKind::CameraLens: std::memcpy(r.at, saved, r.size); break;
+		case RegionKind::CameraAim:
+		case RegionKind::CameraLens:
+		case RegionKind::ShownLens: std::memcpy(r.at, saved, r.size); break;
 		case RegionKind::FighterTail:
 			net::RestoreFighterTail(r.at, saved, r.size, [&](const net::LiveWords&) { ++result.liveWordsKept; });
 			break;
