@@ -1,20 +1,24 @@
 // LateInputs (src/netplay): a replay's late side is guessed as GGPO guesses a remote player (its last input in, held;
 // no buttons before any), a guess its input then contradicts is the frame to load, a frame whose inputs the game ignores
-// is never one, and the other side and the decisions always play as recorded.
+// is never one, and the other side and the decisions always play as recorded. A replay seat (SessionSeat) refuses a late
+// side it cannot play.
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
 #include "netplay/LateInputs.hxx"
+#include "netplay/SessionSeat.hxx"
 
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <vector>
 
 using sfxt::netplay::FrameRecord;
 using sfxt::netplay::LateInputs;
 using sfxt::netplay::LateSide;
+using sfxt::netplay::ReplaySeat;
 
 namespace {
 
@@ -136,4 +140,22 @@ TEST_CASE("P1 late: P1's pads are guessed, P2's and the decisions play as record
 	CHECK(played.inputs.machine[1].pad[0] == 17);
 	CHECK(inputs.Play(29, false).decisions == record[29].decisions);
 	CHECK(record[29].decisions.introSkip);
+}
+
+TEST_CASE("a replay seat refuses a late side it cannot play")
+{
+	const std::vector<FrameRecord> record = Record(10, [](int) { return std::uint16_t(0); }, [](int) { return std::uint16_t(0); });
+	const auto refusal = [&](LateSide late, const std::vector<FrameRecord>& frames) {
+		return sfxt::netplay::Refusal(ReplaySeat{frames, late}).value_or("");
+	};
+	CHECK(refusal(LateSide{1, 8}, record).empty());
+	CHECK(refusal(LateSide{0, 0}, record).empty()); // on time
+	CHECK(refusal(LateSide{1, 9}, record) == "a late side's inputs come 0 to 8 frames late");
+	CHECK(refusal(LateSide{1, -1}, record) == "a late side's inputs come 0 to 8 frames late");
+	CHECK(refusal(LateSide{2, 3}, record) == "a late side is P1 or P2");
+	CHECK(refusal(LateSide{-1, 3}, record) == "a late side is P1 or P2");
+	std::vector<FrameRecord> pairs = record;
+	for (FrameRecord& frame : pairs) frame.inputs.machines = sfxt::netplay::kMaxMachines;
+	CHECK(refusal(LateSide{1, 3}, pairs) == "a late side plays a 1v1's replay");
+	CHECK(refusal(LateSide{1, 0}, pairs).empty()); // a table of pairs' replay plays on time
 }
