@@ -133,8 +133,13 @@ TEAM   Done                  --> room
 Back: STAGE -> TEAM -> BOARD -> room
 ```
 
-- On the board, Right from the board's right edge reaches the pane; Select on a slot marks it and returns focus to that
-  slot's fighter on the board. The pane's last entry, "Team and stage", opens the team page.
+- On the board, Right off the end of any row reaches the pane at the head of the slot the board fills (never a row
+  level with the tile: Left and Right on a value row step it, so the way back would change a costume); Select on a
+  slot's head marks it and returns focus to that slot's fighter on the board. Under each head the pane has that
+  fighter's Costume, Colours and Gems rows, the team page's own (Left and Right step them; Select on Gems opens the
+  Gems page), then the Stage row (Select: the stage page, which comes back to the board) and "Team and stage", which
+  opens the team page. A whole team is made without leaving the board (Beta 23; the beta group's mockup, Discord
+  2026-12-11); the team page keeps what the pane has no room for: Customize colours and the stage's floor.
 - **Taken tile.** With Point marked, the Partner's tile carries a PARTNER badge (and the reverse). Select on it swaps
   the two fighters, each with their own costume and colour; the status line says "Select swaps Point and Partner"
   while it is focused. The marked slot's own fighter carries its badge and Select on it keeps it and moves on. There is
@@ -149,19 +154,20 @@ Back: STAGE -> TEAM -> BOARD -> room
    | [< Back]  (mark)  FIGHTERS                                                            |
    |---------------------------------------------------------------------------------------| 76
    |                                                           |  TEAM                     | 90
-   |          ..  ..  WHC GKI PCM LRS ALS ..                   | +-----------------------+ |
-   |          ..  ?   GUL ABL HEI KUM LEI CHR                  | |# POINT                | |
-   |          CNL CMY RYU KEN KAZ NIN BRY JAC                  | | [portrait]  Ryu       | |
-   |          ZGF RFS DSM SGT JIN XIA YOS RAV                  | | 160x160     Costume 1 | |
-   |          BSN BLR VEG JRI ASK LIL HWO STE                  | |             Colour 1  | |
-   |          SKR BLK RLN IBK PAU LAW JUL BOB                  | +-----------------------+ |
-   |          GUY CDY PSN HUG KIN MAR CMG ..                   | +-----------------------+ |
-   |          ..  ELN DDL MGM OGR BLC ..  ..                   | |  PARTNER              | |
-   |                                                           | | [portrait]  Ken       | |
-   |          8 x 8 cells: 64 square, 6 apart (554 x 554)      | |             Costume 2 | |
-   |          centred in the 828 x 560 board area              | +-----------------------+ |
-   |                                                           |  Gems                Off  |
-   |                                                           | [ Team and stage        > ]| 650
+   |          ..  ..  WHC GKI PCM LRS ALS ..                   | +-----------------------+ | 120
+   |          ..  ?   GUL ABL HEI KUM LEI CHR                  | |# [face] POINT         | |
+   |          CNL CMY RYU KEN KAZ NIN BRY JAC                  | |         Ryu           | | 176
+   |          ZGF RFS DSM SGT JIN XIA YOS RAV                  | |  Costume  < Original >| |
+   |          BSN BLR VEG JRI ASK LIL HWO STE                  | |  Colours  < Own col. >| |
+   |          SKR BLK RLN IBK PAU LAW JUL BOB                  | |  Gems ooo < Attack   >| | 266
+   |          GUY CDY PSN HUG KIN MAR CMG ..                   | +-----------------------+ | 272
+   |          ..  ELN DDL MGM OGR BLC ..  ..                   | +-----------------------+ | 282
+   |                                                           | |  [face] PARTNER  Ken  | |
+   |          8 x 8 cells: 64 square, 6 apart (554 x 554)      | |  Costume / Colours /  | |
+   |          centred in the 828 x 560 board area              | |  Gems, as above       | |
+   |                                                           | +-----------------------+ | 434
+   |                                                           | [picture] Stage  Dojo   > | 444-504
+   |                                                           | [ Team and stage        > ]| 602-650
    |---------------------------------------------------------------------------------------|
    | (A) Save point   (B) Back                         Select saves the point fighter       | 720
    +---------------------------------------------------------------------------------------+
@@ -179,12 +185,19 @@ Back: STAGE -> TEAM -> BOARD -> room
   pane and in Describe. Focus: `v2::Focus`. The stored fighter of the marked slot: the accent foot (3·s). A taken tile:
   `DrawCardBadge` "POINT" or "PARTNER" across its foot. Random: the "?" mark in `HeadingFont` at 0.7 of the tile, the
   text colour (accent when stored), as SF4's.
-- **Team pane.** Heading "TEAM". Two slots, 180·s tall, 12·s apart, each `CardGround`: the portrait (`Seat2P`, the HUD
-  portrait looking left, toward the board) 160·s square on the left; the slot's name in caps (muted, 13·s), the
-  fighter's name (`HeadingFont`, 20·s), "Costume 2" and "Colour 5" (muted, 14·s), and the colour's chip where the game
-  gives one (2.6). The marked slot has the focus bar (`barFocus` themes) or the accent edge. While the board has focus,
-  the marked slot previews the focused tile's fighter (as SFV's pane shows the focused card); it returns to the stored
-  fighter when focus leaves the board. The team's gems (`EMBER_GEMS.md`), then "Team and stage" (a `v2::Button`, 48·s).
+- **Team pane** (`pickpages::PaneEntries` lists it, `pickpages::LayOutPane` places it: the one layout drawing and the
+  pad read). Heading "TEAM" (30·s). A block
+  per slot the player fills, 152·s tall and 10·s apart, on `CardGround`, the marked slot's with the accent edge: the
+  head (56·s: the board's face, the slot's name in caps, 12·s, the fighter's name in `HeadingFont`, 18·s) and three
+  value rows of 30·s drawn by the library's row parts (`LayOutMenuRow` with the share of a row that cannot grow,
+  `DrawMenuRow`: the label, the value between its arrows; a board's own row, `LayOutBoardRow`, is 48·s and grows,
+  which two fighters' rows have no room for), the Gems row with its set's gems as category icons after the label. Then the Stage row (60·s, a card
+  with the stage's picture) and, at the pane's foot, "Team and stage" (a `v2::Button`, 48·s). At 1280x720 that is 472
+  of the pane's 560; where the pane is shorter (a larger Interface size) the blocks and the Stage row give way in
+  height together, and a head's face and words follow its height. While a card of the board has the focus the pane
+  shows the team as Select on it would make it (`pickpages::PickedOn`, the rule Select itself saves by: the marked
+  slot's fighter, in the look remembered for them, with their gems); with the focus in the pane it is the stored team.
+  A table of pairs' player has their one fighter's block.
 - **Hints.** "Save point" / "Save partner" on A, "Back" on B; the status line names what Select does on the focused
   tile ("Select saves the partner", "Select swaps Point and Partner", "Random picks your point for each game").
 
@@ -531,5 +544,6 @@ The team page's rows per fighter are Fighter, Costume (Original, Swap, Alternate
 Custom 1 to 3) and Customize colours (the game's own editor for that fighter). While one of a fighter's rows has the
 focus the pane shows that fighter's look as SF4's and SFV Ember's look pages do: the costume's full-body picture from the
 automatic pass (the card ground until the pass has reached it), the fighter, the costume and colours, and for a custom
-colour its ten chips from the player's save. The faces stay on the board, the team pane and the seats.
+colour its ten chips from the player's save. The faces stay on the board, the team pane and the seats. The board's pane has the same Costume and Colours rows
+(2.2), without the picture: the look's full-body picture is the team page's.
 

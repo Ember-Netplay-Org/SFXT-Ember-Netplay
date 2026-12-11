@@ -5,10 +5,15 @@ builds their own, how the ids reach the other machine and the game, and the one 
 
 ## 1. What a player sees
 
-- **Gems row**, one per fighter on the team page. Left and Right step the sets the table's rule allows; Select ("Choose")
-  opens the Gems page on that fighter's row. The detail says the table's rule in a sentence (`savegems::RuleLine`).
-- **Gems page** (`SfxtGemChoice`, screen `gem-choice`), opened by the Gems row and straight from the room bar's Gems button
-  (`SelectionStart::Options`). One fighter at a time under two tabs, "Point · Ryu" and "Partner · Ken" (LB and RB; the
+- **Gems row**, one per fighter, on the team page and in the pane beside the fighter board (the same row, under that
+  fighter's Costume and Colours; in the pane its set's gems show as category icons). Left and Right step the sets the
+  table's rule allows; Select ("Choose") opens the Gems page on that fighter's row. The detail says the table's rule in
+  a sentence (`savegems::RuleLine`).
+- **Where gems are reached** (Beta 23, the beta group's ask, Discord 2026-12-11): the room bar's Gems button, the
+  Gems row of Table options (between Appearance and Stage: the library's fighter-options row, which SFxT's words name
+  Gems), and the rows above. The button and the Table options row are there while the table's rule is not Off.
+- **Gems page** (`SfxtGemChoice`, screen `gem-choice`), opened by a Gems row and straight from the room bar's Gems button
+  and Table options' Gems row (`SelectionStart::Options`). One fighter at a time under two tabs, "Point · Ryu" and "Partner · Ken" (LB and RB; the
   page opens on the fighter whose row opened it). Two rows of nine to fourteen cards could not be large at 1280x720; one
   fighter's cards fill the left three fifths of the screen in a grid as large as fits (`FitGallery`), the columns
   widened to the whole side where the height bounds the fit, gem icons up to 96 px (about 80 at 1080 lines). The order: **"+ New set"** first while an own set is free (always in the same place, no paging to reach it), the
@@ -18,7 +23,7 @@ builds their own, how the ids reach the other machine and the game, and the one 
   - States: the focus is an outline; the set the room match takes carries a neutral check badge, "In use"; a card the rule
     does not take stays, dimmed, and the pane says why ("Casual tables only: this table plays the tournament sets.").
   - Select on a card the table takes equips it (`SetPick`) and goes back: to the room when the page was opened from the
-    room bar, to the team page otherwise. Select on a refused card says why and equips nothing.
+    room bar or Table options, otherwise to the page whose Gems row opened it (the board or the team page). Select on a refused card says why and equips nothing.
   - Y (hint "Edit" or "Copy to my sets"): an own set opens in the editor; a tournament or Capcom set is copied, with its
     name, into the first free own set, which opens; "+ New set" (Select or Y) opens the first free set.
   - **Copy sets from game save**, under the cards, asks first (a confirmation): one stray press must not copy hundreds of

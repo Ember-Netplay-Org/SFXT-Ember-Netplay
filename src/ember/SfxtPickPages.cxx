@@ -100,6 +100,25 @@ MenuEntry FighterCard(int fighter, const PlayerPick& pick, Slot marked, const Ri
 	return card;
 }
 
+// A slot's Costume and Colours rows, on the team page and in the board's pane.
+MenuEntry CostumeRow(const SlotRows& slot, const picks::SfxtFighter& member, const Rights& rights)
+{
+	return ValueRow(slot.costume, words::kCostume, member.costume, roster::FighterAt(member.id)->costumes, &CostumeName, slot.name, rights);
+}
+
+MenuEntry ColourRow(const SlotRows& slot, const picks::SfxtFighter& member, const Rights& rights)
+{
+	return ValueRow(slot.colour, words::kColour, member.colour, looks::kColourChoices, &ColourName, slot.name, rights);
+}
+
+// The Stage row: Select shows every stage; its detail says who chooses.
+MenuEntry StageRow(const PlayerPick& pick, const Rights& rights)
+{
+	const int stage = StageOf(pick.stage);
+	return OpensRow(kStage, loc::T("selection.stage"), stage < 0 ? loc::T("selection.random") : roster::StageAt(stage)->name,
+		rights.stageMine ? words::kOpensStages : loc::T("selection.only_p1_stage"), words::kMatch);
+}
+
 // A slot's Gems row: Left and Right step the sets the row offers, Select shows every set (the Gems page); the detail
 // is the table's rule. A locked pick still shows them.
 MenuEntry GemsRow(const SlotRows& slot, const GemRow& row, gems::Choice choice, const Rights& rights)
@@ -146,9 +165,24 @@ Outcome AfterSaved(Slot slot, const PlayerPick& saved, MenuNavigation& nav, Pick
 	return outcome;
 }
 
+// A slot's Gems row and the Stage row open their pages from the board's pane and the team page alike; false for any
+// other entry.
+bool OpenedPage(const std::string& id, MenuNavigation& nav, const PlayerPick& pick)
+{
+	if (const std::optional<Slot> slot = GemsSlotOf(id)) {
+		gemchoice::Open(nav, *slot, pick);
+		return true;
+	}
+	if (id != kStage) return false;
+	nav.Push(kStagePage);
+	nav.Prefer(StageCardOf(pick.stage));
+	return true;
+}
+
 Outcome AnswerBoard(const std::string& id, MenuNavigation& nav, PickerState& state, const PlayerPick& pick, const Rights& rights,
 	const Looks& looks)
 {
+	if (OpenedPage(id, nav, pick)) return {};
 	for (const SlotRows& slot : rights.fills.slots) {
 		if (id != slot.card) continue;
 		state.marked = slot.slot;
@@ -159,35 +193,20 @@ Outcome AnswerBoard(const std::string& id, MenuNavigation& nav, PickerState& sta
 		OpenTeamPage(nav);
 		return {};
 	}
-	if (!rights.editable) return {};
-	if (id == kRandomCard && state.marked == Slot::Point) {
-		PlayerPick random = pick;
-		random.random = true;
-		return AfterSaved(Slot::Point, random, nav, state, rights);
-	}
-	const std::optional<int> fighter = sf4e::ui::RowKey<int>(id, kFighterCard);
-	if (!fighter || !roster::FighterAt(*fighter)) return {};
-	return AfterSaved(state.marked, WithFighter(pick, state.marked, *fighter, looks), nav, state, rights);
+	const std::optional<PlayerPick> picked = PickedOn(pick, state.marked, id, looks, rights);
+	return picked ? AfterSaved(state.marked, *picked, nav, state, rights) : Outcome{};
 }
 
 Outcome AnswerTeam(const std::string& id, MenuNavigation& nav, PickerState& state, const PlayerPick& pick, const Rights& rights)
 {
+	if (OpenedPage(id, nav, pick)) return {};
 	for (const SlotRows& slot : kSlots) {
 		if (id == slot.customize && rights.editable) return {std::nullopt, false, slot.slot};
-		if (id != slot.gems) continue;
-		gemchoice::Open(nav, slot.slot, pick);
-		return {};
-	}
-	for (const SlotRows& slot : kSlots) {
 		if (id != slot.fighter) continue;
 		nav.Home();
 		state.marked = slot.slot;
 		nav.Prefer(CardOf(pick, slot.slot));
 		return {};
-	}
-	if (id == kStage) {
-		nav.Push(kStagePage);
-		nav.Prefer(StageCardOf(pick.stage));
 	}
 	return {std::nullopt, id == kDone};
 }
@@ -204,7 +223,7 @@ Outcome AnswerStage(const std::string& id, MenuNavigation& nav, const PickerStat
 	return {chosen, close};
 }
 
-// Left and Right on the team page's value rows; none for another row.
+// Left and Right on a value row of the team page or the board's pane; none for another row.
 std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick, const GemRows& gemRows)
 {
 	for (const SlotRows& slot : kSlots) {
@@ -257,9 +276,16 @@ std::optional<Slot> SlotOfRow(std::string_view id)
 	return std::nullopt;
 }
 
+std::optional<Slot> GemsSlotOf(std::string_view id)
+{
+	for (const SlotRows& slot : kSlots)
+		if (id == slot.gems) return slot.slot;
+	return std::nullopt;
+}
+
 bool IsGemsRow(std::string_view id)
 {
-	return std::any_of(std::begin(kSlots), std::end(kSlots), [id](const SlotRows& slot) { return id == slot.gems; });
+	return GemsSlotOf(id).has_value();
 }
 
 const savegems::Option& ShownSet(const GemRow& row, gems::Choice choice)
@@ -349,12 +375,40 @@ std::string NameOf(const PlayerPick& pick, Slot slot)
 	return BoardIdOf(pick, slot) == art::kRandomCell ? loc::Tf("selection.random_fighter", name) : std::string(name);
 }
 
+std::optional<PlayerPick> PickedOn(const PlayerPick& pick, Slot marked, const std::string& card, const Looks& looks, const Rights& rights)
+{
+	if (!rights.editable) return std::nullopt;
+	if (card == kRandomCard) {
+		if (marked != Slot::Point) return std::nullopt;
+		PlayerPick random = pick;
+		random.random = true;
+		return random;
+	}
+	const std::optional<int> fighter = sf4e::ui::RowKey<int>(card, kFighterCard);
+	if (!fighter || !roster::FighterAt(*fighter)) return std::nullopt;
+	return WithFighter(pick, marked, *fighter, looks);
+}
+
+// Right off the end of each of the board's rows enters the pane at `head`, not at whichever of the pane's rows is
+// level with the tile: Left and Right on those rows step their values, so a player who came in on one would change a
+// costume on the way back.
+void LinkRowEnds(std::vector<MenuEntry>& cards, const art::Board& board, const char* head)
+{
+	std::vector<std::size_t> last(static_cast<std::size_t>(board.rows), cards.size());
+	for (std::size_t i = 0; i < board.cells.size(); ++i) {
+		std::size_t& end = last[static_cast<std::size_t>(board.cells[i].row)];
+		if (end == cards.size() || board.cells[i].column > board.cells[end].column) end = i;
+	}
+	for (const std::size_t end : last)
+		if (end < cards.size()) cards[end].right = head;
+}
+
 std::vector<MenuEntry> BoardEntries(const art::Board& board, const PlayerPick& pick, Slot marked, const Rights& rights)
 {
-	std::vector<MenuEntry> entries;
+	std::vector<MenuEntry> cards;
 	for (const art::BoardCell& cell : board.cells) {
 		if (cell.id != art::kRandomCell) {
-			entries.push_back(FighterCard(cell.id, pick, marked, rights));
+			cards.push_back(FighterCard(cell.id, pick, marked, rights));
 			continue;
 		}
 		const bool point = marked == Slot::Point;
@@ -362,13 +416,27 @@ std::vector<MenuEntry> BoardEntries(const art::Board& board, const PlayerPick& p
 			!rights.editable ? loc::T("selection.locked_detail") : point ? words::kRandomPoint : words::kRandomPointOnly,
 			rights.editable && point);
 		random.hint = words::kSavePoint;
-		entries.push_back(std::move(random));
+		cards.push_back(std::move(random));
 	}
+	// The pane is entered at the head of the slot the board fills (the first, where the marked slot is not this player's).
+	const SlotRows* filling = rights.fills.Of(marked);
+	LinkRowEnds(cards, board, (filling ? *filling : rights.fills.slots.front()).card);
+	return cards;
+}
+
+std::vector<MenuEntry> PaneEntries(const PlayerPick& shown, const Rights& rights, const GemRows& gemRows)
+{
+	std::vector<MenuEntry> entries;
 	for (const SlotRows& slot : rights.fills.slots) {
-		MenuEntry card = sf4e::ui::Row(slot.card, slot.name, words::kMarksSlot);
-		card.value = NameOf(pick, slot.slot);
-		entries.push_back(std::move(card));
+		const picks::SfxtFighter& member = Member(shown, slot.slot);
+		MenuEntry head = sf4e::ui::Row(slot.card, slot.name, words::kMarksSlot);
+		head.value = NameOf(shown, slot.slot);
+		entries.push_back(std::move(head));
+		entries.push_back(CostumeRow(slot, member, rights));
+		entries.push_back(ColourRow(slot, member, rights));
+		entries.push_back(GemsRow(slot, gemRows[SlotIndex(slot.slot)], member.gems, rights));
 	}
+	entries.push_back(StageRow(shown, rights));
 	entries.push_back(sf4e::ui::Row(kTeamButton, rights.fills.teamButton, rights.fills.teamButtonDetail));
 	return entries;
 }
@@ -390,6 +458,33 @@ BoardGeometry FitBoard(const art::Board& board, float x, float y, float width, f
 	return geometry;
 }
 
+PaneLayout LayOutPane(sf4e::ui::MenuRect pane, std::span<const SlotRows> filled, float scale)
+{
+	// The pane's measures, unscaled: a slot's head and each of its three rows, the room a block keeps under them, the
+	// Stage row, the button, and the gap after a block and after the Stage row.
+	constexpr float kHead = 56, kRow = 30, kBlockFoot = 6, kStageRow = 60, kButton = 48, kGap = 10;
+	constexpr float kBlock = kHead + 3 * kRow + kBlockFoot;
+	const float button = pane.y1 - kButton * scale;
+	// Everything above the button gives way in height together where the pane is short.
+	const float wanted = (static_cast<float>(filled.size()) * (kBlock + kGap) + kStageRow + kGap) * scale;
+	const float unit = scale * std::min(1.f, (button - pane.y0) / wanted);
+	float y = pane.y0;
+	const auto cut = [&](float height) {
+		const sf4e::ui::MenuRect box{pane.x0, std::floor(y), pane.x1, std::floor(y + height * unit)};
+		y += height * unit;
+		return box;
+	};
+	PaneLayout layout;
+	for (const SlotRows& slot : filled) {
+		const sf4e::ui::MenuRect block{pane.x0, std::floor(y), pane.x1, std::floor(y + kBlock * unit)};
+		layout.slots.push_back({slot, block, cut(kHead), cut(kRow), cut(kRow), cut(kRow)});
+		y += (kBlockFoot + kGap) * unit;
+	}
+	layout.stage = cut(kStageRow);
+	layout.button = {pane.x0, button, pane.x1, pane.y1};
+	return layout;
+}
+
 const char* BadgeOf(const std::string& card, const PlayerPick& pick, std::span<const SlotRows> filled)
 {
 	for (const SlotRows& slot : filled)
@@ -407,20 +502,17 @@ std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights, co
 	std::vector<MenuEntry> rows;
 	for (const SlotRows& slot : rights.fills.slots) {
 		const picks::SfxtFighter& member = Member(pick, slot.slot);
-		const roster::Fighter& fighter = *roster::FighterAt(member.id);
 		rows.push_back(OpensRow(slot.fighter, loc::T("selection.fighter"), NameOf(pick, slot.slot), words::kOpensBoard, slot.name));
-		rows.push_back(ValueRow(slot.costume, words::kCostume, member.costume, fighter.costumes, &CostumeName, slot.name, rights));
-		rows.push_back(ValueRow(slot.colour, words::kColour, member.colour, looks::kColourChoices, &ColourName, slot.name, rights));
+		rows.push_back(CostumeRow(slot, member, rights));
+		rows.push_back(ColourRow(slot, member, rights));
 		MenuEntry customize = sf4e::ui::Row(slot.customize, words::kCustomize,
 			rights.editable ? words::kCustomizeDetail : words::kCustomizeLocked, rights.editable);
 		customize.group = slot.name;
 		rows.push_back(std::move(customize));
 		rows.push_back(GemsRow(slot, gemRows[SlotIndex(slot.slot)], member.gems, rights));
 	}
+	rows.push_back(StageRow(pick, rights));
 	const int stage = StageOf(pick.stage);
-	const char* stageName = stage < 0 ? loc::T("selection.random") : roster::StageAt(stage)->name;
-	rows.push_back(OpensRow(kStage, loc::T("selection.stage"), stageName,
-		rights.stageMine ? words::kOpensStages : loc::T("selection.only_p1_stage"), words::kMatch));
 	if (const std::size_t floors = stage >= 0 ? roster::FloorChoices(stage).size() : 0; floors > 1) {
 		rows.push_back(ValueRow(kFloor, words::kFloor, FloorRow(stage, roster::StageFloorOf(pick.stage)->floors), static_cast<int>(floors),
 			&FloorName, words::kMatch, rights));
@@ -502,7 +594,8 @@ Outcome Answer(const MenuAction& action, const std::string& screen, MenuNavigati
 	// Opened for one change, Back from the page it opened on goes back to where it came from; from the board, the root,
 	// the menu itself hands Close.
 	if (action.kind == MenuAction::Close || (action.kind == MenuAction::Returned && screen == state.startPage)) return {std::nullopt, true};
-	if (action.kind == MenuAction::Adjust && screen == kTeam && Changes(action.id, rights)) return {Stepped(action, pick, gemRows), false};
+	// Left and Right step a value row wherever it is listed (Stepped knows the rows by their ids).
+	if (action.kind == MenuAction::Adjust && Changes(action.id, rights)) return {Stepped(action, pick, gemRows), false};
 	if (action.kind != MenuAction::Activate) return {};
 	if (screen == kBoard) return AnswerBoard(action.id, nav, state, pick, rights, looks);
 	if (screen == kTeam) return AnswerTeam(action.id, nav, state, pick, rights);

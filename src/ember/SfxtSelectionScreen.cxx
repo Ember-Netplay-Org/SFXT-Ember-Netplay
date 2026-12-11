@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -156,10 +157,12 @@ sf4e::ui::SeatMarks MarksOf(const gems::TeamUnits& units)
 }
 
 // The room's view of the gems: every other seat's icons as its member shared them with their pick (the room checked
-// them against their table's rule); then, at a table that plays gems, the bar's Gems button with the sets the room
-// match takes ("Attack & Pandora") and this player's own seat's icons.
+// them against their table's rule); then, at a table that plays gems, the two ways to the Gems page, the bar's Gems
+// button and the table options' Gems row (between the look and the stage, where players looked for it), each with the
+// sets the room match takes ("Attack & Pandora"), and this player's own seat's icons.
 void FillGems(const PlayerPick& pick, const pickpages::Fills& fills, sf4e::ui::ShellView& view)
 {
+	view.fighterOptions = false;
 	view.fighterOptionsButton.clear();
 	view.fighterOptionsName.clear();
 	view.seatMarks.clear();
@@ -167,6 +170,7 @@ void FillGems(const PlayerPick& pick, const pickpages::Fills& fills, sf4e::ui::S
 		if (member.id != view.room.localMember)
 			if (const std::optional<gems::TeamUnits> units = picks::UnitsIn(member.seatPayload)) view.seatMarks[member.id] = MarksOf(*units);
 	if (savegems::TableRule() == gems::Rule::Off) return;
+	view.fighterOptions = true;
 	const picks::SfxtTeam team = savegems::RoomTeam(pick.team);
 	const pickpages::GemRows rows = GemRowsOf(pick);
 	std::string names;
@@ -209,7 +213,9 @@ MenuAction ShowPage(sf4e::ui::GameMenu& menu, const PageView& view, const std::s
 // What the pick pages (the board, the team page, the stage cards) read this frame.
 struct PickFrame {
 	const PlayerPick& pick;
-	const Looks& looks;
+	// The team the pages show: the stored one, or while a card of the board has the focus the team Select on it would
+	// make. `gemRows` are its fighters' rows; a row is stepped only while the two are the same team.
+	const PlayerPick& shown;
 	pickpages::Rights rights;
 	Slot marked;
 	const art::Board& board;
@@ -242,19 +248,21 @@ PageView StagePage(const PickFrame& frame, sf4e::ui::MenuNavigation& nav)
 	return view;
 }
 
-// The board with the team pane; a focus on no entry of it (a first visit) starts on the marked slot's fighter.
+// The board's cards and, beside them, the team pane's entries; a focus on none of them (a first visit) starts on the
+// marked slot's fighter.
 PageView BoardPage(const PickFrame& frame, sf4e::ui::MenuNavigation& nav)
 {
 	PageView view;
 	view.title = loc::T("screen.selection");
 	view.entries = pickpages::BoardEntries(frame.board, frame.pick, frame.marked, frame.rights);
+	std::ranges::move(pickpages::PaneEntries(frame.shown, frame.rights, frame.gemRows), std::back_inserter(view.entries));
 	if (!EntryOf(view.entries, nav.Focus())) nav.Prefer(pickpages::CardOf(frame.pick, frame.marked));
 	view.status = DetailOf(view.entries, nav.Focus());
 	view.hints = frame.hints;
 	view.body = [&frame](const std::vector<MenuEntry>& cards, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
 	                     const sf4e::ui::MenuVisualFeedback&) {
 		pickdraw::DrawBoard(cards, navigation, action, height,
-		                    {frame.board, frame.pick, frame.marked, frame.looks, frame.rights.editable, frame.gemRows, frame.rights.fills.slots});
+		                    {frame.board, frame.pick, frame.shown, frame.marked, frame.rights.editable, frame.rights.fills.slots});
 	};
 	return view;
 }
@@ -391,11 +399,10 @@ void SfxtPicker::FillView(const PickSnapshot& snapshot, sf4e::ui::ShellView& vie
 	view.stageName = sf4e::ui::StageLabel(static_cast<int>(pick.stage), nullptr);
 	view.colorSteps = true;
 	// The table page's Ultra row is the partner (SfxtLocale.inc calls it Partner), where the player fills one. The
-	// fighters' options are their gem sets: a button of the room's bar (FillGems), not a row of the table options.
+	// fighters' options are their gem sets (FillGems).
 	const bool partner = fills.Of(Slot::Partner) != nullptr;
 	view.ultraName = partner ? std::string(roster::FighterAt(pick.team.partner.id)->name) : std::string();
 	view.ultraSteps = partner;
-	view.fighterOptions = false;
 	FillGems(pick, fills, view);
 }
 
@@ -432,8 +439,9 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	const PlayerPick pick = CurrentPick(whose_);
 	const Looks& looks = RememberedLooks(whose_);
 	const art::Board board = BoardNow(whose_);
-	const pickpages::GemRows gemRows = GemRowsOf(pick);
-	const PickFrame frame{pick, looks, rights, state_.marked, board, gemRows, embedded.shortcutHints};
+	const PlayerPick shown = pickpages::PickedOn(pick, state_.marked, nav.Focus(), looks, rights).value_or(pick);
+	const pickpages::GemRows gemRows = GemRowsOf(shown);
+	const PickFrame frame{pick, shown, rights, state_.marked, board, gemRows, embedded.shortcutHints};
 	const PageView view = PickPageOf(screen)(frame, nav);
 	const MenuAction action = ShowPage(menu_, view, StatusNow(view.status));
 	if (action.kind == MenuAction::Shortcut) sf4e::ui::ForwardMenuAction(action);

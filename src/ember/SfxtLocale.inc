@@ -1,5 +1,6 @@
 // SFxT Ember's English words over the shared catalog (SfxtProduct.cxx's locale overlay): its name where the shared words
-// name SF4 Ember, Partner where they name the Ultra (the pick's Ultra is the partner, SfxtPick.hxx), and AP (account
+// name SF4 Ember, Partner where they name the Ultra (the pick's Ultra is the partner, SfxtPick.hxx), Gems where they name
+// a fighter's options (the table options' row, SfxtSelectionScreen's FillGems), and AP (account
 // points) for Ember's account points, which the shared words call BP: in SFxT, BP is the game's own Battle Points, the
 // currency of its Battle Class, and Ember's points are not that. PO text, read by the library's Localization as a layer
 // over locales/en.po; an English word here stands in every language that has none of its own (LayerProductOverlays).
@@ -63,6 +64,12 @@ msgstr "Left and Right change your partner for the next game. With a new partner
 
 msgid "postmatch.ultra.set"
 msgstr "Your partner for the next game is set."
+
+msgid "room.fighter_options"
+msgstr "Gems"
+
+msgid "selection.additional_options.detail"
+msgstr "Choose each fighter's gem set, or build your own."
 
 msgid "room.opponent_changed_fighter"
 msgstr "Opponent changed to {0}. Check your team before you ready up."

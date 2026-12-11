@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cfloat>
 #include <cmath>
 #include <optional>
@@ -42,12 +43,10 @@ constexpr float kPaneGap = 24;
 // The board's tiles stand this far apart, and the face this far inside its tile.
 constexpr float kTileGap = 6;
 constexpr float kFaceInset = 2;
-// A slot of the team pane on the board, and on the team page's pane.
-constexpr float kSlotHeight = 180;
+// A slot of the team page's pane.
 constexpr float kSummarySlotHeight = 96;
 constexpr float kSlotGap = 12;
 constexpr float kHeadingRoom = 30;
-constexpr float kButtonHeight = 48;
 // A tile while the pick cannot change, under ink at this alpha.
 constexpr float kLockedShade = .45f;
 // A stage card: its picture's height for its width (the game's pictures are cut to 16:9), its caption, and the
@@ -134,89 +133,138 @@ void Line(ImDrawList* draw, float x, float& y, float room, float foot, const std
 
 // --- The team ------------------------------------------------------------------------------------------------------
 
-// What a slot shows: its member as stored, or as the focused card would make it.
-struct SlotView {
-	const pickpages::SlotRows& rows;
-	const picks::SfxtFighter& member;
-	bool random; // the point is Random
-	bool marked; // the board fills this slot
-};
-
-// A slot's card: the face on the left, its words beside it (the slot, the fighter, the costume and colour); the marked
-// slot with an accent edge on its left.
-void DrawSlot(ImDrawList* draw, v2::Box b, const SlotView& slot, bool focused, bool hovered)
+// A slot's face in `box`: the board's face of its fighter, or the game's Random mark for a Random point.
+void DrawPortrait(ImDrawList* draw, v2::Box box, const PlayerPick& pick, const pickpages::SlotRows& rows)
 {
 	const auto& colours = v2::Colors();
-	const float s = S(), pad = std::floor((std::min)(10 * s, b.H() * .1f)), edge = 3 * s;
-	v2::CardGround(draw, b, focused, hovered, false);
-	if (slot.marked) draw->AddRectFilled(b.min, ImVec2(b.min.x + edge, b.max.y), colours.accent);
-	const float side = b.H() - 2 * pad;
-	const v2::Box portrait{ImVec2(b.min.x + pad + edge, b.min.y + pad), ImVec2(b.min.x + pad + edge + side, b.max.y - pad)};
-	draw->AddRectFilled(portrait.min, portrait.max, colours.ink);
-	if (slot.random) RandomMark(draw, portrait, .6f, colours.accent);
-	else DrawFace(draw, portrait, slot.member.id, Missing::Ground);
-	const roster::Fighter& fighter = *roster::FighterAt(slot.member.id);
+	draw->AddRectFilled(box.min, box.max, colours.ink);
+	if (pickpages::BoardIdOf(pick, rows.slot) == art::kRandomCell) RandomMark(draw, box, .6f, colours.accent);
+	else DrawFace(draw, box, (pick.team.*rows.member).id, Missing::Ground);
+}
+
+// A slot's card in the team page's summary: the face on the left, its words beside it (the slot, the fighter, the
+// costume and colour).
+void DrawSlot(ImDrawList* draw, v2::Box b, const PlayerPick& pick, const pickpages::SlotRows& rows)
+{
+	const auto& colours = v2::Colors();
+	const float s = S(), pad = std::floor((std::min)(10 * s, b.H() * .1f)), side = b.H() - 2 * pad;
+	v2::CardGround(draw, b, false, false);
+	const v2::Box portrait{ImVec2(b.min.x + pad, b.min.y + pad), ImVec2(b.min.x + pad + side, b.max.y - pad)};
+	DrawPortrait(draw, portrait, pick, rows);
+	const picks::SfxtFighter& member = pick.team.*rows.member;
 	const float x = portrait.max.x + 14 * s, room = b.max.x - x - pad, foot = b.max.y - pad;
 	const float title = std::floor((std::min)(20 * s, side * .22f)), note = std::floor((std::min)(14 * s, side * .16f));
 	float y = b.min.y + pad;
-	Line(draw, x, y, room, foot, v2::Capitals(slot.rows.name), (std::min)(13 * s, note), slot.marked ? colours.accent : colours.muted);
-	Line(draw, x, y, room, foot, slot.random ? loc::T("selection.random") : fighter.name, title, colours.text, sf4e::ui::HeadingFont());
-	if (slot.random) Line(draw, x, y, room, foot, fighter.name, note, colours.muted);
-	Line(draw, x, y, room, foot, pickpages::CostumeName(slot.member.costume), note, colours.muted);
-	Line(draw, x, y, room, foot, pickpages::ColourName(slot.member.colour), note, colours.muted);
-	if (focused) v2::Focus(draw, b.min, b.max);
+	Line(draw, x, y, room, foot, v2::Capitals(rows.name), (std::min)(13 * s, note), colours.muted);
+	Line(draw, x, y, room, foot, pickpages::NameOf(pick, rows.slot), title, colours.text, sf4e::ui::HeadingFont());
+	Line(draw, x, y, room, foot, pickpages::CostumeName(member.costume), note, colours.muted);
+	Line(draw, x, y, room, foot, pickpages::ColourName(member.colour), note, colours.muted);
 }
 
-SlotView ViewOf(const PlayerPick& pick, const pickpages::SlotRows& rows, bool marked)
+// A slot's head in the board's pane: the face, and beside it the slot's name over the fighter's ("Random · Ryu" for
+// a Random point), the marked slot's name in the accent. Its sizes follow the head's height, which a short pane cuts.
+void DrawSlotHead(ImDrawList* draw, v2::Box b, const PlayerPick& shown, const pickpages::SlotRows& rows, bool marked)
 {
-	return {rows, pick.team.*rows.member, pickpages::BoardIdOf(pick, rows.slot) == art::kRandomCell, marked};
+	const auto& colours = v2::Colors();
+	const float s = S(), pad = std::floor(b.H() * .11f), side = b.H() - 2 * pad;
+	const float label = std::floor((std::min)(12 * s, side * .3f)), name = std::floor((std::min)(18 * s, side * .42f));
+	const v2::Box portrait{ImVec2(b.min.x + pad + 3 * s, b.min.y + pad), ImVec2(b.min.x + pad + 3 * s + side, b.max.y - pad)};
+	DrawPortrait(draw, portrait, shown, rows);
+	const float x = portrait.max.x + 12 * s, room = b.max.x - x - pad;
+	float y = std::floor((b.min.y + b.max.y - label * 1.35f - name) * .5f);
+	Line(draw, x, y, room, b.max.y, v2::Capitals(rows.name), label, marked ? colours.accent : colours.muted);
+	Line(draw, x, y, room, b.max.y, pickpages::NameOf(shown, rows.slot), name, colours.text, sf4e::ui::HeadingFont());
 }
 
-// The team as the board's focused card would make it: the marked slot holds that fighter (a taken card shows the swap),
-// or Random; the stored team where the focus is not on a card.
-PlayerPick Previewed(const BoardView& view, const std::string& focus)
+v2::Box BoxOf(const sf4e::ui::MenuRect& rect)
 {
-	if (focus == pickpages::kRandomCard && view.marked == Slot::Point && view.editable) {
-		PlayerPick random = view.pick;
-		random.random = true;
-		return random;
+	return {ImVec2(rect.x0, rect.y0), ImVec2(rect.x1, rect.y1)};
+}
+
+// The pane's entry `id`: PaneEntries lists every entry LayOutPane places (SfxtPickerTests).
+const MenuEntry& PaneEntry(const std::vector<MenuEntry>& entries, const char* id)
+{
+	const auto entry = std::find_if(entries.begin(), entries.end(), [id](const MenuEntry& e) { return e.id == id; });
+	assert(entry != entries.end());
+	return *entry;
+}
+
+// A value row of the pane, pressed and placed in `b`: where its words lie, `lead` in from the left for a picture. The
+// pane gives a row its height, so it cannot grow as a board's 48-pixel row does (LayOutBoardRow): it is the library's
+// row layout with the share of a row that cannot grow, the value beside the label in what the label leaves.
+struct PaneRowAt {
+	sf4e::ui::MenuRowLayout words;
+	bool focused, hovered;
+};
+PaneRowAt PressPaneRow(const std::vector<MenuEntry>& entries, const MenuEntry& e, v2::Box b, MenuNavigation& nav, MenuAction& action,
+	float lead = 0)
+{
+	const float inset = 12 * S(), gap = 8 * S(), left = b.min.x + inset + lead, right = b.max.x - inset;
+	const sf4e::ui::MenuRowLayout words = sf4e::ui::LayOutMenuRow({b.min.x, b.min.y, b.max.x, b.max.y}, left, right,
+		sf4e::ui::FitMenuRow(e, right - left, gap, false).value, false, 0, gap);
+	return {words, e.id == nav.Focus(), sf4e::ui::PressEntry(nav, entries, e, b, action, false, words).hovered};
+}
+
+// The row's words, with `marks` after the label where they fit before the value.
+void DrawPaneRowWords(ImDrawList* draw, const MenuEntry& e, const sf4e::ui::MenuRowLayout& at,
+	const std::vector<sf4e::ui::SelectionImage>& marks = {})
+{
+	sf4e::ui::DrawMenuRow(draw, e, at, e.enabled);
+	const float s = S(), side = std::floor((std::min)(18 * s, (at.row.y1 - at.row.y0) * .6f)), top = std::floor((at.row.y0 + at.row.y1 - side) * .5f);
+	float x = at.label.x0 + ImGui::CalcTextSize(e.label.c_str()).x + 8 * s;
+	for (const sf4e::ui::SelectionImage& mark : marks) {
+		if (x + side > at.value.x0 - 8 * s) break;
+		DrawImage(draw, mark, {ImVec2(x, top), ImVec2(x + side, top + side)});
+		x += side + 3 * s;
 	}
-	const std::optional<int> fighter = sf4e::ui::RowKey<int>(focus, pickpages::kFighterCard);
-	if (!fighter || !roster::FighterAt(*fighter) || !view.editable) return view.pick;
-	return pickpages::WithFighter(view.pick, view.marked, *fighter, view.looks);
 }
 
-// The pane beside the board: TEAM, the two slots, the gems, and Team and stage at its foot.
+// The pane beside the board (pickpages::LayOutPane): TEAM, a block per slot the player fills (its head, then its
+// Costume, Colours and Gems rows, the Gems row with the set's gems as their category icons), the Stage row with the
+// stage's picture, and Team and stage at its foot.
 void DrawBoardPane(const std::vector<MenuEntry>& entries, MenuNavigation& nav, MenuAction& action, v2::Box pane, const BoardView& view)
 {
 	const auto& colours = v2::Colors();
-	const float s = S(), note = 14 * s;
+	const float s = S();
 	ImDrawList* draw = ImGui::GetWindowDrawList();
-	const PlayerPick shown = Previewed(view, nav.Focus());
-	v2::Box room = pane;
-	v2::SectionHeading(draw, room.min, v2::Capitals(words::kTeam));
-	v2::CutTop(room, kHeadingRoom * s);
-	const v2::Box button = v2::CutBottom(room, kButtonHeight * s, 16 * s);
-	// The gems under the slots, as the team page lists them after the two fighters.
-	const float slotHeight = std::floor((std::min)(kSlotHeight * s, (room.H() - 2 * kSlotGap * s - note) * .5f));
-	const v2::Box gems{ImVec2(room.min.x, room.min.y + 2 * (slotHeight + kSlotGap * s)),
-		ImVec2(room.max.x, room.min.y + 2 * (slotHeight + kSlotGap * s) + note)};
-	for (const MenuEntry& e : entries) {
-		const bool focused = e.id == nav.Focus();
-		for (const pickpages::SlotRows& rows : view.filled) {
-			if (e.id != rows.card) continue;
-			const v2::Box b = v2::CutTop(room, slotHeight, kSlotGap * s);
-			const bool hovered = sf4e::ui::PressEntry(nav, entries, e, b, action).hovered;
-			DrawSlot(draw, b, ViewOf(shown, rows, rows.slot == view.marked), focused, hovered);
-		}
-		if (e.id != pickpages::kTeamButton) continue;
-		const bool hovered = sf4e::ui::PressEntry(nav, entries, e, button, action).hovered;
-		v2::Button(draw, button, e.label, v2::ButtonKind::Secondary, focused, hovered);
+	v2::SectionHeading(draw, pane.min, v2::Capitals(words::kTeam));
+	v2::CutTop(pane, kHeadingRoom * s);
+	const pickpages::PaneLayout layout = pickpages::LayOutPane({pane.min.x, pane.min.y, pane.max.x, pane.max.y}, view.filled, s);
+	const gems::TeamUnits units = savegems::UnitsOf(savegems::RoomTeam(view.shown.team));
+	const auto row = [&](const char* id, const sf4e::ui::MenuRect& rect, const std::vector<sf4e::ui::SelectionImage>& marks = {}) {
+		const MenuEntry& e = PaneEntry(entries, id);
+		const v2::Box b = BoxOf(rect);
+		const PaneRowAt at = PressPaneRow(entries, e, b, nav, action);
+		v2::RowGround(draw, b, at.focused, at.hovered);
+		DrawPaneRowWords(draw, e, at.words, marks);
+		if (at.focused) v2::Focus(draw, b.min, b.max);
+	};
+	for (const pickpages::SlotBlock& block : layout.slots) {
+		const MenuEntry& head = PaneEntry(entries, block.slot.card);
+		const v2::Box b = BoxOf(block.head), ground = BoxOf(block.block);
+		const bool focused = head.id == nav.Focus(), marked = block.slot.slot == view.marked;
+		v2::CardGround(draw, ground, focused, sf4e::ui::PressEntry(nav, entries, head, b, action).hovered);
+		if (marked) draw->AddRectFilled(ground.min, ImVec2(ground.min.x + 3 * s, ground.max.y), colours.accent);
+		DrawSlotHead(draw, b, view.shown, block.slot, marked);
+		if (focused) v2::Focus(draw, b.min, b.max);
+		row(block.slot.costume, block.costume);
+		row(block.slot.colour, block.colour);
+		row(block.slot.gems, block.gems, gemdraw::UnitMarks(units[pickpages::SlotIndex(block.slot.slot)]));
 	}
-	const std::string sets = pickpages::ShownSet(view.gems[0], view.pick.team.point.gems).name + " / " +
-		pickpages::ShownSet(view.gems[1], view.pick.team.partner.gems).name;
-	const float label = v2::Text(draw, gems.min, gems.W(), words::kGems, note, colours.muted) + 12 * s;
-	v2::TextEnd(draw, ImVec2(gems.min.x + label, gems.min.y), gems.W() - label, sets, note, colours.muted);
+	const MenuEntry& stage = PaneEntry(entries, pickpages::kStage);
+	const v2::Box card = BoxOf(layout.stage);
+	const float pad = std::floor(card.H() * .1f);
+	const v2::Box picture{ImVec2(card.min.x + pad, card.min.y + pad),
+		ImVec2(card.min.x + pad + std::floor((card.H() - 2 * pad) / kStageCardShape.aspect), card.max.y - pad)};
+	const PaneRowAt at = PressPaneRow(entries, stage, card, nav, action, picture.W());
+	v2::CardGround(draw, card, at.focused, at.hovered);
+	DrawStagePicture(draw, picture, pickpages::StageOf(view.shown.stage));
+	DrawPaneRowWords(draw, stage, at.words);
+	if (at.focused) v2::Focus(draw, card.min, card.max);
+	const MenuEntry& button = PaneEntry(entries, pickpages::kTeamButton);
+	const v2::Box foot = BoxOf(layout.button);
+	v2::Button(draw, foot, button.label, v2::ButtonKind::Secondary, button.id == nav.Focus(),
+		sf4e::ui::PressEntry(nav, entries, button, foot, action).hovered);
 }
 
 // --- The board -----------------------------------------------------------------------------------------------------
@@ -371,7 +419,7 @@ void DrawTeamPane(const PlayerPick& pick, const std::string& focus, const pickpa
 	v2::SectionHeading(draw, room.min, v2::Capitals(words::kTeam));
 	v2::CutTop(room, kHeadingRoom * s);
 	for (const pickpages::SlotRows& rows : filled)
-		DrawSlot(draw, v2::CutTop(room, kSummarySlotHeight * s, kSlotGap * s), ViewOf(pick, rows, false), false, false);
+		DrawSlot(draw, v2::CutTop(room, kSummarySlotHeight * s, kSlotGap * s), pick, rows);
 	v2::CutTop(room, 8 * s);
 	v2::SectionHeading(draw, room.min, v2::Capitals(loc::T("selection.stage")));
 	v2::CutTop(room, kHeadingRoom * s);

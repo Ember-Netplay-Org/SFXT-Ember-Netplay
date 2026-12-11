@@ -42,15 +42,15 @@ void EndBody(const BodyArea& area);
 // What the board page shows besides its entries.
 struct BoardView {
 	const art::Board& board; // with Random's cell (pickpages::WithRandom)
-	const PlayerPick& pick;
+	const PlayerPick& pick;  // the stored team: the tiles' marks and badges
+	const PlayerPick& shown; // the pane's team: the stored one, or as Select on the focused card would make it
 	pickpages::Slot marked;
-	const Looks& looks;
 	bool editable;
-	const pickpages::GemRows& gems; // the stored team's sets, for the pane's gems line
 	std::span<const pickpages::SlotRows> filled; // the slots the player fills (pickpages::Fills)
 };
-// The board, and the team pane on its right: the two slots (the marked one shows the focused card's fighter while the
-// board has the focus) and "Team and stage". The pad moves by where each entry is drawn (PressEntry places it).
+// The board, and the team pane on its right (pickpages::LayOutPane): each slot the player fills, its head over its
+// Costume, Colours and Gems rows, then the Stage row and "Team and stage". The pane shows the team as Select on the
+// focused card would make it. The pad moves by where each entry is drawn (PressEntry places it).
 void DrawBoard(const std::vector<MenuEntry>& entries, MenuNavigation& nav, MenuAction& action, float height, const BoardView& view);
 
 // The team page's pane, from the cursor in the room the menu's detail pane gives. While a row of a slot has the focus

@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <iterator>
 #include <span>
 #include <string>
 #include <variant>
@@ -114,13 +115,17 @@ const sf4e::ui::MenuEntry* EntryOf(const std::vector<sf4e::ui::MenuEntry>& entri
 	return found == entries.end() ? nullptr : &*found;
 }
 
-// The board's page at 1280x720 as DrawBoard places it (body 24-1256 by 90-650, the pane 380 wide 24 from the board),
-// driven by a pad: each frame places every entry, then hands the navigation the buttons held.
+// The board's pane under its heading at 1280x720 (the body is 24-1256 by 90-650, the pane 380 wide 24 from the board,
+// its heading 30 tall).
+constexpr MenuRect kPane{876, 120, 1256, 650};
+
+// The board's page at 1280x720 as DrawBoard places it (the tiles by FitBoard, the pane by LayOutPane), driven by a pad: each frame places every entry, then hands the navigation the buttons held.
 class BoardWalk {
 public:
 	explicit BoardWalk(const PlayerPick& pick) : board_(GameBoard()), geometry_(FitBoard(board_, 24, 90, 828, 560, 6))
 	{
 		entries_ = BoardEntries(board_, pick, Slot::Point, {});
+		std::ranges::move(PaneEntries(pick, {}, kGemRows), std::back_inserter(entries_));
 		nav.Prefer(CardOf(pick, Slot::Point));
 		Frame(0);
 	}
@@ -137,9 +142,15 @@ private:
 	void Frame(unsigned held)
 	{
 		for (const art::BoardCell& cell : board_.cells) nav.Place(CardOf(cell.id), geometry_.Tile(cell), {});
-		nav.Place(kSlots[0].card, {876, 120, 1256, 300}, {});
-		nav.Place(kSlots[1].card, {876, 312, 1256, 492}, {});
-		nav.Place(kTeamButton, {876, 602, 1256, 650}, {});
+		const PaneLayout pane = LayOutPane(kPane, kSlots, 1);
+		for (const SlotBlock& block : pane.slots) {
+			nav.Place(block.slot.card, block.head, {});
+			nav.Place(block.slot.costume, block.costume, {});
+			nav.Place(block.slot.colour, block.colour, {});
+			nav.Place(block.slot.gems, block.gems, {});
+		}
+		nav.Place(kStage, pane.stage, {});
+		nav.Place(kTeamButton, pane.button, {});
 		time_ += 1.0 / 60;
 		nav.Update({held, time_}, entries_);
 	}
@@ -219,16 +230,135 @@ TEST_CASE("the pad moves over the board as its tiles are drawn: along rows, acro
 	CHECK(walk.nav.Focus() == kRandomCard);
 	for (int i = 0; i < 6; ++i) walk.Press(MenuInput::Right);
 	CHECK(walk.nav.Focus() == Card("CHR"));
-	walk.Press(MenuInput::Right); // off the board's right edge: the team pane
+	walk.Press(MenuInput::Right); // off the board's last column: the head of the slot the board fills, not a row level with the tile
 	CHECK(walk.nav.Focus() == kSlots[0].card);
-	walk.Press(MenuInput::Down);
-	CHECK(walk.nav.Focus() == kSlots[1].card);
-	walk.Press(MenuInput::Down);
-	CHECK(walk.nav.Focus() == kTeamButton);
+	// Down the pane: each slot's rows under its head, the stage, the button.
+	for (const char* next : {kSlots[0].costume, kSlots[0].colour, kSlots[0].gems, kSlots[1].card, kSlots[1].costume, kSlots[1].colour,
+			kSlots[1].gems, kStage, kTeamButton}) {
+		walk.Press(MenuInput::Down);
+		CHECK(walk.nav.Focus() == next);
+	}
+	// Left on a value row steps it (the focus stays); Left from a head goes back to the board.
+	for (int i = 0; i < 7; ++i) walk.Press(MenuInput::Up);
+	CHECK(walk.nav.Focus() == kSlots[0].colour);
+	walk.Press(MenuInput::Left);
+	CHECK(walk.nav.Focus() == kSlots[0].colour);
+	walk.Press(MenuInput::Up);
+	walk.Press(MenuInput::Up);
+	walk.Press(MenuInput::Left);
+	CHECK(walk.nav.Focus() == Card("CHR"));
 	// Down from Kuro, on the last line, stays.
 	BoardWalk last(Team("BLC", "KEN"));
 	last.Press(MenuInput::Down);
 	CHECK(last.nav.Focus() == Card("BLC"));
+}
+
+TEST_CASE("the board's pane lists each slot's head and its Costume, Colours and Gems rows, the stage and the button, each with its place")
+{
+	PlayerPick pick = Team("RYU", "KEN");
+	pick.team.point.costume = 1;
+	const std::vector<MenuEntry> entries = PaneEntries(pick, {}, kGemRows);
+	CHECK(entries.size() == 10u);
+	CHECK(EntryOf(entries, kSlots[0].card)->value == "Ryu");
+	CHECK(EntryOf(entries, kSlots[0].costume)->value == CostumeName(1));
+	CHECK(EntryOf(entries, kSlots[0].costume)->adjustable);
+	CHECK(EntryOf(entries, kSlots[1].gems)->adjustable);
+	CHECK_FALSE(EntryOf(entries, kStage)->adjustable);
+	// A locked pick shows the rows and steps none: a value row is disabled, the Gems row only opens its page.
+	const std::vector<MenuEntry> locked = PaneEntries(pick, {false, true}, kGemRows);
+	CHECK_FALSE(EntryOf(locked, kSlots[0].costume)->enabled);
+	CHECK_FALSE(EntryOf(locked, kSlots[0].gems)->adjustable);
+	// The layout places every entry the pane lists, top to bottom inside the pane, the button at its foot; a short pane
+	// keeps them all in.
+	for (const float height : {530.f, 300.f}) {
+		const MenuRect pane{876, 120, 1256, 120 + height};
+		const PaneLayout layout = LayOutPane(pane, kSlots, 1);
+		REQUIRE(layout.slots.size() == 2u);
+		float foot = pane.y0;
+		const auto below = [&](const char* id, const MenuRect& box) {
+			CHECK_MESSAGE(EntryOf(entries, id), id);
+			CHECK_MESSAGE(box.y0 >= foot, id);
+			CHECK_MESSAGE(box.y1 > box.y0, id);
+			foot = box.y1;
+		};
+		for (const SlotBlock& block : layout.slots) {
+			CHECK(block.block.y0 == block.head.y0);
+			below(block.slot.card, block.head);
+			below(block.slot.costume, block.costume);
+			below(block.slot.colour, block.colour);
+			below(block.slot.gems, block.gems);
+			CHECK(block.block.y1 >= block.gems.y1);
+		}
+		below(kStage, layout.stage);
+		below(kTeamButton, layout.button);
+		CHECK(layout.button.y1 == pane.y1);
+	}
+	// A table of pairs' player has their one fighter's block.
+	CHECK(LayOutPane(kPane, kOneFighter, 1).slots.size() == 1u);
+	CHECK(PaneEntries(pick, RightsOf(Whose::Player, true, true, kOneFighterFills), kGemRows).size() == 6u);
+}
+
+TEST_CASE("Right off the end of every row of the board enters the pane at the head of the slot the board fills")
+{
+	const PlayerPick pick = Team("RYU", "KEN");
+	const std::vector<MenuEntry> point = BoardEntries(GameBoard(), pick, Slot::Point, {});
+	for (const char* end : {"ALS", "CHR", "JAC", "RAV", "STE", "BOB", "CMG", "BLC"}) CHECK_MESSAGE(EntryOf(point, Card(end))->right == kSlots[0].card, end);
+	CHECK(EntryOf(point, Card("RYU"))->right.empty());
+	CHECK(EntryOf(BoardEntries(GameBoard(), pick, Slot::Partner, {}), Card("CHR"))->right == kSlots[1].card);
+	// A board that ends on Random in a short last row (a damaged layout): Random is that row's end.
+	const art::Board fallback = WithRandom(art::PlaceOnBoard({}, roster::FighterCount(), [](std::string_view) { return -1; }, {}));
+	CHECK(EntryOf(BoardEntries(fallback, pick, Slot::Point, {}), kRandomCard)->right == kSlots[0].card);
+	// A table of pairs' player fills the point alone.
+	CHECK(EntryOf(BoardEntries(GameBoard(), pick, Slot::Partner, RightsOf(Whose::Player, true, true, kOneFighterFills)), Card("CHR"))->right
+		== kOneFighter[0].card);
+}
+
+TEST_CASE("the pane's rows work from the board: Left and Right step, the Gems row and the Stage row open their pages and come back")
+{
+	PlayerPick pick = Team("RYU", "KEN");
+	pick.team.point.gems = pick.team.partner.gems = gems::Choice::None; // the rows' first set
+	sf4e::ui::MenuNavigation nav;
+	PickerState state;
+	Open(SelectionStart::Board, pick, nav, state);
+	const Outcome costume = Answer(Adjust(kSlots[0].costume, 1), kBoard, nav, state, pick, {}, {}, kGemRows);
+	REQUIRE(costume.store);
+	CHECK(costume.store->team.point.costume == 1);
+	const Outcome set = Answer(Adjust(kSlots[1].gems, 1), kBoard, nav, state, pick, {}, {}, kGemRows);
+	REQUIRE(set.store);
+	CHECK(set.store->team.partner.gems == gems::Choice::Preset1);
+	CHECK_FALSE(Answer(Adjust(kSlots[0].costume, 1), kBoard, nav, state, pick, {false, true}, {}, kGemRows).store);
+	CHECK(nav.Screen() == kBoard);
+	CHECK_FALSE(Answer(Activate(kSlots[1].gems), kBoard, nav, state, pick, {}, {}, kGemRows).store);
+	CHECK(nav.Screen() == gemchoice::kPage);
+	CHECK(nav.Focus() == gemchoice::CardIdOf(Slot::Partner, pick.team.partner.gems));
+	nav.Return();
+	CHECK(nav.Screen() == kBoard);
+	CHECK_FALSE(Answer(Activate(kStage), kBoard, nav, state, pick, {}, {}, kGemRows).close);
+	CHECK(nav.Screen() == kStagePage);
+	const Outcome stage = Answer(Activate(kRandomStageCard), kStagePage, nav, state, pick, {}, {}, kGemRows);
+	CHECK(stage.store);
+	CHECK_FALSE(stage.close);
+	CHECK(nav.Screen() == kBoard);
+}
+
+TEST_CASE("what Select on a card of the board makes, which the pane shows while the card has the focus")
+{
+	const PlayerPick pick = Team("RYU", "KEN");
+	const Looks looks{{Id("GUL"), {Id("GUL"), 2, 7}}};
+	const std::optional<PlayerPick> guile = PickedOn(pick, Slot::Point, Card("GUL"), looks, {});
+	REQUIRE(guile);
+	CHECK(guile->team.point.id == Id("GUL"));
+	CHECK(guile->team.point.costume == 2);
+	CHECK(guile->team.partner.id == Id("KEN"));
+	// A taken card swaps the two; Random fills the point only.
+	CHECK(PickedOn(pick, Slot::Point, Card("KEN"), looks, {})->team.partner.id == Id("RYU"));
+	CHECK(PickedOn(pick, Slot::Point, kRandomCard, looks, {})->random);
+	CHECK_FALSE(PickedOn(pick, Slot::Partner, kRandomCard, looks, {}));
+	// A pick that cannot change: none, so the pane shows the stored team and Select saves nothing.
+	CHECK_FALSE(PickedOn(pick, Slot::Point, Card("GUL"), looks, {false, true}));
+	// No card: none.
+	CHECK_FALSE(PickedOn(pick, Slot::Point, kSlots[0].costume, looks, {}));
+	CHECK_FALSE(PickedOn(pick, Slot::Point, kTeamButton, looks, {}));
 }
 
 TEST_CASE("saving the point marks the partner on its card; saving the partner opens the team page")
@@ -270,10 +400,12 @@ TEST_CASE("at a table of pairs the player picks one fighter: the point alone, sa
 {
 	const PlayerPick pick = Team("RYU", "KEN");
 	Rights rights = RightsOf(Whose::Player, true, true, kOneFighterFills);
-	const std::vector<MenuEntry> board = BoardEntries(BoardFor(Whose::Player, art::Board{}), pick, Slot::Point, rights);
-	const auto slot = [&](const char* id) { return std::count_if(board.begin(), board.end(), [&](const MenuEntry& e) { return e.id == id; }); };
+	const std::vector<MenuEntry> pane = PaneEntries(pick, rights, kGemRows);
+	const auto slot = [&](const char* id) { return std::count_if(pane.begin(), pane.end(), [&](const MenuEntry& e) { return e.id == id; }); };
 	CHECK(slot(kSlots[0].card) == 1);
 	CHECK(slot(kSlots[1].card) == 0);
+	CHECK(slot(kSlots[0].gems) == 1);
+	CHECK(slot(kSlots[1].gems) == 0);
 	// The partner's fighter is not taken: the player's own fighter may be anyone.
 	CHECK(std::string(BadgeOf(Card("RYU"), pick, kOneFighter)) == "YOU");
 	CHECK(BadgeOf(Card("KEN"), pick, kOneFighter) == nullptr);
