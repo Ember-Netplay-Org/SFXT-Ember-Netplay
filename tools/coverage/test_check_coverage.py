@@ -125,6 +125,7 @@ class ConstantsTest(unittest.TestCase):
         constexpr Range kTeam = {0x40, 0x80};
         constexpr Range kParts[] = {{0x74, 0x84}, {0x90, 0xA4}};
         constexpr std::size_t kAt[] = {0x54, 0x5C};
+        constexpr Part kKinds[] = {{{0xB0, 0xE0}, RegionKind::Camera}, {{0xE0, 0x100}, RegionKind::CameraAim}};
         constexpr std::array<std::size_t, 3> kWords = {kBegin, kEnd << 1, 0x9C | 1};
         constexpr std::uint32_t kStep = 0x9E3779B9u;
         constexpr const char kName[] = "UniqueControlComponent@";
@@ -139,6 +140,7 @@ class ConstantsTest(unittest.TestCase):
         self.assertEqual(c.range("kTeam"), (0x40, 0x80))
         self.assertEqual(c["kParts"], [[0x74, 0x84], [0x90, 0xA4]])
         self.assertEqual(c["kAt"], [0x54, 0x5C])
+        self.assertEqual(c["kKinds"], [[[0xB0, 0xE0], "Camera"], [[0xE0, 0x100], "CameraAim"]])
         self.assertEqual(c["kWords"], [0x5C0, 0xEB0 << 1, 0x9D])
         self.assertEqual(c["kStep"], 0x9E3779B9)
         self.assertEqual(c["kName"], "UniqueControlComponent@")
@@ -163,6 +165,8 @@ class ConstantsTest(unittest.TestCase):
         parts = {(e["part"], e["owner"], e["begin"], e["end"]) for e in declared.extras(DeclaredTest.REPO)}
         self.assertIn(("E6", declared.SYSTEM + "->+0x54", 0x10, 0x40), parts)
         self.assertIn(("E12", declared.PREFIX + "Camera::Detail::Actor->+0x54", 0x10, 0xE0), parts)
+        self.assertIn(("E12", declared.PREFIX + "Camera::Detail::Actor->+0x64", 0x10, 0xE0), parts)
+        self.assertIn(("E12", declared.PREFIX + "Camera::Detail::Actor", 0xE0, 0x100), parts)  # the motion's aim
         self.assertIn(("E13", declared.PREFIX + "Chara::Detail::*UniqueControlComponent", 0x6C, 0x70), parts)
         self.assertIn(("visual words", declared.VFX_VISUAL, 0xBC, 0xC0), parts)
 
