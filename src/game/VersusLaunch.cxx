@@ -9,8 +9,8 @@
 //   +0x04 CPU level                Versus options +0x3C                            3 (the menu's default)       no CPU player exists, but the word is in the Setting
 //   +0x08 rounds                   Versus options +0x34                            launch.rounds (1/3/5/7)      the room's rule
 //   +0x0C round time, frames       Versus options +0x38                            launch.roundSeconds * 60     the room's rule (30/60/99 s)
-//   +0x18 two humans per side      Versus options +0x40 (team mode)                the shape's (0, or 1 for     the launch's SidePlayers
-//                                                                                  two humans a side)
+//   +0x18 Scramble                 Versus options +0x40 (team mode)                the shape's (1 for Scramble, the launch's Lineup
+//                                                                                  else 0)
 //   +0x70 fighters' seed base      UI EmRandom seeded by the clock (Setting ctor)  launch.seed                  the room's seed
 //   +0x74 side records +0x00..0F   an empty name's unused inline bytes             0                            stack bytes differ per machine
 //                                                                                                               (two copies' second match, 2026-12-03)
@@ -96,7 +96,7 @@ void ForceSetting(std::uint8_t* data, const BattleLaunch& launch, std::span<cons
 	At<int>(data, 0x04) = kCpuLevel;
 	At<int>(data, 0x08) = launch.rounds;
 	At<int>(data, 0x0C) = launch.roundSeconds * kFramesPerSecond;
-	At<int>(data, 0x18) = ShapeOf(launch.sidePlayers).twoHumansPerSide;
+	At<int>(data, 0x18) = ShapeOf(launch.lineup).scramble;
 	At<std::uint32_t>(data, 0x70) = launch.seed;
 	At<int>(data, 0xB8) = 1;
 	At<int>(data, 0xBC) = 1;
@@ -202,7 +202,7 @@ namespace {
 // What the select screens' Finished handlers would have written: the Request from create-request, the cast (the four
 // fighters, the stage and its BGM), then every machine-local field forced, and the VS screen's list.
 void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
-	CreateRequest(mode, ShapeOf(launch.sidePlayers));
+	CreateRequest(mode, ShapeOf(launch.lineup));
 	const std::optional<fill::ModeRequest> made = fill::RequestMade(mode);
 	if (!made) {
 		GameLog("match: Versus's create-request made no Request: the game's own Versus follows");
@@ -214,10 +214,10 @@ void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
 	fill::Commit(fill::kRules, made->request);
 	fill::Commit(fill::kScreen, made->request); // create-request leaves the screen group open
 	fill::WriteVersusCharas(mode, info, launch.teams);
-	GameLog("match: request filled from the launch (%s/%s vs %s/%s on %s floor %d%s, %d round(s) of %d s, seed %08x, %d player records)",
+	GameLog("match: request filled from the launch (%s/%s vs %s/%s on %s floor %d%s, %d round(s) of %d s, seed %08x, %d player records, %s)",
 		launch.teams[0].point.code.data(), launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(),
 		launch.teams[1].partner.code.data(), launch.stage.data(), launch.floors.StartingFloor(), launch.floors.Change() ? " (floors change)" : "",
-		launch.rounds, launch.roundSeconds, launch.seed, PlayerRecords(made->setting));
+		launch.rounds, launch.roundSeconds, launch.seed, PlayerRecords(made->setting), Name(launch.lineup));
 }
 
 // ---- the detours ----
@@ -236,7 +236,7 @@ void __fastcall StartedDetour(void* mode, void*, void* message) {
 		ForceSetting(data, *s_launcher.armed, Defaults());
 		for (const std::string& line : DescribeSetting(data)) GameLog("setting: %s", line.c_str());
 		const int players = PlayerRecords(data);
-		const int expected = ShapeOf(s_launcher.armed->sidePlayers).players;
+		const int expected = ShapeOf(s_launcher.armed->lineup).players;
 		s_launcher.battle = s_launcher.armed;
 		s_launcher.armed.reset();
 		s_launcher.filled = false;

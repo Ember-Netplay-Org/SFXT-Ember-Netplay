@@ -9,6 +9,7 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "Guests.hxx"
 #include "PolledFile.hxx"
@@ -89,9 +90,11 @@ bool Configure() {
 		for (game::LaunchTeam& team : launch.teams) team.point.gems = team.partner.gems = gems;
 	}
 	if (const char* rules = getenv("SFXT_FORCE_RULES")) sscanf_s(rules, "%d/%d", &launch.rounds, &launch.roundSeconds);
-	// SFXT_FORCE_PAIRS=1: two humans a side, each playing one fighter (docs/design/EMBER_2V2.md): four player records.
+	// SFXT_FORCE_PAIRS: two humans a side, each playing one fighter (docs/design/EMBER_2V2.md): four player records,
+	// all four fighters on screen (1, the game's Scramble) or one a side, tagging (tag).
 	const char* pairs = getenv("SFXT_FORCE_PAIRS");
-	launch.sidePlayers = pairs && *pairs == '1' ? game::SidePlayers::Two : game::SidePlayers::One;
+	const std::string_view pairPlay = pairs ? pairs : "";
+	launch.lineup = pairPlay == "1" ? game::Lineup::Scramble : pairPlay == "tag" ? game::Lineup::Tag : game::Lineup::Singles;
 	const char* seed = getenv("SFXT_FORCE_SEED");
 	launch.seed = seed ? static_cast<uint32_t>(strtoul(seed, nullptr, 16)) : 0x5EED0000u;
 	if (const std::optional<game::LaunchRefusal> refusal = game::CheckLaunch(launch)) {
@@ -99,9 +102,9 @@ bool Configure() {
 		return false;
 	}
 	s_launch = launch;
-	Log("match: developer launch %s on %s/%d%s, %d round(s) of %d s, seed %08x, %s a side", picks, stage, launch.floors.StartingFloor(),
+	Log("match: developer launch %s on %s/%d%s, %d round(s) of %d s, seed %08x, %s", picks, stage, launch.floors.StartingFloor(),
 		launch.floors.Change() ? " (all floors)" : " (fixed)", launch.rounds, launch.roundSeconds, launch.seed,
-		launch.sidePlayers == game::SidePlayers::Two ? "two humans" : "one human");
+		game::Name(launch.lineup));
 	return true;
 }
 

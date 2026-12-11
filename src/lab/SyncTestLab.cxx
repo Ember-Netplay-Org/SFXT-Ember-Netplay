@@ -144,7 +144,7 @@ void SyncTestLab::Begin(void* system) {
 	winner_.reset();
 	// A bot per input slot: one a side, or two a side when the developer launch has two humans a side (SFXT_FORCE_PAIRS).
 	const game::BattleLaunch* launch = game::LaunchedBattle();
-	sides_ = launch ? launch->sidePlayers : game::SidePlayers::One;
+	sides_ = launch ? game::SidePlayersOf(launch->lineup) : game::SidePlayers::One;
 	bot_.emplace(options_.bot, BotSeed(), sides_, options_.botSlots);
 	control_[0] = control_[1] = 0xFFFFFFFFu;
 	WatchControl();

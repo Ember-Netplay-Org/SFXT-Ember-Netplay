@@ -71,8 +71,9 @@ struct Plan {
 	// SFXT_DEV_ROOM's third number: the seat this copy takes at table 0 (the library's TableSeats) in place of its role's;
 	// 2 and 3 are a room of pairs' partners.
 	std::optional<int> seat;
-	// SFXT_DEV_TEAMS=pairs: the room's owner makes the room one of pairs (two players a side) before it sits.
-	bool pairs = false;
+	// SFXT_DEV_TEAMS=pairs|tag: the room's owner makes the room one of pairs (two players a side) before it sits, its
+	// tables' pairs playing Scramble or Tag (the rules it opens the room with). Empty: a room of singles.
+	std::optional<sf4e::room::PairPlay> pairs;
 	std::wstring inviteFile;
 	std::optional<int> fixedDelay = 2; // empty: the library's Auto (the delay from the measured ping)
 	int rounds = 1, roundSeconds = 30;
@@ -147,7 +148,8 @@ std::optional<Plan> ReadPlan() {
 	}
 	if (seat >= 0) plan.seat = seat;
 	const char* teams = std::getenv("SFXT_DEV_TEAMS");
-	plan.pairs = teams && std::strcmp(teams, "pairs") == 0;
+	if (teams && std::strcmp(teams, "pairs") == 0) plan.pairs = sf4e::room::PairPlay::Scramble;
+	if (teams && std::strcmp(teams, "tag") == 0) plan.pairs = sf4e::room::PairPlay::Tag;
 	wchar_t file[MAX_PATH] = {};
 	const DWORD length = GetEnvironmentVariableW(L"SFXT_DEV_INVITE", file, MAX_PATH);
 	if (!role->ThroughService() && (!length || length >= MAX_PATH)) {
@@ -215,7 +217,7 @@ public:
 	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
 		sfxt::Log("dev room: %s%.*s at seat %d%s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s",
 		          plan_.trust && !plan_.role.ThroughService() ? "trusting " : "", static_cast<int>(plan_.role.word.size()), plan_.role.word.data(),
-		          SeatIndex() + 1, plan_.pairs ? " of a room of pairs" : "", plan_.matches, plan_.fixedDelay.value_or(-1), plan_.rounds,
+		          SeatIndex() + 1, !plan_.pairs ? "" : *plan_.pairs == sf4e::room::PairPlay::Tag ? " of a room of tag pairs" : " of a room of pairs", plan_.matches, plan_.fixedDelay.value_or(-1), plan_.rounds,
 		          plan_.roundSeconds, static_cast<int>(plan_.type),
 		          !plan_.leave ? "" : plan_.leave->from == Leave::From::Seat ? ", leaving after its seat" : ", leaving during its first match",
 		          plan_.waitInTraining ? ", waiting in Training until called" : "", plan_.sitWhenOtherTrains ? ", sitting once the other trains" : "");
@@ -257,6 +259,7 @@ private:
 		if (plan_.fixedDelay) preferences.inputDelay = *plan_.fixedDelay;
 		preferences.tableRules.roundCount = static_cast<std::uint8_t>(plan_.rounds);
 		preferences.tableRules.roundTime = static_cast<std::uint16_t>(plan_.roundSeconds);
+		preferences.tableRules.pairPlay = plan_.pairs.value_or(sf4e::room::PairPlay::Scramble);
 		preferences.lobby.roundCount = plan_.rounds;
 		preferences.lobby.roundTime = plan_.roundSeconds;
 		if (plan_.setFormat) preferences.tableRules.format = *plan_.setFormat;
@@ -280,7 +283,10 @@ private:
 			host.generation = now.session.generation;
 			host.preferences = Preferences(now);
 			host.charter.type = plan_.type;
-			facade::SubmitRuntimeCommand(std::move(host));
+			// The runtime drops a host whose preferences do not hold without a word: say which part.
+			const std::string invalid = host.preferences.InvalidPart();
+			if (!invalid.empty()) sfxt::Log("dev room: this copy's preferences do not hold (%s): no room opens", invalid.c_str());
+			if (!facade::SubmitRuntimeCommand(std::move(host))) sfxt::Log("dev room: the runtime refused the command to open a room");
 			sfxt::Log("dev room: opening a private room");
 			Enter(Stage::Opening);
 		} else {

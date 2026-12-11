@@ -53,9 +53,14 @@ std::array<char, 4> StageCodeOf(const roster::StageFloor& stage) {
 	return Code(roster::StageAt(stage.stage)->code);
 }
 
+sfxt::game::Lineup LineupOf(std::size_t fighters, sf4e::room::PairPlay pairPlay) {
+	if (fighters != static_cast<std::size_t>(sfxt::game::SlotsOf(sfxt::game::SidePlayers::Two))) return sfxt::game::Lineup::Singles;
+	return pairPlay == sf4e::room::PairPlay::Tag ? sfxt::game::Lineup::Tag : sfxt::game::Lineup::Scramble;
+}
+
 RoomLaunch BattleLaunchFromRoom(const RoomMatch& match) {
 	BattleLaunch launch;
-	launch.sidePlayers = match.sidePlayers;
+	launch.lineup = match.lineup;
 	std::array<picks::SeatTeam, sfxt::game::SlotsOf(sfxt::game::SidePlayers::Two)> seats{};
 	for (int slot = 0; slot < match.Fighters(); ++slot) {
 		const auto at = static_cast<std::size_t>(slot);
@@ -64,7 +69,7 @@ RoomLaunch BattleLaunchFromRoom(const RoomMatch& match) {
 		seats[at] = picks::FromSeat(match.picks[at], match.payloads[at]);
 	}
 	for (std::size_t side = 0; side < 2; ++side)
-		launch.teams[side] = match.sidePlayers == sfxt::game::SidePlayers::Two ? PairTeamOf(seats[side], seats[side + 2]) : LaunchTeamOf(seats[side]);
+		launch.teams[side] = sfxt::game::SidePlayersOf(match.lineup) == sfxt::game::SidePlayers::Two ? PairTeamOf(seats[side], seats[side + 2]) : LaunchTeamOf(seats[side]);
 	const std::optional<roster::StageFloor> stage = roster::StageFloorOf(match.stage);
 	if (!stage) return LaunchRefused{EntryRefusal::UnsupportedStage, "stage choice " + std::to_string(match.stage)};
 	launch.stage = StageCodeOf(*stage);

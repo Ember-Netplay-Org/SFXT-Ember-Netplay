@@ -57,6 +57,9 @@ void TeamWatch::Live(const game::BattleSystem& s, bool fight) {
 	if (const std::optional<std::array<std::uint32_t, 2>> points = CockpitPoints(s)) {
 		for (std::size_t side = 0; side < 2 && points_; ++side)
 			if (fight && (*points)[side] != (*points_)[side]) ++counts_["tag side " + std::to_string(side)];
+		// Which fighter each side has on point, in fight frames: the tag battle's control map (EMBER_2V2.md section 1).
+		for (std::size_t side = 0; side < 2 && fight; ++side)
+			++counts_["point frames fighter " + std::to_string(2 * side + ((*points)[side] & 1u))];
 		points_ = points;
 	}
 	s.ForEachActor([&](void* actor) {
@@ -72,6 +75,7 @@ void TeamWatch::Live(const game::BattleSystem& s, bool fight) {
 				char key[16];
 				std::snprintf(key, sizeof key, "move 0x%x", risen & (0u - risen));
 				++counts_[key];
+				++counts_["moves fighter " + std::to_string(index)]; // which fighter each input slot drives
 			}
 		}
 		f = {true, assault, moveFlags};
