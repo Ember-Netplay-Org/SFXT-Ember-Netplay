@@ -100,6 +100,25 @@ void ARefusedRestartRunsFromThenOn() {
 	CHECK_EQ(prompt.Choices(), 3u);
 }
 
+// A hold that lets go (a fighter left the prompt: their time ran out, or they went back to the room) ends the prompt for
+// this WIN: the rest of it runs, whatever words come later, and Over tells the machines to send no more bits. The next
+// game's WIN asks again.
+void AHoldThatLetsGoIsOver() {
+	RematchPrompt prompt;
+	CHECK_EQ(Frame(prompt, rematch::AskingBit, 0), rematch::Win::Run); // not every prompt open yet: not over
+	CHECK_FALSE(prompt.Over());
+	CHECK_EQ(Frame(prompt, rematch::AskingBit, rematch::AskingBit), rematch::Win::Hold);
+	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, 0), rematch::Win::Run);
+	CHECK(prompt.Over());
+	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::Run);
+	CHECK_FALSE(prompt.Holding());
+	prompt.NextGame();
+	CHECK_FALSE(prompt.Over());
+	CHECK_EQ(Frame(prompt, rematch::AskingBit, rematch::AskingBit), rematch::Win::Hold);
+	CHECK_EQ(Frame(prompt, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::End); // a hold that ends is not over
+	CHECK_FALSE(prompt.Over());
+}
+
 // The bits ride beside the pads and never reach the game: a frame is shaped once, its prompts kept beside the pads it
 // gives the game, which is what lets the decision be the frame's.
 void PromptsTravelBesideTheGameInputs() {
@@ -126,6 +145,7 @@ TEST_CASE("the rematch prompt keeps the frame's decision")
 	TheDecisionIsSymmetricInTheWords();
 	ARecordedDecisionIsKept();
 	ARefusedRestartRunsFromThenOn();
+	AHoldThatLetsGoIsOver();
 }
 
 TEST_CASE("the prompt bits travel beside the game's inputs")

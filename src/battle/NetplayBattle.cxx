@@ -247,9 +247,10 @@ std::uint32_t NetplayBattle::LocalPrompt() {
 	// (MenuFlow notes it before Start leaves the pad entries) asks for it, until the fight begins.
 	if (localFighter_ && !fought_ && game::TakeStartPress()) introSkipAsked_ = true;
 	std::uint32_t prompt = introSkipAsked_ && !fought_ ? netplay::kPromptSkipIntro : 0;
-	// The rematch prompt, from the result's WIN until the battle's own Restart; the frame's decision reads it in the
-	// simulation (GameBattle::Advance).
-	if (promptSource_) prompt |= promptSource_();
+	// The rematch prompt, from the result's WIN until the battle's own Restart or the prompt's end over this WIN
+	// (RematchPrompt::Over: nothing decides there, so the words would only make the gates wait); the frame's decision
+	// reads it in the simulation (GameBattle::Advance).
+	if (promptSource_ && !game_.Prompt().Over()) prompt |= promptSource_();
 	return prompt;
 }
 

@@ -34,11 +34,11 @@ SyncTester::SyncTester(BattleGame& game, const Config& config)
 	ScheduleNextCheck();
 }
 
-// One frame, live or replayed, on the decision its own inputs make: the intro's skip cannot differ between a first
-// play and its re-simulation because both come through here.
+// One frame, live or replayed, on the decision its gate's inputs make (ConfirmedPrompts.hxx): the intro's skip cannot
+// differ between a first play and its re-simulation because both come through here.
 void SyncTester::Play(const FrameInputs& inputs, int frame, FramePass pass)
 {
-	const BattleFrame played = BattleInputs(inputs, game_.InputsIgnored(), DecidedBy(inputs));
+	const BattleFrame played = BattleInputs(inputs, game_.InputsIgnored(), gates_.Decide(frame, inputs));
 	if (pass == FramePass::Live && played.decisions.introSkip) {
 		if (stats_.firstIntroSkip < 0) stats_.firstIntroSkip = frame;
 		++stats_.introSkips;

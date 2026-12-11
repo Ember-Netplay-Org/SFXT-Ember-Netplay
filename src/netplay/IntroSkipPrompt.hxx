@@ -7,8 +7,8 @@
 //
 // The ask is sticky: from the frame the player pressed Start until the first fight frame, every prompt carries
 // kPromptSkipIntro. The intro's frames are ones the battle ignores, where a prompt word may be a stale guess of GGPO's;
-// the decision is still the same on every machine because it needs every machine's ask and a frame carrying this machine's ask
-// plays on confirmed inputs only (netplay/ConfirmedPrompts.hxx).
+// the decision is still the same on every machine because it needs every machine's ask, is made on gate frames only, and a
+// gate carrying this machine's ask plays on confirmed inputs only (netplay/ConfirmedPrompts.hxx).
 //
 // The ask, bit 0 of the prompt word, stays clear of the library's rematch prompt bits (0x20000000, 0x40000000).
 

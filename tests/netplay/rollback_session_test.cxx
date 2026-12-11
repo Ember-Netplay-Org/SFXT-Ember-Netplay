@@ -21,16 +21,20 @@
 //   disconnect       the link cut at frame 500: both machines warn, count down
 //                    and fail as PeerLeft within 8.5 s.
 //   intro            both players ask for the intro's skip, at different frames: both
-//                    games decide it on the same frame, past the later ask + the wait,
-//                    and neither before.
+//                    games decide it on the same frame, the first gate past the
+//                    later ask, and neither before.
 //   rematch          the rematch prompt over ignored frames, the two choices made
-//                    apart: both games hold and end on the same frames, with
-//                    equal checkpoints and records.
+//                    apart: both games hold and end on the same frames (gates),
+//                    with equal checkpoints and records.
+//   slowprompt       both players on the prompt for 300 frames over a link of
+//                    100 ms each way: the machines wait only at the prompt's
+//                    gates, not on every frame.
 //   synctest         GGPO's own synctest backend over the same callbacks (also
 //                    what a run without an argument does).
 
 #include "SessionPair.hxx"
 
+#include "netplay/ConfirmedPrompts.hxx"
 #include "netplay/IntroSkipPrompt.hxx"
 
 #include <cstdlib>
@@ -59,6 +63,14 @@ void __cdecl OnGgpoAssertion(const char* message)
 
 const ImpairedLink::Shape kBadLink = {25, 10, 17};
 const ImpairedLink::Shape kCleanLink = {25, 0, 0};
+// A long way off (the field's 2v2 of 2026-12-10): 100 ms each way, three times the input delay of 2.
+const ImpairedLink::Shape kFarLink = {100, 0, 0};
+
+// The first prompt gate at or after `frame` (netplay/ConfirmedPrompts.hxx): where the words of `frame` first decide.
+constexpr int GateFrom(int frame)
+{
+	return (frame + kPromptGateFrames - 1) / kPromptGateFrames * kPromptGateFrames;
+}
 
 // R1 (b): two machines agree on every confirmed checkpoint through a bad link.
 void PlaysInStep(int delay)
@@ -225,56 +237,59 @@ void LosesThePeer()
 	}
 }
 
-// Both players ask for the intro's skip, at frames 5 and 8, over a link slower than the input delay: each machine runs
+// Both players ask for the intro's skip, at frames 5 and 38, over a link slower than the input delay: each machine runs
 // ahead of the other's inputs through the whole intro, so GGPO's guess of the other's prompt never ends there by itself
-// (netplay/ConfirmedPrompts.hxx). The two battles still skip it from the same frame, the one the later ask is played on.
+// (netplay/ConfirmedPrompts.hxx). The two battles still skip it from the same frame: the first gate the later ask is
+// played on, and not the gate before it, where only one machine asked.
 void SkipsTheIntroTogether()
 {
 	constexpr int kDelay = 2;
-	static constexpr int kLater = 8;
+	static constexpr int kLater = 38;
+	constexpr int kFrames = GateFrom(kLater + kDelay) + 30;
 	SessionPair pair(kCleanLink, kDelay, kDelay);
 	// Each ask is sticky from the frame it is made on, as NetplayBattle's prompt word carries it.
 	pair.promptBits = [](int side, int frame) -> std::uint32_t { return frame >= (side ? kLater : 5) ? kPromptSkipIntro : 0; };
 	pair.Synchronize();
-	CHECK(pair.RunTo(kLater + 30, std::chrono::seconds(20)));
+	CHECK(pair.RunTo(kFrames, std::chrono::seconds(20)));
 	CHECK(!pair.sessions[0].Failed() && !pair.sessions[1].Failed());
 	const int first[2] = {pair.games[0].IntroSkips().first, pair.games[1].IntroSkips().first};
-	CHECK_EQ(first[0], kLater + kDelay);
+	CHECK_EQ(first[0], GateFrom(kLater + kDelay));
 	CHECK(pair.games[0].IntroSkips() == pair.games[1].IntroSkips());
 	CHECK_EQ(pair.games[0].InputViolations(), 0);
 	CHECK_EQ(pair.games[1].InputViolations(), 0);
-	CHECK(pair.Settle(kLater + 30));
+	CHECK(pair.Settle(kFrames));
 	CHECK(pair.checkpoints[0] == pair.checkpoints[1]);
 	CHECK(pair.inputs[0] == pair.inputs[1]);
-	std::printf("intro: both asked (5, 8); skipped from frame %d on both, %d frames played with it, %llu held\n", first[0],
+	std::printf("intro: both asked (5, 38); skipped from frame %d on both, %d frames played with it, %llu held\n", first[0],
 		pair.games[0].IntroSkips().live, static_cast<unsigned long long>(pair.sessions[0].GetStats().stalls));
 }
 
 // The rematch prompt over ignored frames (the WIN's, here the intro's): P1 is asked from frame 5 and chooses Rematch at
-// 10; P2 is asked from 8 and chooses at kLater, over a link slower than the input delay, so each machine's guess of the
+// 40; P2 is asked from 8 and chooses at kLater, over a link slower than the input delay, so each machine's guess of the
 // other's word stays the stale one through the ignored frames (netplay/ConfirmedPrompts.hxx). Both must hold the same
-// frames and end on the same one, the frame P2's choice is played on, with the same checkpoints: the mock's world counts
-// a held frame and restarts its round on End, as the game's Restart does.
+// frames and end on the same one, the first gate P2's choice is played on, with the same checkpoints: the mock's world
+// counts a held frame and restarts its round on End, as the game's Restart does. Each gate's decision lasts until the
+// next gate, so the frames between gates hold or end with it.
 void DecidesTheRematchTogether()
 {
 	constexpr int kDelay = 2;
-	static constexpr int kLater = 16;
-	static constexpr int kPromptEnds = 36; // the bits stop, as the runtime's do once the next game runs
+	static constexpr int kLater = 70;
+	static constexpr int kPromptEnds = 100; // the bits stop, as the runtime's do once the next game runs
 	SessionPair pair(kCleanLink, kDelay, kDelay);
 	pair.promptBits = [](int side, int frame) -> std::uint32_t {
-		const int asked = side ? 8 : 5, chose = side ? kLater : 10;
+		const int asked = side ? 8 : 5, chose = side ? kLater : 40;
 		if (frame < asked || frame >= kPromptEnds) return 0;
 		return frame < chose ? sf4e::rematch::AskingBit : sf4e::rematch::ChoiceBit;
 	};
 	pair.Synchronize();
-	constexpr int kFrames = kPromptEnds + 60;
+	constexpr int kFrames = GateFrom(kPromptEnds + kDelay) + 30;
 	CHECK(pair.RunTo(kFrames, std::chrono::seconds(20)));
 	CHECK(!pair.sessions[0].Failed() && !pair.sessions[1].Failed());
 	const MockBattle::Decided holds = pair.games[0].RematchHolds(), ends = pair.games[0].RematchEnds();
-	CHECK_EQ(holds.first, 8 + kDelay);
-	CHECK_EQ(holds.live, kLater - 8);
-	CHECK_EQ(ends.first, kLater + kDelay);
-	CHECK_EQ(ends.live, kPromptEnds - kLater);
+	CHECK_EQ(holds.first, GateFrom(8 + kDelay));
+	CHECK_EQ(holds.live, GateFrom(kLater + kDelay) - GateFrom(8 + kDelay));
+	CHECK_EQ(ends.first, GateFrom(kLater + kDelay));
+	CHECK_EQ(ends.live, GateFrom(kPromptEnds + kDelay) - GateFrom(kLater + kDelay));
 	CHECK(pair.games[1].RematchHolds() == holds);
 	CHECK(pair.games[1].RematchEnds() == ends);
 	CHECK_EQ(pair.games[0].InputViolations(), 0);
@@ -284,6 +299,31 @@ void DecidesTheRematchTogether()
 	CHECK(pair.inputs[0] == pair.inputs[1]);
 	std::printf("rematch: held from frame %d (%d frames), ended from %d (%d frames) on both, %llu/%llu held\n", holds.first,
 		holds.live, ends.first, ends.live, static_cast<unsigned long long>(pair.sessions[0].GetStats().stalls),
+		static_cast<unsigned long long>(pair.sessions[1].GetStats().stalls));
+}
+
+// Both players on the prompt for 300 frames over a link whose one-way time (100 ms) is far over the input delay (2
+// frames). The pair ticks every 4 ms, so GGPO's prediction window (8 frames past the last confirmed) alone keeps it near
+// (8 + 2) frames per 100 ms: about 3.3 s for these frames. Before the gates (Beta 18 to 21) every prompt frame also waited
+// for the other's word, the delay's frames per one-way time (2 per 100 ms: about 16 s here; the field's 2v2 of
+// 2026-12-10 played its intros and WINs at half speed or less under "waiting for opponent"). Now only the gates wait,
+// about 100 ms each, 11 of them, and both machines still decide alike.
+void WaitsOnlyAtThePromptsGates()
+{
+	constexpr int kDelay = 2;
+	constexpr int kAsked = 30, kFrames = kAsked + 300;
+	SessionPair pair(kFarLink, kDelay, kDelay);
+	pair.promptBits = [](int, int frame) -> std::uint32_t { return frame >= kAsked ? sf4e::rematch::AskingBit : 0; };
+	pair.Synchronize();
+	const auto started = Clock::now();
+	CHECK(pair.RunTo(kFrames, std::chrono::seconds(30)));
+	const double seconds = SecondsSince(started);
+	CHECK(!pair.sessions[0].Failed() && !pair.sessions[1].Failed());
+	CHECK(pair.games[0].RematchHolds() == pair.games[1].RematchHolds());
+	CHECK_EQ(pair.games[0].RematchHolds().first, GateFrom(kAsked + kDelay));
+	CHECK(seconds < 10.0);
+	std::printf("slow prompt: %d frames in %.2f s over 100 ms each way, %llu/%llu held\n", kFrames, seconds,
+		static_cast<unsigned long long>(pair.sessions[0].GetStats().stalls),
 		static_cast<unsigned long long>(pair.sessions[1].GetStats().stalls));
 }
 
@@ -328,6 +368,7 @@ int main(int argc, char** argv)
 	else if (!std::strcmp(which, "disconnect")) LosesThePeer();
 	else if (!std::strcmp(which, "intro")) SkipsTheIntroTogether();
 	else if (!std::strcmp(which, "rematch")) DecidesTheRematchTogether();
+	else if (!std::strcmp(which, "slowprompt")) WaitsOnlyAtThePromptsGates();
 	else if (!std::strcmp(which, "synctest")) PassesGgposSyncTest();
 	else CHECK(!"unknown case");
 	timeEndPeriod(1);

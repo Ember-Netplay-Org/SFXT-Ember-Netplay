@@ -602,10 +602,12 @@ The intro's frames are ignored (below), and there GGPO's guess of the other mach
 stale: GGPO predicts by repeating the input it held when it began predicting, and only a counted misprediction or
 catching up ends the guess, so a machine that runs ahead of the other's inputs (a link slower than the input delay) reads
 the other's prompt word as it was when the guess began, for the whole intro (12-07: the two-session intro test on a 25 ms
-link never skipped). `netplay/ConfirmedPrompts.hxx` makes every prompt decision rest on real words: a decision needs both
-machines' bits, and a frame this machine's own word carries a deciding bit on is played only once
-`ggpo_get_last_confirmed_frame` has reached it (the step holds it as a prediction stall, its input already sent). GGPO's
-guess then ends when the other's input catches up with the last frame asked for, and it hands that frame's real words.
+link never skipped). `netplay/ConfirmedPrompts.hxx` makes every prompt decision rest on real words: the words decide on
+gate frames only (every 30th; the frames between play their gate's decision), a decision needs every machine's bits, and
+a gate this machine's own word carries a deciding bit on is played only once `ggpo_get_last_confirmed_frame` has reached
+it (the step holds it as a prediction stall, its input already sent). GGPO's guess then ends when the other's input
+catches up with the gate, and it hands that frame's real words. (Beta 18 to 21 waited on every frame a bit was up on,
+which played the whole intro and WIN in lockstep on a slow link; the gates pay the wait twice a second.)
 The WIN's rematch prompt (`netplay/RematchPrompt.hxx`, bits 29-30) is decided by the same rules: `Hold` needs both
 machines on the prompt and `End` both choices, never one machine's ask.
 

@@ -54,6 +54,7 @@ void InPlaceGames::Restarted(int frame, std::optional<game::TeamResults> teams) 
 	// The game counts the next game's result from the counters this one left: the result watch begins again, as a new
 	// match at the same table does.
 	result_.Begin(teams);
+	prompt_.NextGame();
 	restartPosted_ = frame;
 	decided_.push_back(GameRestarted{frame});
 }

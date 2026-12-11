@@ -378,6 +378,7 @@ private:
 		Window window;
 		FrameInputs lastInputs{};
 		SentPrompts sent;            // this machine's prompt words by the frame they play on (ConfirmedPrompts.hxx)
+		PromptGates gates;           // each gate's decisions, which the frames up to the next one play
 		int heldFrame = -1;          // the frame whose input is sent and which waits for the other machine's
 		Failure failure = Failure::None;
 		std::string failureReason;

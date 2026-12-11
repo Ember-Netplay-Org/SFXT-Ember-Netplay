@@ -60,6 +60,9 @@ struct Leave {
 	int seconds = 0;
 };
 
+// SFXT_DEV_REMATCH: what this copy does over a held WIN (Plan::overTheWin).
+enum class OverTheWin { SavedRules, Rematch, AnswerNothing };
+
 // What the switches ask, read once.
 struct Plan {
 	explicit Plan(const Role& named) : role(named) {}
@@ -90,6 +93,11 @@ struct Plan {
 	// SFXT_DEV_HOLD=<seconds>: the first Ready waits this long after the seat (time for SFXT_DEV_EDIT's editor visit
 	// while the seat is free, and for the other copy to close the room on it).
 	unsigned holdSeconds = 0;
+	// SFXT_DEV_REMATCH=1 or 0: the host's table rules ask for the prompt over the WIN (Rules::instantRematch, which a
+	// copy's saved table rules may have off), and over each held WIN this copy chooses Rematch (1) or answers nothing (0:
+	// the prompt runs out, which gives the seat up, and the copy sits down and readies again in the room). Unset: the
+	// saved table rules, and Rematch over any held WIN.
+	OverTheWin overTheWin = OverTheWin::SavedRules;
 	// SFXT_DEV_SET=<games>: the host's table plays sets of first to that many games, so its rotation seats the queue;
 	// unset, the room's own default (no set length: the same pair stays seated).
 	std::optional<sf4e::room::SetFormat> setFormat;
@@ -174,6 +182,8 @@ std::optional<Plan> ReadPlan() {
 		if (!plan.leave) sfxt::Log("dev room: SFXT_DEV_LEAVE=%s is not <s>, seat:<s>, quit:<s>, quit-seat:<s>, or (the room's owner) kick:<s> or close:<s>: the copy stays", leave);
 	}
 	if (const char* hold = std::getenv("SFXT_DEV_HOLD")) plan.holdSeconds = static_cast<unsigned>(std::strtoul(hold, nullptr, 10));
+	if (const char* rematch = std::getenv("SFXT_DEV_REMATCH"); rematch && *rematch)
+		plan.overTheWin = std::strcmp(rematch, "0") == 0 ? OverTheWin::AnswerNothing : OverTheWin::Rematch;
 	if (const char* set = std::getenv("SFXT_DEV_SET"); set && sf4e::room::ValidGamesToWin(std::atoi(set)))
 		plan.setFormat = static_cast<sf4e::room::SetFormat>(std::atoi(set));
 	if (const char* watch = std::getenv("SFXT_DEV_WATCH")) plan.watchFirst = std::strcmp(watch, "watch") == 0;
@@ -260,6 +270,7 @@ private:
 		preferences.lobby.roundCount = plan_.rounds;
 		preferences.lobby.roundTime = plan_.roundSeconds;
 		if (plan_.setFormat) preferences.tableRules.format = *plan_.setFormat;
+		if (plan_.overTheWin != OverTheWin::SavedRules) preferences.tableRules.instantRematch = true;
 		return preferences;
 	}
 
@@ -480,8 +491,15 @@ private:
 			Enter(Stage::Done);
 			return;
 		}
-		// A set's rotation moved this copy off its seat (SFXT_DEV_SET): its part is over.
+		// Off its seat after a game. A copy that answered nothing over the WIN (SFXT_DEV_REMATCH=0) was stood up by the
+		// post-match prompt (no answer gives the seat up): it sits down again, as a player back at the table does.
+		// Otherwise a set's rotation moved it (SFXT_DEV_SET): its part is over.
 		if (played_ >= 1 && sf4e::room::PlaceOf(now.Room(), now.Room().localMember).kind != sf4e::room::Place::Kind::Seat) {
+			if (plan_.overTheWin == OverTheWin::AnswerNothing) {
+				sfxt::Log("dev room: stood up after match %d (no answer over its WIN): sitting down again", played_);
+				Enter(Stage::Seat);
+				return;
+			}
 			sfxt::Log("dev room: done: rotated out after %d match(es)", played_);
 			Enter(Stage::Done);
 			return;
@@ -509,7 +527,9 @@ private:
 			++played_;
 			sfxt::Log("dev room: match %d of %d live (in place)", played_, plan_.matches);
 		}
-		if (!battle.ResultHeld() || !battle.ResultScreenShown() || played_ >= plan_.matches || rematchSentFor_ == played_) return;
+		if (plan_.overTheWin == OverTheWin::AnswerNothing || !battle.ResultHeld() || !battle.ResultScreenShown() || played_ >= plan_.matches ||
+			rematchSentFor_ == played_)
+			return;
 		rematchSentFor_ = played_;
 		commands::Ready ready;
 		ready.generation = now.session.generation;
