@@ -2,6 +2,7 @@
 #include "ember/SfxtShell.hxx"
 
 #include "ember/EmberHost.hxx"
+#include "ember/RoomBattle.hxx"
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtFightChat.hxx"
 #include "ember/SfxtGame.hxx"
@@ -229,8 +230,19 @@ void FollowReplayStop(const sf4e::replaytransport::View& playback)
 // (not valid otherwise), which fight chat keeps off, as SF4's overlay seats it.
 sf4e::ui::MatchStripBox DrawMatchHud(const facade::PresentationSnapshot& frame, bool shellShown)
 {
-	if (!frame.ggpoSessionActive) return {};
 	const auto& preferences = frame.runtime->preferences;
+	// A replay plays on the room's battle: its recorded sides' names on the caption plates, without the link's stats.
+	if (const auto* session = RoomBattles().Playback().ActiveSession()) {
+		if (!shellShown && preferences.showMatchHud && (!session->names[0].empty() || !session->names[1].empty())) {
+			sf4e::ui::ExportCaptionView caption;
+			caption.names[0] = session->names[0];
+			caption.names[1] = session->names[1];
+			caption.nameOffset = preferences.matchHudNameOffset;
+			sf4e::ui::DrawExportCaption(caption);
+		}
+		return {};
+	}
+	if (!frame.ggpoSessionActive) return {};
 	const sf4e::ui::MatchStripView strip = sf4e::MatchStripOf(frame.netplay, preferences);
 	const bool passive = !shellShown;
 	sf4e::ui::DrawMatchLayer(strip, passive, preferences.showMatchHud);

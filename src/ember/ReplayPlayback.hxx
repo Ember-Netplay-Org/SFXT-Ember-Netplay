@@ -41,6 +41,10 @@ public:
 	// Stop acts now: the replay's session plays and its battle has not left. Not while its Versus is still being
 	// entered (the launch would be left half made), nor once the battle leaves on its own.
 	bool Stoppable() const;
+	// The replay's session while its battle plays: the recorded sides' names, for the match HUD's caption; null otherwise.
+	const sfxt::replay::Session* ActiveSession() const {
+		return Stoppable() && playing_->replay.session ? &*playing_->replay.session : nullptr;
+	}
 	// A replay is being played, from Play until the main menu is back after its battle.
 	bool Playing() const { return playing_.has_value(); }
 	// Installed: replays can be played.
