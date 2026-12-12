@@ -11,9 +11,9 @@ New in Beta 24
   Beta 17 recordings are readable again. Older recordings can play differently; verification reports the first mismatch.
   RB / F1 pauses or plays, RT / F2 steps, LB cycles speed (F3 slower, F4 faster). LT / F9 toggles inputs;
   F5 toggles the frame meter. Watch with meter starts with it on. Recorded names follow Show match HUD.
-- X / comma steps back, Left and Right jump five seconds, Down / Home restarts, Up / L marks a loop's start,
-  end, then clears it. Going back reloads the match and plays forward to the chosen frame.
-- In a 1v1 fight, L3 / F6 takes P1 and R3 / F7 takes P2. F8 changes the other fighter's behaviour.
+- Use Replay controls to step back, jump five seconds, restart, or set a loop. On keyboard use comma,
+  Left / Right, Home and L. Rewinds use saved fight states; earlier rounds may need a fresh launch.
+- In a 1v1 fight, L3 / F6 takes P1 and R3 / F7 takes P2. D-pad Up / F8 changes the other fighter's behaviour.
   During takeover tap View to retry or hold it to return to the recording (F6 / F7). Start or Esc opens controls.
 
 What is in it

@@ -179,10 +179,9 @@ differs by seat. A replay is the third role beside the fighter and the watcher.
    `Inputs` for the frame, `PlayFrame` (the `InputHistory` note and `game_.Advance(BattleInputs(...))`, the hook of
    section 3, so for every role), then the role's `End`. Nothing of the frame body is per role.
 2. **The replay's role** (`RollbackSessionReplay.cxx`, `ReplaySeat{frames, late}`). Opens no backend; the session runs from
-   `Start` (there is no peer to wait for). Each step plays the next recorded frame; its saves are the watcher's
-   (`SaveForward`: frame 0 before the first input, then each next frame after the one before), so the game's
-   presentation keeps a fighter's regime and the checkpoints are hashed from those saves. It never predicts and never
-   loads; every frame it plays is final (`LastConfirmed` is the last one played). After the file's last frame every
+   `Start` (there is no peer to wait for). A viewer keeps clean fight states for seeking and hashes the file's
+   checkpoints as they are reached. A diagnostic seat keeps its normal per-frame rollback window. Every frame
+   played on time is final (`LastConfirmed` is the last one played). After the file's last frame every
    step answers `StepResult::Ended` and plays nothing: the end of the frames is a normal end, not a failure.
    A lab build can play a 1v1's file with one side late (`ReplaySeat::late`, `src/netplay/LateInputs.hxx`,
    `SFXT_DEV_REPLAY`): that side's inputs come n frames late as a GGPO peer's do, the frames after its last input in
@@ -202,8 +201,8 @@ differs by seat. A replay is the third role beside the fighter and the watcher.
    reads: other game data, another exe, another battle layout, a file with no frames. The build of Ember is not
    checked: a later Beta plays an earlier one's replays (players asked for it, 2026-12-09), since the header's launch
    names the game's own fighters and stage, and a battle that a later build plays differently shows as checkpoints
-   that differ, which the playback tells the player ("did not play as it was recorded, from frame N on"). A file of an
-   older format (before Beta 18's format 3) still does not read. The header's `copy` (`replay::Copy`: build, exe,
+   that differ. The viewer reports the first difference; a changed hash scheme can also cause one. The reader
+   accepts formats 1 and 3. The header's `copy` (`replay::Copy`: build, exe,
    data, battle) is what `ReplayRecording::ThisCopy` writes, so the same function makes both sides.
 5. **The playback** (`src/ember/ReplayPlayback`, owned by `RoomBattle` beside the room's matches on the one
    `NetplayBattle`). `Play(path)` from the main menu with no match on: reads the file (bounded), `Decode`,
@@ -215,8 +214,10 @@ differs by seat. A replay is the third role beside the fighter and the watcher.
    watching, section 6) makes the battle leave before the file's end (`LeaveReason::ReplayStopped`), only while
    `Stoppable()`: the session plays and the battle has not left (not while its Versus is still being entered). The
    ending is then `Left`, or `Finished` once the result was played, and the playback ends as any other.
-6. Pause, step and speed control the replay seat only. Backward seeks restart the recorded launch because
-   rollback slots expire and cannot restore arbitrary scenes. Forward seeks play bounded batches to the target.
+6. Pause, step and speed control the replay seat only. Rewind restores the most recent safe state before the target
+   and plays recorded inputs in bounded batches. A long seek needs an effect-free fight state still in the native
+   rings and HUD history. If none survives (including a change of round), replay the recorded launch instead.
+   Practice cannot replace a recording's seek points or publish its own checks as the recording's.
    A 1v1 takeover plays the local pad in place of one side, outside recorded checkpoint comparison. Retry and
    Back replay to the original point. The file is never modified.
 

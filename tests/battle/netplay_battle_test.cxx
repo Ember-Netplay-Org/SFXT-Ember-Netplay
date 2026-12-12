@@ -525,6 +525,33 @@ void CheckSameCheckpoints(const std::vector<Checkpoint>& recorded, const std::ve
 	CHECK(a.size() + 1 >= recorded.size());
 }
 
+// A paused viewer can step back through a confirmed checkpoint without entering Versus again.
+void RewindInBattle(const sfxt::replay::Replay& replay) {
+	Machine m("rewind");
+	CHECK(m.netplay.Arm(replay.header.launch.seed));
+	m.Launch();
+	std::string why;
+	CHECK(m.netplay.StartSession(sfxt::netplay::ReplaySeat{replay.frames}, &why));
+	const auto& session = m.netplay.Session();
+	Flow::leaves.clear();
+	for (int i = 0; i < 304; ++i) m.Update();
+	CHECK_EQ(session.Frame(), 304);
+	const std::vector<Checkpoint> original(m.netplay.Checkpoints().begin(), m.netplay.Checkpoints().end());
+	CHECK(m.netplay.RestoreReplay(298) == NetplayBattle::Restore::Loaded);
+	CHECK_EQ(session.Frame(), 298);
+	CHECK_EQ(session.LastConfirmedFrame(), 297);
+	CHECK(!session.Inputs().At(298));
+	for (int i = 0; i < 6; ++i) m.Update();
+	CHECK_EQ(session.Frame(), 304);
+	CHECK(session.Inputs().Refused() == 0);
+	CHECK(session.Inputs().At(303) && *session.Inputs().At(303) == replay.frames[303]);
+	CheckSameCheckpoints(original, std::vector<Checkpoint>(m.netplay.Checkpoints().begin(), m.netplay.Checkpoints().end()));
+	CHECK(Flow::leaves.empty());
+	m.netplay.Leave(LeaveReason::ReplayStopped);
+	m.Update();
+	m.Gone();
+}
+
 void AMatchPlayedAgainReachesItsRecordedStates() {
 	const std::string bytes = RecordAMatch();
 	sfxt::replay::Replay full;
@@ -534,6 +561,7 @@ void AMatchPlayedAgainReachesItsRecordedStates() {
 	const sfxt::replay::Result& recordedResult = full.games.back();
 	CHECK(full.frames.size() > static_cast<std::size_t>(recordedResult.stateFrame));
 	CHECK(full.checkpoints.size() >= 20);
+	RewindInBattle(full);
 	const Playback played = PlayBack(full);
 	CHECK_EQ(played.frames, static_cast<int>(full.frames.size()));
 	CheckSameCheckpoints(full.checkpoints, played.checkpoints);

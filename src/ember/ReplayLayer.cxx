@@ -15,7 +15,7 @@
 
 #include <imgui.h>
 #include <array>
-#include <cstdio>
+#include <string>
 #include <optional>
 
 namespace sfxte {
@@ -28,10 +28,12 @@ using rt::Command;
 using v2::Box;
 using sf4e::loc::T;
 
-const char* PadName(const char* id)
+// SF4's seven controls and D-pad Up for the opponent. Seeking belongs to the menu and keyboard,
+// not the SFV transport bindings (where a direction can restart the recording).
+rt::Offer PadOffer(rt::Offer offer)
 {
-	const auto glyph = ui::BrandGlyph(id, ui::MenuPromptBrand(), ui::MenuPromptNames());
-	return *glyph.name ? glyph.name : id;
+	offer.seek = offer.stop = false;
+	return offer;
 }
 
 const char* Speed(int divisor)
@@ -65,55 +67,7 @@ void Timeline(ImDrawList* draw, Box b, const rt::SeekView& seek, float alpha)
 	draw->AddCircleFilled({x(seek.position), y}, r * 1.35f, Alpha(c.text, alpha));
 }
 
-// A single line below the game's gauges. The full shortcut reference belongs in the menu.
-void Dock(const rt::View& v, const ui::ReplayHudView& hud)
-{
-	using v2::color::Alpha;
-	const float alpha = v.seek.seeking ? 1.f : hud.stripAlpha;
-	if (alpha <= 0) return;
-	const auto& c = v2::Colors();
-	const auto* vp = ImGui::GetMainViewport();
-	const float s = (std::min)(vp->Size.x / 1280, vp->Size.y / 720);
-	const float cx = vp->GetCenter().x, bottom = vp->Pos.y + vp->Size.y - 6*s;
-	Box bar{{cx - 494*s, bottom - 42*s}, {cx + 494*s, bottom}};
-	auto* draw = ImGui::GetForegroundDrawList();
-	v2::Ground(draw, bar.min, bar.max, Alpha(c.ink, .94f * alpha), v2::Corner());
-	bar = v2::Inset(bar, 16*s, 12*s);
-	const auto text = [&](Box b, const char* label, ImU32 color) {
-		v2::Text(draw, b.min, b.W(), label, 17*s, Alpha(color, alpha));
-	};
-	const bool padHints = v.device == rt::Device::Pad;
-	if (!v.armed && v.seek.seeking) {
-		text(bar, "Reloading replay...", c.text);
-		return;
-	}
-	char info[96];
-	std::snprintf(info, sizeof info, "%s / Esc   Controls", PadName(v.FileInputs() ? "View" : "Start"));
-	text(v2::CutRight(bar, 190*s), info, c.text);
-	if (!v.FileInputs()) {
-		text(v2::CutLeft(bar, 220*s), v.takeover == sf4e::takeover::Phase::RoundOver ? "ROUND OVER" :
-		     v.plan.side ? "P2   TAKEOVER" : "P1   TAKEOVER", c.accentLight);
-		text(v2::CutRight(bar, 125*s), Opponent(v.plan.other), c.accentLight);
-		text(bar, padHints ? "Tap View   Retry       Hold View   Back to replay" : "F6   Retry       F7   Back to replay       F8   Opponent", c.text);
-		return;
-	}
-	char elapsed[16], total[16];
-	rt::FormatClock(v.cursor, elapsed);
-	rt::FormatClock(v.seek.total, total);
-	text(v2::CutLeft(bar, 94*s), v.seek.seeking ? "SEEKING" : v.paused ? "PAUSED" : "REPLAY", c.accentLight);
-	text(v2::CutLeft(bar, 60*s), Speed(v.divisor), c.text);
-	std::snprintf(info, sizeof info, "%s / %s", elapsed, total);
-	text(v2::CutLeft(bar, 185*s), info, c.text);
-	std::snprintf(info, sizeof info, "Frame %u", v.cursor);
-	text(v2::CutRight(bar, 148*s), info, c.text);
-	std::snprintf(info, sizeof info, "%s   %s", padHints ? PadName("RB") : "F1", T(v.paused ? "replays.controls.play" : "replays.controls.pause"));
-	const char* hint = info;
-	if (hud.unavailable) hint = "Fight only";
-	else if (v.seek.loop == rt::LoopPhase::MarkedA) hint = "Loop start set";
-	else if (v.seek.loop == rt::LoopPhase::Looping) hint = "Loop A - B";
-	text(v2::CutRight(bar, 150*s), hint, c.muted);
-	Timeline(draw, v2::Inset(bar, 16*s, 1*s), v.seek, alpha);
-}
+
 
 struct Option {
 	Command command;
@@ -227,25 +181,28 @@ private:
 			body = v2::Inset(body, 26*s, 22*s);
 			Box title = v2::CutTop(body, 42*s);
 			v2::Text(draw, title.min, title.W(), "Replay controls", 29*s, c.text, ui::HeadingFont());
-			char elapsed[16], total[16], info[90];
+			char elapsed[16], total[16];
 			rt::FormatClock(v.cursor, elapsed);
 			rt::FormatClock(v.seek.total, total);
-			std::snprintf(info, sizeof info, "Frame %u     /     %s  of  %s", v.cursor, elapsed, total);
+			const auto info = sf4e::loc::Tf("replays.controls.frame", v.cursor) + "     /     " + elapsed + "  /  " + total;
 			v2::TextEnd(draw, {title.min.x, title.min.y + 7*s}, title.W(), info, 18*s, c.muted);
 			const Box track = v2::CutTop(body, 20*s, 16*s);
 			Timeline(draw, track, v.seek, 1.f);
 			if (seek && Clicked(-1, track))
 				click.frame = static_cast<int>((ImGui::GetMousePos().x - track.min.x) / track.W() * v.seek.total);
 			Box hints = v2::CutBottom(body, 18*s, 16*s);
-			v2::Text(draw, hints.min, hints.W(), padHints_ ? "D-pad   Navigate       A   Select       B   Back" : "Arrows   Navigate       Enter   Select       Esc   Back", 16*s, c.muted);
-			v2::TextEnd(draw, hints.min, hints.W(), file ? "Going back reloads the match" : "Takeover", 16*s, c.muted);
+			const auto legend = padHints_ ? "D-pad   Navigate       " + ui::SpokenButton("A") + "   Select       " + ui::SpokenButton("B") + "   Back"
+			                              : "Arrows   Navigate       Enter   Select       Esc   Back";
+			v2::Text(draw, hints.min, hints.W(), legend, 16*s, c.muted);
+			if (seek) v2::TextEnd(draw, hints.min, hints.W(), "Click timeline to seek", 16*s, c.muted);
 			Box buttons = v2::CutBottom(body, 48*s, 18*s);
 			const float buttonWidth = (buttons.W() - 24*s) / 3;
 			for (int i = back; i <= stop; ++i) {
 				const auto b = v2::CutLeft(buttons, buttonWidth, 12*s);
 				if (Clicked(i, b) && (i != restart || seek)) click.row = i;
 				const auto kind = i == back ? v2::ButtonKind::Primary : i == stop ? v2::ButtonKind::Danger : v2::ButtonKind::Secondary;
-				const char* label = i == back ? "Return to replay" : i == stop ? sf4e::loc::T("room.stop_watching") : padHints_ ? "Restart   /   Down" : "Restart   /   Home";
+				const std::string label = i == back ? "Return to replay" : i == stop ? T("room.stop_watching") :
+				                          std::string(T("replays.controls.restart")) + (padHints_ ? "" : "   /   Home");
 				v2::Button(draw, b, label, kind, selected_ == i, ImGui::IsItemHovered(), (i != restart || seek));
 			}
 			PaintOptions(draw, body, v, items, s, click.row);
@@ -255,18 +212,17 @@ private:
 		return click;
 	}
 
-	const char* Shortcut(const Option& item, const rt::View& v) const
+	std::string Shortcut(const Option& item, const rt::View& v) const
 	{
 		if (!padHints_) return item.shortcut;
 		if (!v.FileInputs()) {
-			if (item.command == Command::TakeoverPrimary) return "Tap View";
-			if (item.command == Command::TakeoverSecondary) return "Hold View";
-			return "";
+			if (item.command == Command::TakeoverPrimary) return ui::SpokenButton("View");
+			if (item.command == Command::TakeoverSecondary) return sf4e::loc::Tf("replays.takeover.hold", ui::SpokenButton("View"));
+			return {};
 		}
-		if (item.command == Command::JumpBack || item.command == Command::JumpForward) return item.shortcut;
 		for (const auto& binding : rt::kPadBindings)
-			if (binding.command == item.command && binding.Offered(v.offer)) return PadName(binding.legend);
-		return "";
+			if (binding.command == item.command && binding.Offered(PadOffer(v.offer))) return ui::SpokenButton(binding.legend);
+		return {};
 	}
 
 	void PaintOptions(ImDrawList* draw, Box body, const rt::View& v, const Items& items, float s, int& action) const
@@ -337,7 +293,7 @@ public:
 		                    ((down & pad::View) && view.FileInputs());
 		const auto mode = !active || toggle || open ? rt::PadMode::Blocked : rt::PadModeOf(false, view.takeover);
 		Command commands[rt::kMostPadCommands];
-		const int n = pad_.Sample(word, ImGui::GetTime(), mode, view.offer, commands);
+		const int n = pad_.Sample(word, ImGui::GetTime(), mode, PadOffer(view.offer), commands);
 		if (toggle) {
 			menu_.Open(down != 0);
 			controls.ToggleMenu();
@@ -347,14 +303,14 @@ public:
 			for (int i = 0; i < n; ++i) controls.Apply(commands[i], rt::Device::Pad);
 			if (keys) ui::SendReplayKeys(view.offer, [&](Command command) { controls.Apply(command, rt::Device::Keyboard); });
 		}
-		if (shown || (!view.armed && !view.seek.seeking)) return false;
+		if (shown || !view.armed) return false;
 		if (controls.Menu()) return true;
 		ui::ReplayHudView hud;
 		feed_.Fill(hud, replays, true, false, GetTickCount64() / 1000.0);
-
-		if (view.armed && hud.lanes) ui::DrawReplayLanes(hud);
-		if (view.armed && hud.meter) DrawReplayMeter();
-		Dock(view, hud);
+		hud.offer = PadOffer(view.offer);
+		if (hud.lanes) ui::DrawReplayLanes(hud);
+		if (hud.meter) DrawReplayMeter();
+		ui::DrawReplayStrip(hud);
 		return false;
 	}
 private:

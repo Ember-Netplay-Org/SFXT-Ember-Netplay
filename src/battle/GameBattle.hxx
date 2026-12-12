@@ -163,7 +163,11 @@ public:
 	// The checkpoint saves a desync report reads, held until the session (and its watchers' drain) is over.
 	void ReleaseSlots() override;
 	bool Save(int slot, int frame) override;
+	bool CaptureReplay(int frame, bool followingFile, netplay::CheckpointHash* checkpoint) override;
 	bool Load(int slot) override;
+	// Unlike a network rollback, user scrubbing can ask for a state outside the current round.
+	std::optional<int> ReplaySlot(int target) const;
+	void BranchReplay(int restoredSlot);
 	void Advance(const netplay::BattleFrame& frame, netplay::FramePass pass) override;
 	bool InputsIgnored() const override;
 	bool Loadable() const override;
@@ -184,6 +188,9 @@ private:
 		int frame = -1;
 		std::uint32_t stream = 0;
 		bool saved = false;
+		bool fight = false;
+		bool clean = false; // no live Vfx links to revive
+		std::uint64_t serial = 0;
 	};
 	class Timed;
 	template <class F> decltype(auto) Step(BattleStep step, F&& run);
@@ -214,6 +221,9 @@ private:
 	void* system_ = nullptr;
 	std::array<Slot, kMaxSlots> slots_{};
 	int slotCount_ = 0;
+	static constexpr int kAnchorSpacing = 120; // two seconds between retained points
+	int nextAnchor_ = 0, nextAnchorFrame_ = 0;
+	std::uint64_t recordCount_ = 0;
 	DirectorSlots directorSlots_;  // where each machine's pad goes (SetDirectorSlots)
 	int held_ = 0;                 // the GGPO frame whose state the battle holds
 	int lastRestorable_ = 0;       // the newest frame played that reads the players' inputs (a load may target it)

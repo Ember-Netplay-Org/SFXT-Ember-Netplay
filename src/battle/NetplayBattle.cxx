@@ -137,6 +137,24 @@ bool NetplayBattle::StartSession(const netplay::Seat& seat, std::string* why) {
 	return true;
 }
 
+NetplayBattle::Restore NetplayBattle::RestoreReplay(int target) {
+	if (phase_ != BattlePhase::Running && phase_ != BattlePhase::Finished) return Restore::Missing;
+	const auto slot = game_.ReplaySlot(target);
+	if (!slot) return Restore::Missing;
+	const int frame = static_cast<int>(game_.SavedKey(*slot).lo);
+	if (!session_.RestoreReplay(frame, *slot)) return Restore::Failed;
+	game_.BranchReplay(*slot);
+	while (!checkpoints_.empty() && checkpoints_.back().frame > frame) checkpoints_.pop_back();
+	for (auto& recent : recentParts_)
+		if (recent.checkpoint.frame > frame) recent = {};
+	events_.clear();
+	phase_ = BattlePhase::Running;
+	endKind_.reset();
+	stalledAfterResult_ = 0;
+	netplay::Logf(log_, "replay: restored frame %d in battle, target %d", frame, target);
+	return Restore::Loaded;
+}
+
 void NetplayBattle::Leave(game::LeaveReason reason) {
 	switch (phase_) {
 	case BattlePhase::Idle: return;

@@ -94,8 +94,18 @@ void ReplayPlayback::Poll()
 	using Exit = Current::Exit;
 	if (current.started && current.exit != Exit::Restart && controls_.Verifiable()) Compare(current);
 	if (Stoppable()) {
-		if (controls_.TakeRestore()) current.exit = Exit::Restart;
-		else if (controls_.SeekStalled(Session().Frame())) current.exit = Exit::Stalled;
+		if (const auto target = controls_.TakeRestore()) {
+			using Restore = sfxt::battle::NetplayBattle::Restore;
+			switch (battle.RestoreReplay(*target)) {
+			case Restore::Loaded:
+				current.scanned = battle.Checkpoints().size();
+				current.games = std::count_if(current.replay.games.begin(), current.replay.games.end(),
+					[frame = Session().Frame()](const auto& result) { return result.stateFrame <= frame; });
+				break;
+			case Restore::Missing: current.exit = Exit::Restart; break;
+			case Restore::Failed: current.exit = Exit::Stalled; break;
+			}
+		} else if (controls_.SeekStalled(Session().Frame())) current.exit = Exit::Stalled;
 		if (current.exit != Exit::Natural) battle.Leave(sfxt::game::LeaveReason::ReplayStopped);
 	}
 

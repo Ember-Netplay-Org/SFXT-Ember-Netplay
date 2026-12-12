@@ -122,6 +122,8 @@ public:
 	// fighter or a watcher, as the room grants it). False (the reason in *why) when no battle waits for it, or the seat
 	// or GGPO refused; the caller then leaves the match.
 	bool StartSession(const netplay::Seat& seat, std::string* why);
+	enum class Restore { Missing, Loaded, Failed };
+	Restore RestoreReplay(int target);
 	// The room or the player ends the match: the session closes and the battle leaves for the main menu (an outro after
 	// the result is cut short). Before the battle came, the match is dropped.
 	void Leave(game::LeaveReason reason);

@@ -4,11 +4,13 @@
 #include "common/ReplayTransport.hxx"
 #include "netplay/SessionSeat.hxx"
 
+#include <optional>
+
 namespace sfxte {
 
 // One clock for the recording, the strip and the input lanes. All calls run on the game thread.
-// SFxT's rollback slots expire and are not loadable across scene changes. A backward seek therefore
-// re-enters the original launch, then runs the same bounded catch-up as a forward seek.
+// Backward seeks restore a retained fight state first. Both directions then play recorded inputs
+// in bounded batches, stopping exactly at the requested frame.
 class ReplayControls final : public sfxt::netplay::ReplayDriver, private sf4e::takeover::Port {
 	using Command = sf4e::replaytransport::Command;
 	using Phase = sf4e::takeover::Phase;
@@ -29,9 +31,12 @@ public:
 	bool Menu() const { return menu_; }
 	bool Paused() const { return clock_.Paused(); }
 	bool CanTakeover() const { return view_.offer.takeover && !seek_.Seeking() && (take_.Taken() || fight_); }
-	bool FollowingFile() const { return !take_.Taken() || seek_.Seeking(); }
+	bool FollowingFile() const override { return !take_.Taken() || seek_.Seeking(); }
 	void Facing(bool p1FacesLeft) { p1FacesLeft_ = p1FacesLeft; }
-	bool TakeRestore() { return seek_.TakeRestore(); }
+	std::optional<int> TakeRestore() {
+		if (!seek_.TakeRestore()) return std::nullopt;
+		return seek_.Target();
+	}
 	bool SeekStalled(int frame) { return !menu_ && !seek_.Progress(frame); }
 	bool Verifiable() const { return !take_.Taken() && !seek_.Seeking(); }
 

@@ -130,6 +130,11 @@ public:
 	const EffectState* Pools() const { return pools_ ? &*pools_ : nullptr; }
 	RestoreResult Restore(std::uint32_t frame);
 
+	// A long seek must never resurrect an expired effect or shared owner. Only an empty set of
+	// actor-owned visuals permits starting a fresh effects history after the native restore.
+	static bool EmptyForReplay(const BattleSystem& system);
+	void RestartReplayEffects() { reclaim_.Clear(); lateKept_ = 0; }
+
 	// The stage effects made or freed inside frames since the last call, oldest first, one per call (the first
 	// kStageEffectsReported of a battle; EndBattle counts them all).
 	std::optional<StageEffect> TakeStageEffect();

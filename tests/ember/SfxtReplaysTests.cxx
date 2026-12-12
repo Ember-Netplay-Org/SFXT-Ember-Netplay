@@ -248,7 +248,7 @@ TEST_CASE("a forward seek lands exactly on its target without running past it; a
 	c.Apply(sf4e::replaytransport::Command::StepBack, sf4e::replaytransport::Device::Keyboard);
 	c.Publish(400, true);
 	CHECK(c.View().seek.seeking);
-	CHECK(c.TakeRestore());
+	CHECK(c.TakeRestore() == 399);
 	CHECK(!c.TakeRestore()); // once
 	CHECK(c.Frames(399, true) == 0); // it lands paused
 }
@@ -275,7 +275,7 @@ TEST_CASE("P2's takeover plays the local pad for P2 and leaves P1's recorded; Re
 	// Retry goes back to the anchor; the lead-in plays the file, not the player's pad.
 	c.Publish(160, true);
 	c.Apply(sf4e::replaytransport::Command::TakeoverPrimary, sf4e::replaytransport::Device::Keyboard);
-	REQUIRE(c.TakeRestore());
+	REQUIRE(c.TakeRestore() == 100);
 	CHECK(c.FollowingFile());
 	CHECK(c.Frames(99, true) == 1);
 	CHECK(c.Frames(100, true) == 1);
@@ -303,7 +303,7 @@ TEST_CASE("a paused A-B loop holds B for inspection until play resumes")
 	CHECK(!c.TakeRestore());
 	c.Apply(Command::TogglePause, Device::Keyboard);
 	CHECK(c.Frames(40, true) == 0);
-	CHECK(c.TakeRestore());
+	CHECK(c.TakeRestore() == 20);
 }
 
 TEST_CASE("RecordedInputs coalesces a replay's frames into runs of the same inputs")

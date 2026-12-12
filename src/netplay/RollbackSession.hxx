@@ -184,6 +184,8 @@ public:
 	// Open: live, draining, or failing until the GGPO call on the stack returns.
 	bool Live() const { return life_ != Life::Closed; }
 	bool Running() const { return Live() && run_.gate.phase == sf4e::gate::PHASE_RUNNING; }
+	// An offline replay has no remote confirmations. Restore the checked game slot and its file cursor together.
+	bool RestoreReplay(int frame, int slot);
 	bool Failed() const { return run_.failure != Failure::None; }
 	Failure GetFailure() const { return run_.failure; }
 	std::string_view FailureReason() const { return run_.failureReason; }

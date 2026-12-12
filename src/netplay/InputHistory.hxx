@@ -21,6 +21,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 
 namespace sfxt::netplay {
 
@@ -36,6 +37,8 @@ public:
 	void Played(int frame, const FrameRecord& record);
 	// The frames before `frames` that have been played are final. Never goes back.
 	void Confirm(int frames);
+	// A viewer restored a prior state. Discard practice inputs and rebuild just the visible ring.
+	void RestoreReplay(std::span<const FrameRecord> before);
 
 	// Frames 0 .. Final() - 1 are final.
 	int Final() const { return final_; }

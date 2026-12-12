@@ -246,6 +246,17 @@ SaveResult BattleEffects::Save(FrameKey key, const BattleSystem& s, SaveTimes* t
 	return pools;
 }
 
+bool BattleEffects::EmptyForReplay(const BattleSystem& system) {
+	bool empty = true;
+	system.ForEachObject([&](void* object) {
+		if (!empty || !system.Is(object, system.Addresses().objects.vfxContainer)) return;
+		const VfxContainerView view(object);
+		empty = view.StackPlausible() && view.NextFree() == 0 && view.PendingCount() == 0 &&
+		        view.ListSize(0) == 0 && view.ListSize(1) == 0;
+	});
+	return empty;
+}
+
 int BattleEffects::BeforeRestore(std::uint32_t frame) {
 	const VfxBookkeepingRestore late = books_.KeepLateStamped(frame);
 	booksTotal_ += late;

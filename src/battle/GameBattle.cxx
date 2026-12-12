@@ -13,6 +13,7 @@
 
 #include "game/VersusRematch.hxx"
 #include "game/battle/RollbackWindow.hxx"
+
 #include "netplay/SyncTester.hxx"
 
 // The game side's window agrees with the session's: GGPO's prediction limit and the synctest's deepest check.
@@ -145,6 +146,8 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	if (const FlowBind bound = flow_.Bind(s, kMaxSlots); bound != FlowBind::Bound) return refuse(game::Describe(bound));
 	system_ = system;
 	slots_ = {};
+	nextAnchor_ = nextAnchorFrame_ = 0;
+	recordCount_ = 0;
 	directorSlots_ = DirectorSlots::Identity();
 	held_ = 0;
 	lastRestorable_ = -game::kRollbackReach - 1;
@@ -272,11 +275,66 @@ bool GameBattle::Save(int slotIndex, int frame) {
 		clock_->Timed(S::EffectsPools, parts.pools);
 	}
 	slot->frame = held_ = frame;
+	slot->fight = Loadable();
+	slot->serial = ++recordCount_;
+	slot->clean = false;
 	slot->saved = true;
 	games_.Saved(frame, ReadTeamResults(extras_.TimeState()));
 	++counts_.saves;
 	if (watch_) watch_->Saved(slotIndex, frame);
 	return true;
+}
+
+// In a player's replay the engine rings advance by records, not simulation frames. Keep the
+// newest verification save separate from a rolling set of clean fight anchors. A takeover
+// consumes no slots. Never extend the GGPO effects window to make a stale handle look live.
+bool GameBattle::CaptureReplay(int frame, bool followingFile, netplay::CheckpointHash* checkpoint) {
+
+	const bool anchor = followingFile && frame >= nextAnchorFrame_ && !InputsIgnored() &&
+	                    game::BattleEffects::EmptyForReplay(View());
+	if (!anchor && !checkpoint) {
+		games_.Saved(frame, ReadTeamResults(extras_.TimeState()));
+		return true;
+	}
+	const int scratch = slotCount_ - 1;
+	const int index = anchor ? nextAnchor_ : scratch;
+	if (!Save(index, frame)) return false;
+	if (anchor) {
+		slots_[static_cast<std::size_t>(index)].clean = true;
+		nextAnchor_ = (index + 1) % scratch;
+		nextAnchorFrame_ = frame + kAnchorSpacing;
+		netplay::Logf(log_, "replay: kept fight state %d", frame);
+	}
+	if (checkpoint) *checkpoint = HashCheckpoint(index);
+	return true;
+}
+
+std::optional<int> GameBattle::ReplaySlot(int target) const {
+	if (target < 0 || target >= held_) return std::nullopt;
+	std::optional<int> best;
+	int newest = -1;
+	for (int i = 0; i < slotCount_; ++i) {
+		const Slot& slot = slots_[static_cast<std::size_t>(i)];
+		if (!slot.saved || !slot.fight || slot.frame > target || slot.frame <= newest) continue;
+		// HUD undo reaches thirty records. The engine invalidates its own keys at a round change.
+		if (recordCount_ - slot.serial >= 30 || (!slot.clean && held_ - slot.frame > game::kRollbackReach)) continue;
+		if (!MementosHold(View(), slot.key)) continue;
+		best = i;
+		newest = slot.frame;
+	}
+	return best;
+}
+
+// FindById resets the native cursor just past the restored record. Entries from a discarded
+// future can still have apparently valid keys, but no longer belong to this replay timeline.
+void GameBattle::BranchReplay(int restoredSlot) {
+	const Slot& source = slots_[static_cast<std::size_t>(restoredSlot)];
+	recordCount_ = source.serial;
+	for (Slot& slot : slots_)
+		if (slot.serial > recordCount_) slot.saved = false;
+	if (source.clean) nextAnchor_ = (restoredSlot + 1) % (slotCount_ - 1);
+	nextAnchorFrame_ = source.frame + (source.clean ? kAnchorSpacing : 1);
+	lastRestorable_ = held_;
 }
 
 bool GameBattle::Load(int slotIndex) {
@@ -291,7 +349,8 @@ bool GameBattle::Load(int slotIndex) {
 	if (!Step(S::Hold, [&] { return MementosHold(s, slot->key); })) return Fail(GameFailure::RingLostFrame);
 	if (const FlowRestore before = Step(S::FlowBefore, [&] { return flow_.BeforeRestore(slotIndex); }); before != FlowRestore::Restored)
 		return Fail(FailureOf(before));
-	Step(S::EffectsBefore, [&] { return modules_.effects.BeforeRestore(static_cast<std::uint32_t>(slot->frame)); });
+	const bool cleanSeek = slot->clean && held_ - slot->frame > game::kRollbackReach;
+	if (!cleanSeek) Step(S::EffectsBefore, [&] { return modules_.effects.BeforeRestore(static_cast<std::uint32_t>(slot->frame)); });
 	const MementoRestore mementos = Step(S::RestoreMementos, [&] {
 		const game::HudUndo::Rewind rewind(modules_.hud, slot->frame);
 		return RestoreMementos(s, slot->key);
@@ -306,7 +365,8 @@ bool GameBattle::Load(int slotIndex) {
 	if (!Step(S::RestoreFlow, [&] { return flow_.Restore(slotIndex); })) return Fail(GameFailure::RequestOnHeap);
 	Step(S::RestoreStream, [&] { sim_.SetStream(slot->stream); });
 	Step(S::RestoreSound, [&] { modules_.sound.Restore(slotIndex, slot->frame); });
-	NoteEffects(Step(S::RestoreEffects, [&] { return modules_.effects.Restore(static_cast<std::uint32_t>(slot->frame)); }));
+	if (cleanSeek) modules_.effects.RestartReplayEffects();
+	else NoteEffects(Step(S::RestoreEffects, [&] { return modules_.effects.Restore(static_cast<std::uint32_t>(slot->frame)); }));
 	sim_.Rewound();
 	held_ = slot->frame;
 	games_.Loaded(held_);

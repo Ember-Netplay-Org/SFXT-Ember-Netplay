@@ -61,7 +61,22 @@ public:
 	}
 	std::optional<StepResult> End(int frame) override
 	{
-		if (s_.FailedByGame() || !s_.SaveForward(frame + 1)) return StepResult::Failed;
+		if (s_.FailedByGame()) return StepResult::Failed;
+		const int next = frame + 1;
+		if (!seat_.driver || seat_.late.frames) {
+			if (!s_.SaveForward(next)) return StepResult::Failed;
+			return std::nullopt;
+		}
+		auto& log = s_.run_.checkpoints;
+		const bool file = seat_.driver->FollowingFile();
+		const bool verify = file && log.Wants(next);
+		CheckpointHash hash;
+		if (!s_.game_.CaptureReplay(next, file, verify ? &hash : nullptr)) {
+			if (!s_.FailedByGame()) s_.Fail(Failure::StateLost, "could not keep the replay frame");
+			return StepResult::Failed;
+		}
+		if (verify) log.Saved(next, hash);
+		s_.run_.timeline.Saved(next);
 		return std::nullopt;
 	}
 	void Poll() override {}
@@ -89,6 +104,19 @@ private:
 	SfxtInput local_;
 	LateInputs inputs_; // over seat_.frames
 };
+
+bool RollbackSession::RestoreReplay(int frame, int slot)
+{
+	const auto* replay = std::get_if<ReplaySeat>(&config_.seat);
+	if (!Running() || !replay || replay->late.frames || frame < 0 || frame >= Frame()) return false;
+	if (!LoadSaved(frame, slot)) return false;
+	const auto before = std::span(replay->frames).first(static_cast<std::size_t>(frame));
+	run_.inputs.RestoreReplay(before);
+	run_.lastInputs = before.empty() ? FrameInputs{} : before.back().inputs;
+	run_.checkpoints.Reset();
+	game_.AfterFrame();
+	return true;
+}
 
 std::unique_ptr<RollbackSession::Role> RollbackSession::ReplayFor(RollbackSession& session, const ReplaySeat& seat)
 {

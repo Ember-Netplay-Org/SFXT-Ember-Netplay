@@ -57,6 +57,15 @@ public:
 	// the state cannot be saved faithfully; StateFailure says why from then on.
 	virtual bool Save(int slot, int frame) = 0;
 
+	// Offline viewer: keep seek points independently of GGPO's rolling window. A practice branch
+	// must not overwrite the recording. Games without retained points only need the current save.
+	virtual bool CaptureReplay(int frame, bool /*followingFile*/, CheckpointHash* checkpoint)
+	{
+		if (!Save(0, frame)) return false;
+		if (checkpoint) *checkpoint = HashCheckpoint(0);
+		return true;
+	}
+
 	// Back to exactly what Save(slot) recorded. False: the restore was refused
 	// before anything was written, or failed after; either way the battle can
 	// no longer follow GGPO's timeline and the session aborts. StateFailure
