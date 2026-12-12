@@ -47,6 +47,13 @@ std::vector<Checkpoint> SampleCheckpoints(int frames)
 	return checkpoints;
 }
 
+// Appends a record's CRC-32, little-endian, over the bytes given, as Record writes it (src/battle/ReplayFile.cxx).
+void WithCrc(std::string& bytes)
+{
+	const std::uint32_t crc = sf4e::replayslots::Crc32(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
+	for (int i = 0; i < 4; ++i) bytes.push_back(static_cast<char>((crc >> (8 * i)) & 0xFF));
+}
+
 Replay Read(std::string_view bytes)
 {
 	Replay replay;
@@ -201,11 +208,46 @@ TEST_CASE("a record of a kind this build does not know is skipped")
 	const std::vector<FrameRecord> frames = SampleFrames(30);
 	// Kind 99, two payload bytes, then its CRC: built by hand as a later build would write it.
 	std::string unknown("\x63\x02\x00\x00\x00\xAB\xCD", 7);
-	const std::uint32_t crc = sf4e::replayslots::Crc32(reinterpret_cast<const std::uint8_t*>(unknown.data()), unknown.size());
-	for (int i = 0; i < 4; ++i) unknown.push_back(static_cast<char>((crc >> (8 * i)) & 0xFF));
+	WithCrc(unknown);
 	const Replay replay = Read(EncodeStart(SampleHeader()) + unknown + EncodeFrames(0, frames) + EncodeEnd({EndKind::Finished, {}}));
 	CHECK(replay.frames.size() == 30);
 	CHECK(replay.stopped.empty());
+}
+
+TEST_CASE("a format-1 file reads: its runs end after the pad words, with no decisions")
+{
+	std::string file = EncodeStart(SampleHeader());
+	file[8] = 1; // Beta 17's format, whose runs carry no decisions byte (ReplayFile.cxx's kOriginalFormat)
+	// A frames record as Beta 17 wrote it, built by hand: kind 3, length 18, first frame 0, one run of two
+	// frames alike, each machine's two pad words little-endian (1 and 2, then 3 and 4), and no decisions byte.
+	std::string record("\x03"              // kind: frames
+					   "\x12\x00\x00\x00"  // length: 18
+					   "\x00\x00\x00\x00"  // first frame: 0
+					   "\x01\x00\x00\x00"  // runs: 1
+					   "\x02\x00"          // count: two frames alike
+					   "\x01\x00\x02\x00"  // machine 1's pads: 1, 2
+					   "\x03\x00\x04\x00", // machine 2's pads: 3, 4
+					   23);
+	WithCrc(record);
+	const Replay replay = Read(file + record);
+	REQUIRE(replay.frames.size() == 2);
+	CHECK(replay.frames[0] == replay.frames[1]);
+	CHECK(replay.frames[0].inputs.machine[0].pad[0] == 1);
+	CHECK(replay.frames[0].inputs.machine[0].pad[1] == 2);
+	CHECK(replay.frames[1].inputs.machine[1].pad[0] == 3);
+	CHECK(replay.frames[1].inputs.machine[1].pad[1] == 4);
+	CHECK(!replay.frames[0].decisions.introSkip);
+	CHECK(replay.frames[0].decisions.rematch == sf4e::rematch::Win::Run);
+	CHECK(replay.stopped.empty());
+	SUBCASE("a valid CRC cannot rescue an incomplete run")
+	{
+		record.resize(record.size() - sizeof(std::uint32_t) - 1); // remove CRC and the last pad byte
+		record[1] = 17;
+		WithCrc(record);
+		const Replay truncated = Read(file + record);
+		CHECK(truncated.frames.empty());
+		CHECK(truncated.stopped.find("frames record") != std::string::npos);
+	}
 }
 
 TEST_CASE("what is not a replay this build reads is refused")
@@ -217,6 +259,9 @@ TEST_CASE("what is not a replay this build reads is refused")
 	file[8] = 4; // a later build's format
 	CHECK(!Decode(file, &replay, &error));
 	CHECK(error.find("format 4") != std::string::npos);
+	file[8] = 2; // a format-2 file carries prompt words, which this build does not read
+	CHECK(!Decode(file, &replay, &error));
+	CHECK(error.find("format 2") != std::string::npos);
 	SUBCASE("this build's format is read")
 	{
 		Replay current;

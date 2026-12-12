@@ -23,9 +23,10 @@ auto ReplayMachines(Inputs& inputs)
 	return std::span(inputs.machine).template first<kReplayMachines>();
 }
 
-// The bytes of a run in a Frames record: u16 count, per machine its two u16 pad words, then the u8 decisions (bit 0 the
-// intro's skip, bits 1-2 the WIN's rematch answer).
-constexpr std::size_t kRunBytes = 2 + kReplayMachines * (2 * 2) + 1;
+// Beta 17 predates intro skip and rematch. Its runs end after the pad words.
+constexpr std::uint32_t kOriginalFormat = static_cast<std::uint32_t>(Format::Pads);
+constexpr std::size_t kOriginalRunBytes = 2 + kReplayMachines * (2 * 2);
+constexpr std::size_t kRunBytes = kOriginalRunBytes + 1; // decisions
 
 constexpr std::uint8_t kIntroSkipBit = 1u << 0;
 constexpr unsigned kRematchShift = 1;
@@ -165,8 +166,9 @@ const char* ReadSession(std::string_view payload, Replay* replay)
 const char* ReadFrames(std::string_view payload, Replay* replay)
 {
 	Reader reader(payload);
+	const auto runBytes = replay->format == Format::Pads ? kOriginalRunBytes : kRunBytes;
 	std::uint32_t first = 0, runs = 0;
-	if (!reader.Get(&first) || !reader.Get(&runs) || runs > kMostRecordBytes / kRunBytes || reader.Left() != runs * kRunBytes)
+	if (!reader.Get(&first) || !reader.Get(&runs) || runs > kMostRecordBytes / runBytes || reader.Left() != runs * runBytes)
 		return "a frames record that does not read";
 	if (first != replay->frames.size()) return "a frames record that does not go on from the one before";
 	for (std::uint32_t run = 0; run < runs; ++run) {
@@ -177,9 +179,11 @@ const char* ReadFrames(std::string_view payload, Replay* replay)
 			reader.Get(&machine.pad[0]);
 			reader.Get(&machine.pad[1]);
 		}
-		std::uint8_t packed = 0;
-		reader.Get(&packed);
-		if (!UnpackDecisions(packed, &frame.decisions)) return "a frames record with a decision this build does not know";
+		if (replay->format == Format::Decisions) {
+			std::uint8_t packed = 0;
+			reader.Get(&packed);
+			if (!UnpackDecisions(packed, &frame.decisions)) return "a frames record with a decision this build does not know";
+		}
 		if (count == 0) return "a frames record with an empty run";
 		if (replay->frames.size() + count > kMostFrames) return "more frames than a replay holds";
 		replay->frames.insert(replay->frames.end(), count, frame);
@@ -361,8 +365,10 @@ bool Decode(std::string_view bytes, Replay* out, std::string* error)
 	if (!reader.Bytes(sizeof(kMagic), &magic) || magic != std::string_view(kMagic, sizeof(kMagic)))
 		return Refuse(error, "not an SFxT Ember replay");
 	if (!reader.Get(&format)) return Refuse(error, "cut short before its format");
-	if (format != kFormat)
-		return Refuse(error, "replay format " + std::to_string(format) + " (this build reads " + std::to_string(kFormat) + ")");
+	if (format != kFormat && format != kOriginalFormat)
+		return Refuse(error, "replay format " + std::to_string(format) + " (this build reads " +
+			std::to_string(kOriginalFormat) + " and " + std::to_string(kFormat) + ")");
+	out->format = static_cast<Format>(format);
 	RawRecord first;
 	if (ReadRecord(reader, &first) != RecordRead::Whole || first.kind != RecordKind::Header)
 		return Refuse(error, "no whole header record");

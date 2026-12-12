@@ -63,6 +63,7 @@ public:
 	struct Played {
 		int frames = 0;
 		std::optional<int> apartFrom;
+		bool failed = false;
 	};
 	std::optional<Played> TakePlayed();
 
@@ -73,12 +74,11 @@ private:
 		sfxt::replay::Replay replay;               // the recording's frames move into seat
 		sfxt::netplay::Seat seat;
 		std::shared_ptr<const sf4e::replaylane::Lanes> lanes;
-		bool restarting = false;
-		std::size_t compared = 0;                  // the battle's checkpoints compared so far
+		enum class Exit { Natural, Restart, Stop, Stalled } exit = Exit::Natural;
+		std::size_t scanned = 0, compared = 0;     // checkpoints consumed; those with a recorded counterpart
 		std::optional<int> apartFrom;              // the first checkpoint that differed (logged once)
 		bool started = false;
 		std::size_t games = 0;                     // the game results taken so far (a battle that went on in place has several)
-		bool stopped = false;                      // the player stopped it (Stop), for the log
 		std::optional<sfxt::battle::Ending> ended; // the battle ended; over once the main menu is back
 	};
 	std::optional<std::string> Launch(const sfxt::game::BattleLaunch& launch);

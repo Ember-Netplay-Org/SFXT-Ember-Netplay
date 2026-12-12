@@ -43,8 +43,9 @@ constexpr char kMagic[8] = {'S', 'F', 'X', 'T', 'R', 'E', 'P', 'L'};
 // Format 3 (SFxT Ember Beta 18): a frame keeps the decisions it played, not the prompt words: the intro's skip and the
 // WIN's rematch answer. A frame the battle ignores is never rolled back, so its word can be GGPO's guess of the other
 // machine's input, while the decisions are the same on both. A format-2 file (prompt words, from before this) is not
-// read.
-constexpr std::uint32_t kFormat = 3;
+// read. The original format 1 has no such decisions and remains readable.
+enum class Format : std::uint32_t { Pads = 1, Decisions = 3 };
+constexpr auto kFormat = static_cast<std::uint32_t>(Format::Decisions);
 constexpr const wchar_t* kExtension = L".sfxtreplay";
 
 // Limits on what a file may hold: two million frames are over nine hours at 60 a second; a record is at most a batch
@@ -122,6 +123,7 @@ struct Replay {
 	// Why the reading stopped before the file's end: a record cut short (the game stopped while writing it), damaged,
 	// or out of order. Empty when every byte was read.
 	std::string stopped;
+	Format format = Format::Decisions;
 };
 
 // The match did not end as a match: no End record (the game or the PC stopped while it was recorded), or one that is

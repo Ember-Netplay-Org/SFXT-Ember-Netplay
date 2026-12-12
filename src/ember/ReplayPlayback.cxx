@@ -91,28 +91,40 @@ void ReplayPlayback::Poll()
 			battle.Leave(sfxt::game::LeaveReason::Aborted);
 		}
 	}
-	if (current.started && !current.restarting && controls_.Verifiable()) Compare(current);
-	if (Stoppable() && controls_.TakeRestore()) {
-		current.restarting = true;
-		battle.Leave(sfxt::game::LeaveReason::ReplayStopped);
+	using Exit = Current::Exit;
+	if (current.started && current.exit != Exit::Restart && controls_.Verifiable()) Compare(current);
+	if (Stoppable()) {
+		if (controls_.TakeRestore()) current.exit = Exit::Restart;
+		else if (controls_.SeekStalled(Session().Frame())) current.exit = Exit::Stalled;
+		if (current.exit != Exit::Natural) battle.Leave(sfxt::game::LeaveReason::ReplayStopped);
 	}
 
 	// A battle may play several games in place; each result is logged at its frame.
 	while (const std::optional<sfxt::battle::GameEvent> event = battle.TakeEvent()) {
-		if (const auto* result = std::get_if<sfxt::battle::BattleResult>(&*event))
-			sfxt::Log("replay: %s: game %zu result at frame %d: winner side %d, rounds %d-%d", current.name.c_str(),
-			          ++current.games, result->stateFrame, result->winnerSide + 1, result->roundsWon[0], result->roundsWon[1]);
+		const auto* result = std::get_if<sfxt::battle::BattleResult>(&*event);
+		if (!result || !controls_.FollowingFile()) continue;
+		const auto index = current.games++;
+		sfxt::Log("replay: %s: game %zu result at frame %d: winner side %d, rounds %d-%d", current.name.c_str(),
+		          index + 1, result->stateFrame, result->winnerSide + 1, result->roundsWon[0], result->roundsWon[1]);
+		if (index < current.replay.games.size()) {
+			const auto& expected = current.replay.games[index];
+			const bool match = result->stateFrame == expected.stateFrame && result->winnerSide == expected.winnerSide &&
+			                   result->roundsWon[0] == expected.roundsWon[0] && result->roundsWon[1] == expected.roundsWon[1];
+			sfxt::Log("replay: game %zu result %s the recording", index + 1, match ? "matches" : "differs from");
+			if (!match && !current.apartFrom) current.apartFrom = result->stateFrame;
+		}
 	}
 	if (const std::optional<sfxt::battle::Ending> ending = battle.TakeEnding()) current.ended = ending;
 	// Over once the main menu is back, or at once for a battle that never loaded.
 	if (current.ended && (sfxt::game::CurrentScreen() == sfxt::game::Screen::MainMenu || !current.started)) {
-		if (current.restarting) {
+		if (current.exit == Exit::Restart) {
 			if (auto error = Launch(current.replay.header.launch)) {
 				sfxt::Log("replay: restart failed: %s", error->c_str());
 			} else {
-				current.started = current.restarting = false;
+				current.started = false;
+				current.exit = Exit::Natural;
 				current.ended.reset();
-				current.compared = current.games = 0;
+				current.scanned = current.compared = current.games = 0;
 				return;
 			}
 		}
@@ -129,7 +141,7 @@ void ReplayPlayback::PollControls()
 
 bool ReplayPlayback::Stoppable() const
 {
-	if (!playing_ || !playing_->started || playing_->ended) return false;
+	if (!playing_ || !playing_->started || playing_->ended || playing_->exit != Current::Exit::Natural) return false;
 	switch (battle_->Phase()) {
 	case BattlePhase::Loaded:
 	case BattlePhase::Synchronizing:
@@ -145,7 +157,7 @@ bool ReplayPlayback::Stoppable() const
 void ReplayPlayback::Stop()
 {
 	if (!Stoppable()) return;
-	playing_->stopped = true;
+	playing_->exit = Current::Exit::Stop;
 	sfxt::Log("replay: %s: stopped by the player at frame %d", playing_->name.c_str(), battle_->Session().Frame());
 	battle_->Leave(sfxt::game::LeaveReason::ReplayStopped);
 }
@@ -154,11 +166,13 @@ void ReplayPlayback::Compare(Current& current) const
 {
 	const std::span<const sfxt::netplay::Checkpoint> played = battle_->Checkpoints();
 	const std::vector<sfxt::netplay::Checkpoint>& recorded = current.replay.checkpoints;
-	for (; current.compared < played.size(); ++current.compared) {
-		const sfxt::netplay::Checkpoint& checkpoint = played[current.compared];
+	for (; current.scanned < played.size(); ++current.scanned) {
+		const sfxt::netplay::Checkpoint& checkpoint = played[current.scanned];
 		const auto same = std::lower_bound(recorded.begin(), recorded.end(), checkpoint.frame,
 		                                   [](const sfxt::netplay::Checkpoint& c, int frame) { return c.frame < frame; });
-		if (current.apartFrom || same == recorded.end() || same->frame != checkpoint.frame || same->hash == checkpoint.hash) continue;
+		if (same == recorded.end() || same->frame != checkpoint.frame) continue;
+		++current.compared;
+		if (current.apartFrom || same->hash == checkpoint.hash) continue;
 		current.apartFrom = checkpoint.frame;
 		sfxt::Log("replay: %s plays apart from its recording from checkpoint %d (%016llx here, %016llx recorded)", current.name.c_str(),
 		          checkpoint.frame, static_cast<unsigned long long>(checkpoint.hash), static_cast<unsigned long long>(same->hash));
@@ -168,10 +182,13 @@ void ReplayPlayback::Compare(Current& current) const
 ReplayPlayback::Played ReplayPlayback::Finish(const Current& current, const sfxt::battle::Ending& ending)
 {
 	sfxt::game::DisarmLaunch();
-	const Played played{battle_->Session().Frame(), current.apartFrom};
+	// A successful restart continues the same playback and never reaches Finish.
+	const bool failed = current.exit == Current::Exit::Restart || current.exit == Current::Exit::Stalled ||
+	                    !ending.sessionStarted || ending.kind == sfxt::battle::Ending::Kind::Failed;
+	const Played played{battle_->Session().Frame(), current.apartFrom, failed};
 	sfxt::Log("replay: %s played to frame %d (%s%s, %zu checkpoints compared%s)", current.name.c_str(), played.frames,
-	          sfxt::battle::Name(ending.kind), current.stopped ? ", stopped by the player" : "", current.compared,
-	          current.apartFrom ? ", apart from its recording" : ", all as recorded");
+	          sfxt::battle::Name(ending.kind), current.exit == Current::Exit::Stop ? ", stopped by the player" : "", current.compared,
+	          current.apartFrom ? ", verification differed" : current.compared ? ", compared checkpoints match" : "");
 	return played;
 }
 

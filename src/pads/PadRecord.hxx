@@ -20,8 +20,7 @@ struct PadSeen {
 	uint16_t buttons = 0;
 	uint8_t stick = 0;
 	bool leftTrigger = false, rightTrigger = false;
-	// Anything held: a button or a direction.
-	bool Held() const { return buttons != 0 || stick != 0; }
+	bool Held() const { return buttons != 0 || stick != 0 || leftTrigger || rightTrigger; }
 };
 
 // The game's read of `slot` (its XInputGetState): `pad` when it answered, nothing when the slot is empty.

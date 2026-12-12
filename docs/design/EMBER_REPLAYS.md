@@ -46,6 +46,9 @@ the battle had.
 ## 2. The file
 
 `src/battle/ReplayFile.hxx` is the format's one owner. Extension `.sfxtreplay`; little-endian.
+Writers use format 3. The reader also accepts Beta 17's format 1, whose runs end after the pad words:
+the intro plays and no rematch decision is made. Format 2's experimental prompt words are not decisions
+and cannot be replayed reliably. The copy checks below apply to both supported formats.
 
 ```
 "SFXTREPL"   magic, 8 bytes
@@ -77,8 +80,7 @@ Player names are in the Session record only, never in the file name.
 is not `Finished` (the other machine left, the state could not be kept, the recording lost frames). Such a replay is
 listed with an "ended early" mark and plays to where its frames stop.
 
-A file with a header and no frame is what a game that died while loading the battle leaves: it still names the launch
-that killed it, which a playback can re-run (section 5).
+A file with a header but no frames still identifies the launch that failed, but cannot be played (section 5).
 
 Sizes: a 99-second three-round match is about 20,000 frames; with held buttons and the frames whose inputs are ignored
 as runs it is a few tens of kilobytes.
@@ -249,7 +251,8 @@ frames late rolls back and still meets every checkpoint, result and ending. `rep
   started and `returns` one ended; `SfxtShell` closes Ember's menu on the first and opens it on Replays on the second,
   as SF4 Ember's overlay does around the battle log. A replay that played apart from its recording says so in the
   notice.
-- View, Start or Esc opens Replay controls without discarding the current speed or pause. Select Stop watching
+- View, Start or Esc opens Replay controls without discarding the current speed or pause. Click the timeline
+  to land paused. Failed starts and failed sessions return a notice. Select Stop watching
   to leave. During takeover View is reserved for Retry and Back. The shell returns to Replays after the battle.
 - The input log treats the recording as one continuous stream because the file does not store round boundaries.
   The frame meter measures the running fighters, never a paused frame twice.
@@ -262,8 +265,8 @@ frames late rolls back and still meets every checkpoint, result and ending. `rep
 - Old files are never pruned automatically (the player's Keep and delete are the screen's).
 
 Tests: `SfxtShell` (`tests/ember/SfxtReplaysTests.cxx`): entries of whole, cut and torn files; the listing's order,
-marks and re-reads; Import's copies and refusals; the product's replay files; when Stop watching acts, and an ask
-taken once and only for the session it was asked under. `SfxtNetplayBattle_replay` for the battle stopped mid-replay.
+marks and re-reads; Import's copies and refusals; the product's replay files; menu pause, transport, seeking and
+takeover. `SfxtNetplayBattle_replay` for the battle stopped mid-replay.
 `SfxtCrashNote` for the crash note. The library's `ReplayScreenText` for the tag.
 
 ## Owners
@@ -278,6 +281,7 @@ taken once and only for the session it was asked under. `SfxtNetplayBattle_repla
 | `src/ember/ReplayRecording` | a room match's file in the data folder, its writer thread, its log lines | game (writes on its thread) |
 | `src/ember/ReplayPlayback` | one replay played again: the file read and checked, its launch, its session, the comparison | game |
 | `src/ember/ReplayFolder` | the replays folder: bounded reads, each file's entry, the listing and its cache, Keep marks, Import | lister thread / game |
-| `src/ember/SfxtReplays` | the library's Replays service: the lister thread, Watch and its status, the published playback and Stop watching's asks, the rest delegated | game; listing and asks any thread |
+| `src/ember/SfxtReplays` | the library's Replays service: the lister thread, Watch and its status, the published playback | game; listing and input detail requests any thread |
+| `src/ember/ReplayLayer`, `ReplayControls` | the controls menu and dock; replay cadence, seeking and takeover | game |
 | `src/sfxt/CrashNote` | the open replay's path for the crash record's last line | game writes, crash handler reads |
 | `src/ember/RoomBattle` | when each step of the recording happens; the playback beside the room's matches | game |

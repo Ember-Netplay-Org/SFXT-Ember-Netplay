@@ -94,20 +94,25 @@ void ConfigureMeter(training::FrameMeter& meter, const training::MeterOptions& o
 	meter.SetProximityGuard(options.proximityGuard);
 }
 
-// A paused frame is not a new sample. A seek or a fresh playback starts a new history.
-class ReplayMeter {
+// Takeover needs facing even without the optional meter. Read the fighters once per new replay frame.
+class ReplayObservation {
 public:
-	explicit ReplayMeter(const game::BattleAddresses& addresses) : reader_(addresses) {}
+	explicit ReplayObservation(const game::BattleAddresses& addresses) : reader_(addresses) {}
 	void Update(void* system, ReplayPlayback& playback)
 	{
 		auto& controls = playback.Controls();
-		const auto& view = controls.View();
 		const int frame = playback.Session().Frame();
-		if (frame == last_ || !frame) return;
-		last_ = frame;
+		if (!frame || frame == last_) return;
 		const auto fighters = reader_.Read(system);
 		controls.Facing(fighters.sides[0].facingLeft);
-		if (!view.meter) return;
+		last_ = frame;
+		if (!controls.View().meter) return;
+		// A seek, or re-enabling the meter after a gap, starts a fresh measurement.
+		if (frame != measured_ + 1) {
+			meter_ = {};
+			feed_ = {};
+		}
+		measured_ = frame;
 		ConfigureMeter(meter_, sf4e::ui::TrainingMeterOptions());
 		auto samples = feed_.Feed(fighters);
 		const auto& inputs = playback.Session().LastInputs();
@@ -120,7 +125,7 @@ private:
 	game::FighterReader reader_;
 	training::FrameMeter meter_;
 	MeterFeed feed_;
-	int last_ = 0;
+	int last_ = 0, measured_ = 0;
 };
 
 // One Training battle, including the lab and its dummy.
@@ -167,7 +172,7 @@ private:
 struct Followed {
 	const game::BattleAddresses* addresses = nullptr;
 	std::unique_ptr<TrainingBattle> battle;
-	std::optional<ReplayMeter> replay;
+	std::optional<ReplayObservation> replay;
 };
 Followed s_followed;
 
@@ -175,8 +180,7 @@ Followed s_followed;
 // under the game's pause menu is a held one.
 void AfterUpdate(void* system) {
 	auto& playback = RoomBattles().Playback();
-	const auto& view = playback.Controls().View();
-	if (playback.Stoppable() && !view.seek.seeking && (view.meter || !view.FileInputs())) {
+	if (playback.Stoppable()) {
 		if (!s_followed.replay) s_followed.replay.emplace(*s_followed.addresses);
 		s_followed.replay->Update(system, playback);
 	} else {
@@ -225,7 +229,7 @@ void DrawReplayMeter()
 	const auto options = sf4e::ui::TrainingMeterOptions();
 	const float scale = sf4e::ui::FrameMeterHudScale(options.size);
 	const auto* viewport = ImGui::GetMainViewport();
-	const float bottom = viewport->Pos.y + viewport->Size.y * sf4e::ui::TrainingMeterBottom();
+	const float bottom = viewport->Pos.y + viewport->Size.y * (std::min)(.92f, sf4e::ui::TrainingMeterBottom());
 	sf4e::ui::DrawFrameMeterWindow(s_followed.replay->View(), scale, sf4e::ui::TrainingMeterWidth(scale), bottom, options);
 }
 

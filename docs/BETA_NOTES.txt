@@ -7,6 +7,8 @@ New in Beta 24
 - Fighter select: after choosing your partner, adjust your team in the larger pane on the right.
   Select a fighter's portrait there to change that fighter. Back leaves the board with your changes saved.
 - Replays: View, Start or Esc opens Replay controls. Back returns to the replay. Choose Stop watching to leave.
+  Click the timeline to pause at a frame. Use the menu to step, jump, change speed or practise either side.
+  Beta 17 recordings are readable again. Older recordings can play differently; verification reports the first mismatch.
   RB / F1 pauses or plays, RT / F2 steps, LB cycles speed (F3 slower, F4 faster). LT / F9 toggles inputs;
   F5 toggles the frame meter. Watch with meter starts with it on. Recorded names follow Show match HUD.
 - X / comma steps back, Left and Right jump five seconds, Down / Home restarts, Up / L marks a loop's start,

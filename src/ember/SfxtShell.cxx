@@ -306,7 +306,8 @@ bool HoldsMenuPads()
 	if (device.type == input::PadXInput) {
 		xinput = pad.physical;
 		static input::StartPress start;
-		const bool allowed = input::ControllerOpensMenu(snapshot->menuContext) && snapshot->inputCapture == input::Capture::Idle;
+		const bool allowed = !snapshot->replays.playback.playback && input::ControllerOpensMenu(snapshot->menuContext) &&
+		                     snapshot->inputCapture == input::Capture::Idle;
 		if (start.Update(allowed, pad.physical) && (overlay::GameWindowFocused() || s_menuPads.StartOpens()))
 			s_menuPads.Request(sf4e::ui::MenuPads::Kind::Controls);
 	}

@@ -250,10 +250,14 @@ void Recording()
 	Record(2, &triggers);
 	CHECK(!LastSeen(2).leftTrigger);
 	CHECK(LastSeen(2).rightTrigger);
+	Record(3, &triggers);
+	CHECK_EQ(PressedLast(), 3);
+	Record(2, &idle);
 	triggers.bLeftTrigger = 255;
 	triggers.bRightTrigger = 0;
 	Record(2, &triggers);
 	CHECK(LastSeen(2).leftTrigger);
+	CHECK_EQ(PressedLast(), 2);
 	CHECK(!LastSeen(2).rightTrigger);
 	Record(2, nullptr);
 	CHECK(!LastSeen(2).leftTrigger);

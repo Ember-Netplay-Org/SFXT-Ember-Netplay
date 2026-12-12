@@ -175,8 +175,11 @@ public:
 		status_.step = Step::Idle;
 		++status_.returns;
 
-		if (const std::optional<ReplayPlayback::Played> played = RoomBattles().Playback().TakePlayed(); played && played->apartFrom)
-			Say("This replay did not play as it was recorded, from frame " + std::to_string(*played->apartFrom) + " on.", true);
+		if (const auto played = RoomBattles().Playback().TakePlayed()) {
+			if (played->failed) Say("Playback could not continue. Try another replay or reopen this recording.", true);
+			else if (played->apartFrom) Say("Replay verification differed at frame " + std::to_string(*played->apartFrom) +
+			                                ". Older versions may use different checks.", true);
+		}
 		WantListing(); // a replay that was playing as it was recorded may have ended since
 	}
 

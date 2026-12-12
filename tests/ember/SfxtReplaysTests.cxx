@@ -202,6 +202,26 @@ TEST_CASE("the pause menu freezes a playing replay's frames; release resumes the
 	CHECK(c.Frames(100, true) == 0);
 }
 
+TEST_CASE("menu frame selection closes the menu and holds the chosen frame")
+{
+	sfxte::ReplayControls c;
+	c.Start(1, 200, {true, true, true, true, true}, false);
+	c.Publish(100, true);
+	c.ToggleMenu();
+	SUBCASE("timeline clicks clamp at the last playable frame") {
+		c.SeekTo(200);
+		CHECK(!c.Menu());
+		CHECK(c.Frames(196, true) == 3);
+		CHECK(c.Frames(199, true) == 0);
+	}
+	SUBCASE("stepping from the menu advances even if the replay was playing") {
+		c.Apply(sf4e::replaytransport::Command::Step, sf4e::replaytransport::Device::Keyboard);
+		c.ToggleMenu();
+		CHECK(c.Frames(100, true) == 1);
+		CHECK(c.Frames(101, true) == 0);
+	}
+}
+
 TEST_CASE("a forward seek lands exactly on its target without running past it; a step back lands paused and its restore is taken once")
 {
 	sfxte::ReplayControls c;
@@ -267,6 +287,23 @@ TEST_CASE("P2's takeover plays the local pad for P2 and leaves P1's recorded; Re
 	c.Drive(again, local);
 	CHECK(again.inputs.machine[1].pad[0] == 0x400); // the local pad still plays P2's side
 	CHECK(again.inputs.machine[0].pad[0] == 0x200); // P1's recorded word stands
+}
+
+TEST_CASE("a paused A-B loop holds B for inspection until play resumes")
+{
+	using namespace sf4e::replaytransport;
+	sfxte::ReplayControls c;
+	c.Start(1, 200, {true, true, true, true, true}, false);
+	c.Publish(20, true);
+	c.Apply(Command::Loop, Device::Keyboard);
+	c.Publish(40, true);
+	c.Apply(Command::TogglePause, Device::Keyboard);
+	c.Apply(Command::Loop, Device::Keyboard);
+	CHECK(c.Frames(40, true) == 0);
+	CHECK(!c.TakeRestore());
+	c.Apply(Command::TogglePause, Device::Keyboard);
+	CHECK(c.Frames(40, true) == 0);
+	CHECK(c.TakeRestore());
 }
 
 TEST_CASE("RecordedInputs coalesces a replay's frames into runs of the same inputs")

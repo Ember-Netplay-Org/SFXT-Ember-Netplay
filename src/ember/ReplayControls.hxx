@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/ReplayInputs.hxx"
 #include "common/ReplayTransport.hxx"
 #include "netplay/SessionSeat.hxx"
 
@@ -26,9 +27,12 @@ public:
 
 	const sf4e::replaytransport::View& View() const { return view_; }
 	bool Menu() const { return menu_; }
+	bool Paused() const { return clock_.Paused(); }
+	bool CanTakeover() const { return view_.offer.takeover && !seek_.Seeking() && (take_.Taken() || fight_); }
 	bool FollowingFile() const { return !take_.Taken() || seek_.Seeking(); }
 	void Facing(bool p1FacesLeft) { p1FacesLeft_ = p1FacesLeft; }
 	bool TakeRestore() { return seek_.TakeRestore(); }
+	bool SeekStalled(int frame) { return !menu_ && !seek_.Progress(frame); }
 	bool Verifiable() const { return !take_.Taken() && !seek_.Seeking(); }
 
 	void Publish(int position, bool armed)
@@ -50,6 +54,17 @@ public:
 		++view_.taken;
 	}
 
+	// A click lands paused so the selected frame remains visible after the menu closes.
+	void SeekTo(int target)
+	{
+		if (!menu_ || !view_.offer.seek || take_.Taken()) return;
+		const int cursor = static_cast<int>(view_.cursor);
+		const auto order = seek_.To(target, cursor, {0, static_cast<int>(view_.seek.last)});
+		clock_.Pause();
+		if (order.made) seek_.Begin(order.target, cursor);
+		ToggleMenu();
+	}
+
 	void Apply(Command command, sf4e::replaytransport::Device device)
 	{
 		using namespace sf4e::replaytransport;
@@ -59,7 +74,10 @@ public:
 		const int position = static_cast<int>(view_.cursor);
 		switch (KindOf(command)) {
 		case Kind::Transport:
-			if (!take_.Taken()) clock_.Apply(command);
+			if (!take_.Taken()) {
+				if (menu_ && command == Command::Step) clock_.Pause();
+				clock_.Apply(command);
+			}
 			break;
 		case Kind::Layer:
 			if (command == Command::Inputs) view_.lanes = !view_.lanes;
@@ -84,8 +102,10 @@ public:
 		fight_ = fight;
 		if (menu_) return 0;
 		if (seek_.Reached(cursor)) seek_.Land();
-		const auto wrap = seek_.Wrap(cursor);
-		if (wrap.made) seek_.Begin(wrap.target, cursor);
+		if (!clock_.Paused()) {
+			const auto wrap = seek_.Wrap(cursor);
+			if (wrap.made) seek_.Begin(wrap.target, cursor);
+		}
 		if (seek_.Seeking()) {
 			// Never run beyond a landing. A negative distance waits for Poll to start the new battle.
 			return std::clamp(seek_.Target() - cursor, 0, static_cast<int>(sf4e::replaytransport::kMostSeekFrames));
@@ -105,7 +125,8 @@ public:
 		inputs[plan.side].pad[0] = local.pad[0];
 		auto& other = inputs[1 - plan.side].pad[0];
 		const bool otherOnRight = (plan.side == 0) != p1FacesLeft_;
-		other = static_cast<std::uint16_t>(sf4e::takeover::OtherWord(plan.other, other, otherOnRight, {4, 8, 2}));
+		namespace bits = sf4e::replayinputs;
+		other = static_cast<std::uint16_t>(sf4e::takeover::OtherWord(plan.other, other, otherOnRight, {bits::Left, bits::Right, bits::Down}));
 		record.decisions = {};
 	}
 
