@@ -216,6 +216,9 @@ OFFSET(criPlayer, startMs, 0x0, 0x48)
 // HUD cockpit (kBuilds): the undo of the newest n history entries, the cockpit's and the bars' (HudUndo.hxx).
 CODE(hud, cancelSwaps, 0xBB9940, 0xBB4D20, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 84 00 00 00 A1")
 CODE(hud, cancelEvents, 0xBB8110, 0xBB34F0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC E0 00")
+// Announce's shared movie wrapper and the pending-update consumer used by the GFx manager.
+DATA(hud, announceMovie, 0x13344C8, 0x132E298)
+CODE(hud, advanceAnnounce, 0x5BF300, 0x5BF0D0, "55 8B EC 83 EC 3C 53 8B 1D ?? ?? ?? ?? 56 8B 35 ?? ?? ?? ?? 33 C0 89 75")
 
 // Patches: itemActorCtor is kBuilds. saveRequest is ADDRESSES.md rank.save (SaveDataControllerImplWin32::vf6; the design
 // names kBuilds, which has no such field). suspendStateUpdate is Projectile::Detail::SuspendState vf6 (ROLLBACK_STABILITY.md

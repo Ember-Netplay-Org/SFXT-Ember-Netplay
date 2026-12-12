@@ -1,4 +1,5 @@
 #include "HudUndo.hxx"
+#include "MementoStore.hxx"
 
 #include <cassert>
 
@@ -54,13 +55,37 @@ void HudUndo::Saved(int frame) {
 		oldest_ = (oldest_ + 1) % kKept;
 		--kept_;
 	}
-	FrameAt(kept_++) = frame;
+	frames_[Index(kept_++)] = frame;
+}
+
+bool HudUndo::HasPending(int frame) const {
+	return count_ && kept_ && frames_[Index(kept_ - 1)] != frame;
+}
+
+void HudUndo::CommitPending(const BattleSystem& system, int frame) {
+	if (!HasPending(frame)) return;
+	if (void* cockpit = system.Find(system.Addresses().objects.hudCockpit)) {
+		RecordObject(cockpit, FrameKeyAfterUpdate(static_cast<std::uint32_t>(frame), system.SpawnClock()));
+		Saved(frame);
+	}
+}
+
+int HudUndo::LastSave(int frame) const {
+	for (int at = kept_ - 1; at >= 0; --at)
+		if (frames_[Index(at)] == frame) return at;
+	return -1;
+}
+
+bool HudUndo::CanRewind(int frame, int current) const {
+	constexpr int kHistory = 30;
+	const int at = LastSave(frame);
+	const int pending = HasPending(current) ? 1 : 0;
+	return at >= 0 && kept_ - at + pending <= kHistory;
 }
 
 HudUndo::Rewind::Rewind(HudUndo& hud, int frame) : hud_(hud) {
 	if (!hud_.count_) return;
-	int at = hud_.kept_ - 1;
-	while (at >= 0 && hud_.FrameAt(at) != frame) --at;
+	const int at = hud_.LastSave(frame);
 	assert(at >= 0 && "HudUndo: a load of a frame the timeline does not hold");
 	if (at < 0) return;
 	hud_.count_ = hud_.kept_ - 1 - at;

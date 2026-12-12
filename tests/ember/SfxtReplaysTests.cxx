@@ -253,6 +253,43 @@ TEST_CASE("a forward seek lands exactly on its target without running past it; a
 	CHECK(c.Frames(399, true) == 0); // it lands paused
 }
 
+TEST_CASE("replay lanes keep playable neutral frames but not the intro or the previous fight")
+{
+	sfxte::replays::FightHistory history;
+	for (unsigned frame : {4u, 5u, 6u, 7u, 10u, 11u, 12u}) history.Played(frame);
+	history.Played(5); // rewind into the first fight
+	CHECK(history.First(4) == 4);
+	CHECK(history.First(8) == 4);
+	CHECK(history.First(9) == 9);
+	CHECK(history.First(6) == 4);
+	CHECK(history.First(13) == 10);
+
+	using namespace sf4e::replaylane;
+	using sf4e::replayinputs::LP;
+	Lanes lanes;
+	lanes.rounds[0].push_back({{0, 7, LP}, {7, 5, 0}, {12, 1, LP}});
+	Row rows[kRows];
+	CHECK(Rows(lanes, 0, 0, 8, rows, kRows, history.First(9)) == 0);
+	REQUIRE(Rows(lanes, 0, 0, 12, rows, kRows, history.First(13)) == 2);
+	CHECK(rows[0].frames == 1);
+	CHECK(rows[1].frames == 2);
+}
+
+TEST_CASE("menu seeking keeps the standard opponent button without stealing the D-pad")
+{
+	using namespace sf4e::replaytransport;
+	sfxte::ReplayControls c;
+	c.Start(1, 2000, {true, true, true, true, true}, false);
+	const auto& offer = c.View().offer;
+	CHECK(offer.seek);
+	ReplayPad pad;
+	Command commands[kMostPadCommands];
+	pad.Reset(0);
+	REQUIRE(pad.Sample(sf4e::input::xinput::DPadUp, 1., PadMode::Transport, offer, commands) == 1);
+	CHECK(commands[0] == Command::TakeoverOther);
+	CHECK(pad.Sample(sf4e::input::xinput::DPadDown, 2., PadMode::Transport, offer, commands) == 0);
+}
+
 TEST_CASE("P2's takeover plays the local pad for P2 and leaves P1's recorded; Retry restores from the anchor")
 {
 	sfxte::ReplayControls c;

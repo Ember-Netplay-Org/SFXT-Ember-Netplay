@@ -75,6 +75,7 @@ public:
 
 	SaveResult Save(std::uint32_t frame);
 	RestoreResult Restore(std::uint32_t frame);
+	void ForgetSaves();
 	// A new battle: forgets every saved frame and the counts.
 	void Reset();
 	const TraceStateStats& Stats() const { return stats_; }

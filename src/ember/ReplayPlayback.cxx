@@ -146,7 +146,11 @@ void ReplayPlayback::Poll()
 
 void ReplayPlayback::PollControls()
 {
-	if (playing_) controls_.Publish(playing_->started ? Session().Frame() : 0, Stoppable());
+	if (!playing_) return;
+	const bool armed = Stoppable();
+	// The recorded stream is continuous, but the strip names the game's current round.
+	const int round = armed && battle_->Phase() == BattlePhase::Running ? battle_->Round().value_or(1) - 1 : 0;
+	controls_.Publish(playing_->started ? Session().Frame() : 0, armed, round);
 }
 
 bool ReplayPlayback::Stoppable() const

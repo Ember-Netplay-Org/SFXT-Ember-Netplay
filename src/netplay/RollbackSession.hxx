@@ -184,8 +184,8 @@ public:
 	// Open: live, draining, or failing until the GGPO call on the stack returns.
 	bool Live() const { return life_ != Life::Closed; }
 	bool Running() const { return Live() && run_.gate.phase == sf4e::gate::PHASE_RUNNING; }
-	// An offline replay has no remote confirmations. Restore the checked game slot and its file cursor together.
-	bool RestoreReplay(int frame, int slot);
+	// Restore the latest eligible state at or before target together with its file cursor.
+	std::optional<int> RestoreReplay(int target);
 	bool Failed() const { return run_.failure != Failure::None; }
 	Failure GetFailure() const { return run_.failure; }
 	std::string_view FailureReason() const { return run_.failureReason; }
@@ -341,6 +341,7 @@ private:
 	bool LoadForward(int frame);
 	// What every load shares: state `frame` from save slot `slot`, counted as a rollback (stats, window, HUD).
 	bool LoadSaved(int frame, int slot);
+	void NoteLoad(int depth);
 	// A frame replayed after a rollback, counted (stats, HUD).
 	void Resimulated();
 	// ggpo_idle(0); false when a failure latched inside it closed the session.

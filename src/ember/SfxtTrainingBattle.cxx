@@ -2,13 +2,9 @@
 #include "ember/SfxtTrainingBattle.hxx"
 
 #include "ember/SfxtHitboxes.hxx"
-#include "ember/RoomBattle.hxx"
-#include "ember/ReplayInputs.hxx"
-#include "ui/FrameMeterWindow.hxx"
 #include "ember/SfxtMeterSample.hxx"
 #include "ember/SfxtTrainingLab.hxx"
 
-#include "game/BattleDriver.hxx"
 #include "game/TrainingMode.hxx"
 #include "game/TrainingPads.hxx"
 #include "sfxt/Sfxt.hxx"
@@ -21,9 +17,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
-#include <variant>
 
 namespace sfxte {
 
@@ -87,47 +81,6 @@ void MeterLog::Note(const training::MeterView& view, const game::FighterFrames& 
 	measured_ = reading.valid;
 }
 
-void ConfigureMeter(training::FrameMeter& meter, const training::MeterOptions& options)
-{
-	meter.SetHistory(static_cast<std::size_t>(options.history));
-	meter.SetContinuous(options.continuous);
-	meter.SetProximityGuard(options.proximityGuard);
-}
-
-// Takeover needs facing even without the optional meter. Read the fighters once per new replay frame.
-class ReplayObservation {
-public:
-	explicit ReplayObservation(const game::BattleAddresses& addresses) : reader_(addresses) {}
-	void Update(void* system, ReplayPlayback& playback)
-	{
-		auto& controls = playback.Controls();
-		const int frame = playback.Session().Frame();
-		if (!frame || frame == last_) return;
-		const auto fighters = reader_.Read(system);
-		controls.Facing(fighters.sides[0].facingLeft);
-		last_ = frame;
-		if (!controls.View().meter) return;
-		// A seek, or re-enabling the meter after a gap, starts a fresh measurement.
-		if (frame != measured_ + 1) {
-			meter_ = {};
-			feed_ = {};
-		}
-		measured_ = frame;
-		ConfigureMeter(meter_, sf4e::ui::TrainingMeterOptions());
-		auto samples = feed_.Feed(fighters);
-		const auto& inputs = playback.Session().LastInputs();
-		for (int side = 0; side < 2; ++side)
-			samples[side].input = sf4e::replayinputs::PadWord(replays::ReplayButtons(inputs.machine[side].pad[0]));
-		meter_.Observe(frame, samples);
-	}
-	const training::MeterView& View() const { return meter_.View(); }
-private:
-	game::FighterReader reader_;
-	training::FrameMeter meter_;
-	MeterFeed feed_;
-	int last_ = 0, measured_ = 0;
-};
-
 // One Training battle, including the lab and its dummy.
 class TrainingBattle {
 public:
@@ -169,72 +122,40 @@ private:
 	TrainingLab lab_;
 };
 
-struct Followed {
-	const game::BattleAddresses* addresses = nullptr;
-	std::unique_ptr<TrainingBattle> battle;
-	std::optional<ReplayObservation> replay;
-};
-Followed s_followed;
-
-// After every battle update (game::SetUpdateWatch): the Training battle that runs, made when a new one is seen; an update
-// under the game's pause menu is a held one.
-void AfterUpdate(void* system) {
-	auto& playback = RoomBattles().Playback();
-	if (playback.Stoppable()) {
-		if (!s_followed.replay) s_followed.replay.emplace(*s_followed.addresses);
-		s_followed.replay->Update(system, playback);
-	} else {
-		s_followed.replay.reset();
-	}
-	const game::TrainingFollow::View now = game::TrainingNow();
-	if (!now.running) {
-		if (s_followed.battle) s_followed.battle->Leave();
-		s_followed.battle.reset();
-		return;
-	}
-	if (!s_followed.battle || s_followed.battle->Generation() != now.generation) {
-		if (s_followed.battle) s_followed.battle->Drop();
-		s_followed.battle = std::make_unique<TrainingBattle>(now.generation, *s_followed.addresses);
-		sfxt::Log("frame meter: Training battle %llu followed", static_cast<unsigned long long>(now.generation));
-	}
-	if (now.menuOpen) s_followed.battle->Held();
-	else s_followed.battle->AfterUpdate(system);
-}
+std::unique_ptr<TrainingBattle> s_training;
 
 // Each frame's pad words of an offline battle (game::TrainingPads): the followed battle's, while it runs and the game's
 // pause menu is closed.
 void OnPads(game::PadWords& words) {
 	const game::TrainingFollow::View now = game::TrainingNow();
-	if (s_followed.battle && now.running && !now.menuOpen && s_followed.battle->Generation() == now.generation)
-		s_followed.battle->OnPads(words);
+	if (s_training && now.running && !now.menuOpen && s_training->Generation() == now.generation)
+		s_training->OnPads(words);
 }
 
 } // namespace
 
 void InstallTrainingBattle() {
-	const game::DetectResult& build = game::RunningExe();
-	const auto* exe = std::get_if<game::ExeBuild>(&build);
-	if (!exe) {
-		sfxt::Log("training battle: not followed (%s)", game::Describe(std::get<game::DetectError>(build)));
-		return;
-	}
-	s_followed.addresses = game::BattleAddressesFor(*exe);
-	game::SetUpdateWatch(&AfterUpdate);
 	game::SetPadsOwner(&OnPads);
 }
 
-void DrawReplayMeter()
-{
-	if (!s_followed.replay) return;
-	const auto options = sf4e::ui::TrainingMeterOptions();
-	const float scale = sf4e::ui::FrameMeterHudScale(options.size);
-	const auto* viewport = ImGui::GetMainViewport();
-	const float bottom = viewport->Pos.y + viewport->Size.y * (std::min)(.92f, sf4e::ui::TrainingMeterBottom());
-	sf4e::ui::DrawFrameMeterWindow(s_followed.replay->View(), scale, sf4e::ui::TrainingMeterWidth(scale), bottom, options);
+void ObserveTraining(void* system, const sfxt::game::BattleAddresses& addresses) {
+	const game::TrainingFollow::View now = game::TrainingNow();
+	if (!now.running) {
+		if (s_training) s_training->Leave();
+		s_training.reset();
+		return;
+	}
+	if (!s_training || s_training->Generation() != now.generation) {
+		if (s_training) s_training->Drop();
+		s_training = std::make_unique<TrainingBattle>(now.generation, addresses);
+		sfxt::Log("frame meter: Training battle %llu followed", static_cast<unsigned long long>(now.generation));
+	}
+	if (now.menuOpen) s_training->Held();
+	else s_training->AfterUpdate(system);
 }
 
 void DrawTrainingBoxes() {
-	if (s_followed.battle) sf4e::ui::DrawHitboxOverlay(s_followed.battle->Boxes(), sf4e::ui::HitboxOverlayParts{});
+	if (s_training) sf4e::ui::DrawHitboxOverlay(s_training->Boxes(), sf4e::ui::HitboxOverlayParts{});
 }
 
 } // namespace sfxte

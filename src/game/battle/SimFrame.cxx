@@ -65,13 +65,43 @@ private:
 	std::uint32_t outside_;
 };
 
+// Both builds: EDI = movie wrapper, ECX = 0, stack = force (false, consume only a pending tick).
+__declspec(naked) void __fastcall ConsumeAnnouncement(void* /*movie*/, void* /*advance*/) {
+	__asm {
+		push ebx
+		push esi
+		push edi
+		mov edi, ecx
+		xor ecx, ecx
+		push 0
+		call edx
+		pop edi
+		pop esi
+		pop ebx
+		ret
+	}
+}
+
 } // namespace
 
 SimFrame::SimFrame(const BattleAddresses& a, PadIo& pads, BattleSound& sound, BattleEffects& effects, const void* image)
 	: pads_(pads), sound_(sound), effects_(effects),
+	  announceMovie_(a.hud.announceMovie.Present() && a.hud.advanceAnnounce.Present()
+	                     ? reinterpret_cast<void* const*>(Resolve(a.hud.announceMovie.va, image)) : nullptr),
+	  advanceAnnounce_(announceMovie_ ? Resolve(a.hud.advanceAnnounce.va, image) : nullptr),
 	  seed_(reinterpret_cast<std::uint32_t*>(Resolve(a.rng.emRandomSingleton.va, image))),
 	  workers_(*reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(Resolve(a.jobs.scheduler.va, image)) + kSchedulerWorkers)) {
 	assert(a.jobs.scheduler.va && "SimFrame: the build table names the job scheduler (BattleStack refuses one without)");
+}
+
+void SimFrame::AdvanceAnnouncement() {
+	// No global movie pass: menus and other application UI still tick once per draw.
+	if (!announceMovie_) return;
+	void* movie = *announceMovie_;
+	if (!movie) return;
+	sound_.SetReplaying(true); // ignore PlaySound calls from the frames the viewer skips
+	ConsumeAnnouncement(movie, advanceAnnounce_);
+	sound_.SetReplaying(replaying_);
 }
 
 void SimFrame::StartBattle(std::uint32_t seed) {

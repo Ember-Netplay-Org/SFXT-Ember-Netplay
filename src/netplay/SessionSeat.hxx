@@ -75,6 +75,8 @@ public:
 	virtual ~ReplayDriver() = default;
 	virtual int Frames(int cursor, bool fight) = 0;
 	virtual bool FollowingFile() const = 0;
+	// Each playable file frame, including those inside a seek batch.
+	virtual void ObserveInput(int frame) = 0;
 	virtual void Drive(FrameRecord& record, const SfxtInput& local) const = 0;
 };
 struct ReplaySeat {

@@ -40,8 +40,12 @@ TraceState::TraceState(GameMemory memory, GameAddress engine, const std::array<P
 	listed_.reserve(recordsAtMost);
 }
 
-void TraceState::Reset() {
+void TraceState::ForgetSaves() {
 	for (Frame& f : ring_) f.kind = Kind::Empty;
+}
+
+void TraceState::Reset() {
+	ForgetSaves();
 	stats_ = {};
 }
 

@@ -261,8 +261,12 @@ RestoreResult EffectState::Restore(std::uint32_t frame) {
 	return result;
 }
 
-void EffectState::Reset() {
+void EffectState::ForgetSaves() {
 	for (Frame& frame : ring_) frame.kind = Kind::Empty;
+}
+
+void EffectState::Reset() {
+	ForgetSaves();
 	for (Pool& pool : pools_) std::fill(pool.stage.begin(), pool.stage.end(), std::uint8_t{0});
 	liveOnlyDepth_ = 0;
 	stats_ = {};

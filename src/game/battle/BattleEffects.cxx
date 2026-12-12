@@ -220,6 +220,17 @@ const BattleEffects::UpdateFrame* BattleEffects::Driven() const {
 	return GetCurrentThreadId() == gameThread_ && update_ ? &*update_ : nullptr;
 }
 
+// An anchor contains no actor-owned visuals. None of the discarded timeline's
+// handles, links or snapshots is a source for a subsequent short rewind.
+void BattleEffects::RestartReplayEffects() {
+	reclaim_.Clear();
+	lateKept_ = 0;
+	books_.Clear();
+	links_.Clear();
+	if (pools_) pools_->ForgetSaves();
+	if (traces_) traces_->ForgetSaves();
+}
+
 SaveResult BattleEffects::Save(FrameKey key, const BattleSystem& s, SaveTimes* times) {
 	using Clock = std::chrono::steady_clock;
 	Clock::time_point mark = times ? Clock::now() : Clock::time_point{};

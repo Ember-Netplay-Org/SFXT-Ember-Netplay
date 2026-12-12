@@ -60,6 +60,40 @@ void Play(GameBattle& game, int frame) {
 		FramePass::Live);
 }
 
+void SparseReplayRewindsRespectHudHistory() {
+	FakeSfxt b;
+	GameBattle& game = b.Game();
+	Bind(b);
+	CHECK(game.Save(0, 0));
+	const int anchor = FakeSfxt::kIntroFrames;
+	for (int i = 0; i < anchor; ++i) Play(game, i);
+	CHECK(game.CaptureReplay(anchor, true, nullptr));
+	const auto clock = b.Clock();
+	// A long rewind followed by a short retry uses the same clean anchor.
+	for (int distance : {35, 3}) {
+		for (int i = 0; i < distance; ++i) {
+			Play(game, anchor + i);
+			CHECK(game.CaptureReplay(anchor + i + 1, false, nullptr));
+			game.BetweenReplayFrames(); // no movie in a headless battle
+		}
+		CHECK(!game.RestoreReplay(anchor - 1));
+		CHECK_EQ(b.HudHistory(), 2); // a missed seek must not commit the pending tail
+		CHECK(game.RestoreReplay(anchor) == anchor);
+		CHECK_EQ(b.Clock(), clock);
+		CHECK_EQ(b.HudHistory(), 2);
+	}
+	// The unrecorded last frame needs an undo entry too: 29 newer saves
+	// plus that tail leave no history from which to restore the anchor.
+	for (int i = 1; i <= 30; ++i) {
+		Play(game, anchor + i - 1);
+		if (i < 30) CHECK(game.Save(1, anchor + i));
+	}
+	CHECK(!game.RestoreReplay(anchor));
+	CHECK(!game.Failure());
+	CHECK_EQ(b.hudOverUndo, 0);
+	game.Unbind();
+}
+
 void SaveAndLoadRunEveryStepInTheFixedOrder() {
 	FakeSfxt b;
 	GameBattle& game = b.Game();
@@ -131,6 +165,7 @@ void AFailedStepLatchesAndTheGameIsNeverCalledAgain() {
 	const int updates = b.updates;
 	CHECK(!game.Save(1, frame));
 	CHECK(!game.Load(1));
+	CHECK(!game.RestoreReplay(0));
 	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), false, sfxt::netplay::DecidedBy(Scripted(frame))), FramePass::Live);
 	game.AfterFrame();
 	CHECK(clock.steps.empty());
@@ -428,6 +463,7 @@ void ANewBattleStartsWithNoPromptAndNoRestart() {
 
 int main() {
 	SaveAndLoadRunEveryStepInTheFixedOrder();
+	SparseReplayRewindsRespectHudHistory();
 	AFailedStepLatchesAndTheGameIsNeverCalledAgain();
 	AFrameSavedOutsideFightIsNeverLoaded();
 	InputsAreIgnoredOutsideARunningRoundOfFight();

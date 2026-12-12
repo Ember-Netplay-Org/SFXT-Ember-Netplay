@@ -9,10 +9,12 @@
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtSettings.hxx"
+#include "ember/SfxtReplays.hxx"
 #include "ember/SfxtShell.hxx"
 #include "ember/SfxtTraining.hxx"
 #include "ember/SfxtTrainingBattle.hxx"
 #include "ember/SfxtTrainingHost.hxx"
+#include "game/BattleDriver.hxx"
 #include "game/D3D9Hooks.hxx"
 #include "game/DisplayMode.hxx"
 #include "game/FramePart.hxx"
@@ -341,6 +343,12 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&sfxt::game::RunningExe());
 	if (exe) {
 		const sfxt::game::PortAddresses& port = sfxt::game::PortAddressesFor(*exe);
+		static const auto* addresses = sfxt::game::BattleAddressesFor(*exe);
+		sfxt::game::SetUpdateWatch([](void* system) {
+			ObserveReplay(system, *addresses);
+			ObserveTraining(system, *addresses);
+		});
+		InstallTrainingBattle();
 		sfxt::game::RouteLiveBattleItem(hooks, port.liveBattle, &TakeMainMenuItem);
 		sfxt::game::AttachErrorBox(hooks, port.errors, &NoteD3D9);
 		sfxt::game::AttachDisplayMode(hooks, port.display, display::ModeRequested, display::SavedFullScreen);
@@ -348,7 +356,6 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 	// The game's Quit leaves the room through ExitProcess's detour.
 	s_exitProcess = reinterpret_cast<ExitProcessFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));
 	hooks.AttachSystem(reinterpret_cast<void**>(&s_exitProcess), reinterpret_cast<void*>(&ExitProcessDetour), "ExitProcess");
-	InstallTrainingBattle(); // the game's Training battles: the meter, the hitboxes, the lab (SfxtTrainingBattle)
 	InstallTrainingHost(); // the lab's controls and HUD over them (SfxtTrainingHost)
 	overlay::OverlayUi ui = ShellUi();
 	ui.developer = layer.developer;

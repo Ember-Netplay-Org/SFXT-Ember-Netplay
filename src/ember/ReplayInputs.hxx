@@ -7,7 +7,11 @@
 // run of frames with no round boundaries).
 
 #include "battle/ReplayFile.hxx"
+#include "common/ReplayInputLane.hxx"
 #include "common/ReplayInputs.hxx"
+
+#include <algorithm>
+#include <vector>
 
 namespace sfxte::replays {
 
@@ -49,5 +53,25 @@ inline sf4e::replayinputs::Match RecordedInputs(const sfxt::replay::Replay& repl
 	}
 	return match;
 }
+
+// The file contains a single stream and no round boundaries. The game tells
+// us which frames actually accepted input, including neutral on round start.
+// Replaying a known range after a seek must not extend it a second time.
+class FightHistory {
+	struct Span { std::uint32_t begin, end; };
+	std::vector<Span> spans_;
+public:
+	void Played(std::uint32_t frame) {
+		if (spans_.empty() || frame > spans_.back().end) spans_.push_back({frame, frame + 1});
+		else if (frame == spans_.back().end) ++spans_.back().end;
+	}
+
+	// First visible input at a next-to-play cursor. An empty interval hides the lanes.
+	std::uint32_t First(std::uint32_t cursor) const {
+		const auto span = std::lower_bound(spans_.begin(), spans_.end(), cursor,
+			[](const Span& range, std::uint32_t at) { return range.end < at; });
+		return span != spans_.end() && span->begin < cursor ? span->begin : cursor;
+	}
+};
 
 } // namespace sfxte::replays

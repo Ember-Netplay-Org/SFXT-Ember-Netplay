@@ -20,6 +20,12 @@ namespace sfxte {
 
 using MeterPair = std::array<sf4e::training::FighterSample, 2>;
 
+inline void ConfigureMeter(sf4e::training::FrameMeter& meter, const sf4e::training::MeterOptions& options) {
+	meter.SetHistory(static_cast<std::size_t>(options.history));
+	meter.SetContinuous(options.continuous);
+	meter.SetProximityGuard(options.proximityGuard);
+}
+
 // An attack's phase at `frame` of a script whose attack boxes are `windows`: Out inside one, Before ahead of the first
 // unless the move attacked already (Between), Between ahead of a later one, Done after the last; NoHit with none.
 sf4e::bac::HitPhase WindowPhase(const std::vector<sfxt::game::ActionWindow>& windows, float frame, bool attackedBefore);

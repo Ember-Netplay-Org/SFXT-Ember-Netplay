@@ -69,6 +69,9 @@ public:
 	// The frame: one call of update.RunOriginal() inside the scopes above. Returns the game's result.
 	int Run(BattleUpdate& update, const SimStep& step);
 
+	// Between batched replay steps only: the next battle update overwrites the movie's pending tick.
+	void AdvanceAnnouncement();
+
 	// A load put the battle back: it replays until the next live frame.
 	void Rewound();
 
@@ -81,6 +84,8 @@ private:
 	PadIo& pads_;
 	BattleSound& sound_;
 	BattleEffects& effects_;
+	void* const* announceMovie_;
+	void* advanceAnnounce_;
 	std::uint32_t* seed_;     // the EmRandom singleton's seed
 	std::uint32_t& workers_;  // the job scheduler's worker switch (+0x40)
 	std::uint32_t stream_ = 0;

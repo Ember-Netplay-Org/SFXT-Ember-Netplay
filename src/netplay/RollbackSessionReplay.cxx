@@ -1,12 +1,10 @@
 // RollbackSession: the replay's role (RollbackSession.hxx, "Seats and roles"; docs/design/EMBER_REPLAYS.md, "Playback").
 // A replay file holds every frame of a match as both fighters made it final: the pads the game got and the frame's
 // decisions (the intro's skip, the WIN's rematch prompt); played on the same launch and seed, they take the battle
-// through the same states. There is no GGPO and no peer: the session runs from its start and plays one recorded frame
-// per step; on time it never predicts and never loads. It saves every frame as the watcher does (frame 0 before the
-// first input, then each frame after the one before it), so the game's presentation
-// keeps a fighter's regime and the checkpoints are hashed from those saves, comparable with the file's own. After the
-// file's last frame every step answers Ended and plays nothing: the battle then leaves (NetplayBattle). A file that
-// ended early (the game or the PC stopped while it was recorded) simply has fewer frames.
+// through the same states. Without a viewer the session plays and saves one frame per step. The viewer may pause,
+// play a batch, restore a fight state or substitute practice inputs. Each frame in a batch still passes through Play
+// and End: the game's input gate can change mid-batch. Only frames following the file contribute checkpoints.
+// After the file's last frame every step answers Ended and the battle leaves (NetplayBattle).
 //
 // With a side late (ReplaySeat::late, a lab build's) the session plays as a fighter's does against that side: each step
 // first takes the late side's inputs that are in by now, and when one contradicts the guess a frame was played on, loads
@@ -39,6 +37,7 @@ public:
 		const int count = seat_.driver ? seat_.driver->Frames(s_.Frame(), !s_.game_.InputsIgnored()) : 1;
 		if (!count) return StepResult::Waiting;
 		for (int i = 0; i < count; ++i) {
+			if (i) s_.game_.BetweenReplayFrames(); // the application handles the final tick
 			if (!CatchUp()) return StepResult::Failed;
 			if (const std::optional<StepResult> stopped = s_.AdvanceLive(local)) return *stopped;
 		}
@@ -54,8 +53,12 @@ public:
 	{
 		const int frame = s_.Frame();
 		if (static_cast<std::size_t>(frame) >= seat_.frames.size()) return StepResult::Ended;
-		FrameRecord record = inputs_.Play(frame, s_.game_.InputsIgnored());
-		if (seat_.driver) seat_.driver->Drive(record, local_);
+		const bool ignored = s_.game_.InputsIgnored();
+		FrameRecord record = inputs_.Play(frame, ignored);
+		if (auto* driver = seat_.driver) {
+			if (!driver->FollowingFile()) driver->Drive(record, local_);
+			else if (!ignored) driver->ObserveInput(frame);
+		}
 		s_.PlayRecorded(record, FramePass::Live);
 		return std::nullopt;
 	}
@@ -105,17 +108,24 @@ private:
 	LateInputs inputs_; // over seat_.frames
 };
 
-bool RollbackSession::RestoreReplay(int frame, int slot)
+std::optional<int> RollbackSession::RestoreReplay(int target)
 {
 	const auto* replay = std::get_if<ReplaySeat>(&config_.seat);
-	if (!Running() || !replay || replay->late.frames || frame < 0 || frame >= Frame()) return false;
-	if (!LoadSaved(frame, slot)) return false;
+	if (!Running() || !replay || replay->late.frames) return std::nullopt;
+	const auto restored = game_.RestoreReplay(target);
+	if (!restored) {
+		FailedByGame();
+		return std::nullopt;
+	}
+	const int frame = *restored;
+	NoteLoad(Frame() - frame);
+	run_.timeline.Saved(frame);
 	const auto before = std::span(replay->frames).first(static_cast<std::size_t>(frame));
 	run_.inputs.RestoreReplay(before);
 	run_.lastInputs = before.empty() ? FrameInputs{} : before.back().inputs;
 	run_.checkpoints.Reset();
 	game_.AfterFrame();
-	return true;
+	return frame;
 }
 
 std::unique_ptr<RollbackSession::Role> RollbackSession::ReplayFor(RollbackSession& session, const ReplaySeat& seat)

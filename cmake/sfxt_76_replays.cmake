@@ -10,4 +10,5 @@ target_sources(sfxt_battle PRIVATE "${SFXT_BATTLE_DIR}/ReplayFile.cxx" "${SFXT_B
     "${SFXT_BATTLE_DIR}/ReplayRecorder.cxx")
 target_link_libraries(sfxt_battle PRIVATE nlohmann_json::nlohmann_json)
 target_sources(sfxt_ember PRIVATE "${SFXT_EMBER_DIR}/ReplayRecording.cxx" "${SFXT_EMBER_DIR}/ReplayPlayback.cxx"
-    "${SFXT_EMBER_DIR}/ReplayFolder.cxx" "${SFXT_EMBER_DIR}/SfxtReplays.cxx" "${SFXT_EMBER_DIR}/ReplayLayer.cxx")
+    "${SFXT_EMBER_DIR}/ReplayFolder.cxx" "${SFXT_EMBER_DIR}/SfxtReplays.cxx" "${SFXT_EMBER_DIR}/ReplayLayer.cxx"
+    "${SFXT_EMBER_DIR}/ReplayObservation.cxx")

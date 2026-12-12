@@ -135,12 +135,16 @@ bool RollbackSession::LoadSaved(int frame, int slot)
 		if (!FailedByGame()) Fail(Failure::StateLost, "the game could not restore a save");
 		return false;
 	}
-	const int depth = from - frame;
+	NoteLoad(from - frame);
+	return true;
+}
+
+void RollbackSession::NoteLoad(int depth)
+{
 	++run_.stats.rollbacks;
 	run_.stats.deepest = (std::max)(run_.stats.deepest, depth);
 	run_.window.deepest = (std::max)(run_.window.deepest, depth);
 	run_.hud.Begin(NowMs());
-	return true;
 }
 
 void RollbackSession::Resimulated()

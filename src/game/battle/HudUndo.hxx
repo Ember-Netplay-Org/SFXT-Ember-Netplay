@@ -25,6 +25,7 @@
 
 namespace sfxt::game {
 
+class BattleSystem;
 class HudUndo {
 public:
 	HudUndo() = default;
@@ -41,6 +42,9 @@ public:
 	// A memento record of the state at GGPO frame `frame`: the HUD committed one history entry (the cockpit's and the
 	// bars'). Inside a netplay battle only.
 	void Saved(int frame);
+	// Sparse replay saves can leave the last tag or bar change in the cockpit's pending queue.
+	void CommitPending(const BattleSystem& system, int frame);
+	bool CanRewind(int frame, int current) const;
 
 	// One load's restore of the state saved at `frame`: the entries recorded after the newest save of that frame are
 	// undone, and those saves leave the timeline. A frame the timeline does not hold undoes none (asserted).
@@ -59,10 +63,12 @@ public:
 	int UndoCount(int engineCount) const;
 
 private:
-	// The saves kept, oldest dropped first: more than the 30 entries of history an undo can reach.
+	bool HasPending(int frame) const;
+	int LastSave(int frame) const;
+
 	static constexpr int kKept = 64;
 
-	int& FrameAt(int at) { return frames_[static_cast<std::size_t>((oldest_ + at) % kKept)]; } // the timeline's `at`th save
+	std::size_t Index(int at) const { return static_cast<std::size_t>((oldest_ + at) % kKept); } // the timeline's `at`th save
 
 	std::optional<int> count_; // none outside a netplay battle (the engine counts); inside one a Rewind's entries, else 0
 	std::array<int, kKept> frames_{}; // the saves' frames along the current timeline, a ring from oldest_, kept_ of them

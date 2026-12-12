@@ -1,9 +1,10 @@
 #pragma once
 
-#include "common/ReplayInputs.hxx"
+#include "ember/ReplayInputs.hxx"
 #include "common/ReplayTransport.hxx"
 #include "netplay/SessionSeat.hxx"
 
+#include <algorithm>
 #include <optional>
 
 namespace sfxte {
@@ -22,6 +23,7 @@ public:
 		view_.playback = true;
 		view_.session = id;
 		view_.offer = offer;
+		view_.offer.layout = sf4e::replaytransport::Layout::Menu;
 		view_.meter = meter;
 		view_.seek.total = view_.roundFrames[0] = static_cast<std::uint32_t>(frames);
 		view_.seek.last = view_.seek.total - 1;
@@ -40,9 +42,10 @@ public:
 	bool SeekStalled(int frame) { return !menu_ && !seek_.Progress(frame); }
 	bool Verifiable() const { return !take_.Taken() && !seek_.Seeking(); }
 
-	void Publish(int position, bool armed)
+	void Publish(int position, bool armed, int round = 0)
 	{
 		view_.armed = armed;
+		view_.round = round;
 		view_.cursor = view_.seek.position = static_cast<std::uint32_t>(position);
 		view_.paused = menu_ || clock_.Paused();
 		view_.divisor = clock_.Divisor();
@@ -122,6 +125,9 @@ public:
 		return clock_.Hold() ? 0 : 1;
 	}
 
+	void ObserveInput(int frame) override { history_.Played(static_cast<std::uint32_t>(frame)); }
+	std::uint32_t FirstInput() const { return history_.First(view_.cursor); }
+
 	void Drive(sfxt::netplay::FrameRecord& record, const sfxt::netplay::SfxtInput& local) const override
 	{
 		if (FollowingFile()) return;
@@ -154,6 +160,7 @@ private:
 		else clock_.Reset();
 	}
 
+	replays::FightHistory history_;
 	sf4e::replaytransport::View view_;
 	sf4e::replaytransport::Transport clock_;
 	sf4e::replaytransport::Seek seek_;

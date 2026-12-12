@@ -11,16 +11,14 @@
 // Which battle runs is game::TrainingFollow's (the battle's pause task): a new generation makes a new object, and the
 // battle no longer running (it leaves, still updating) gives the dummy's control back and drops it. Game thread.
 
+namespace sfxt::game { struct BattleAddresses; }
+
 namespace sfxte {
 
-// Follows Training battles after each of their updates (game::SetUpdateWatch) and takes their pads for the lab
-// (game::SetPadsOwner). Once, at the start.
 void InstallTrainingBattle();
+void ObserveTraining(void* system, const sfxt::game::BattleAddresses& addresses);
 
 // Inside ImGui's frame, behind every window: the hitbox viewer's boxes as the battle's last update left them, if one runs.
 void DrawTrainingBoxes();
-
-// The replay uses the same fighter measurements without taking over Training's lab or dummy.
-void DrawReplayMeter();
 
 } // namespace sfxte

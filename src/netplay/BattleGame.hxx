@@ -18,6 +18,7 @@
 #include "SfxtInput.hxx"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -65,6 +66,11 @@ public:
 		if (checkpoint) *checkpoint = HashCheckpoint(0);
 		return true;
 	}
+	// Choose, load and branch the retained timeline together. Missing means restart from
+	// the recording unless StateFailure reports that the game could not restore safely.
+	virtual std::optional<int> RestoreReplay(int /*target*/) { return std::nullopt; }
+	// A game with presentation paced by the outer loop must consume intermediate updates.
+	virtual void BetweenReplayFrames() {}
 
 	// Back to exactly what Save(slot) recorded. False: the restore was refused
 	// before anything was written, or failed after; either way the battle can

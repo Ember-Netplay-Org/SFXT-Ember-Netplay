@@ -167,6 +167,7 @@ public:
 		std::uint32_t seed = 0;
 	};
 	std::optional<Digest> SavedDigest(std::uint32_t frame) const;
+	void ForgetSaves(); // keep live stage tags and battle counters
 	// A new battle: forgets every saved frame and the counts.
 	void Reset();
 	const EffectStateStats& Stats() const { return stats_; }
