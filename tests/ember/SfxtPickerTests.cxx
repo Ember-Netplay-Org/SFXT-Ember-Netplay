@@ -270,10 +270,12 @@ TEST_CASE("the board's pane lists each slot's head and its Costume, Colours and 
 	CHECK_FALSE(EntryOf(locked, kSlots[0].gems)->adjustable);
 	// The layout places every entry the pane lists, top to bottom inside the pane, the button at its foot; a short pane
 	// keeps them all in.
-	for (const float height : {530.f, 300.f}) {
+	for (const float height : {530.f, 300.f, 840.f}) {
 		const MenuRect pane{876, 120, 1256, 120 + height};
 		const PaneLayout layout = LayOutPane(pane, kSlots, 1);
 		REQUIRE(layout.slots.size() == 2u);
+		// A tall window should give the room to the portraits and controls, not a hole above the button.
+		CHECK(layout.stage.y1 >= layout.button.y0 - height * .08f);
 		float foot = pane.y0;
 		const auto below = [&](const char* id, const MenuRect& box) {
 			CHECK_MESSAGE(EntryOf(entries, id), id);
@@ -361,7 +363,7 @@ TEST_CASE("what Select on a card of the board makes, which the pane shows while 
 	CHECK_FALSE(PickedOn(pick, Slot::Point, kTeamButton, looks, {}));
 }
 
-TEST_CASE("saving the point marks the partner on its card; saving the partner opens the team page")
+TEST_CASE("saving the point marks the partner; completing the team focuses the pane without leaving the board")
 {
 	PlayerPick pick = Team("RYU", "KEN");
 	sf4e::ui::MenuNavigation nav;
@@ -383,7 +385,8 @@ TEST_CASE("saving the point marks the partner on its card; saving the partner op
 	outcome = Answer(Activate(Card("CNL")), kBoard, nav, state, pick, {}, looks, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK(outcome.store->team.partner.id == Id("CNL"));
-	CHECK(nav.Screen() == kTeam);
+	CHECK(nav.Screen() == kBoard);
+	CHECK_FALSE(outcome.close);
 	CHECK(nav.Focus() == kSlots[0].costume);
 	CHECK(state.marked == Slot::Point);
 	// The partner's own card keeps the partner and goes on, as every card does something.
@@ -393,7 +396,8 @@ TEST_CASE("saving the point marks the partner on its card; saving the partner op
 	outcome = Answer(Activate(Card("KEN")), kBoard, nav, state, kept, {}, {}, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK(*outcome.store == kept);
-	CHECK(nav.Screen() == kTeam);
+	CHECK(nav.Screen() == kBoard);
+	CHECK(nav.Focus() == kSlots[0].costume);
 }
 
 TEST_CASE("at a table of pairs the player picks one fighter: the point alone, saved as the whole pick")
@@ -409,7 +413,7 @@ TEST_CASE("at a table of pairs the player picks one fighter: the point alone, sa
 	// The partner's fighter is not taken: the player's own fighter may be anyone.
 	CHECK(std::string(BadgeOf(Card("RYU"), pick, kOneFighter)) == "YOU");
 	CHECK(BadgeOf(Card("KEN"), pick, kOneFighter) == nullptr);
-	// Saving the point is the whole pick: the team page follows, as a partner's save does.
+	// Saving the point is the whole pick: focus that fighter's pane.
 	sf4e::ui::MenuNavigation nav;
 	PickerState state;
 	Open(SelectionStart::Board, pick, nav, state);
@@ -417,7 +421,8 @@ TEST_CASE("at a table of pairs the player picks one fighter: the point alone, sa
 	REQUIRE(outcome.store);
 	CHECK(outcome.store->team.point.id == Id("GUL"));
 	CHECK(state.marked == Slot::Point);
-	CHECK(nav.Screen() == kTeam);
+	CHECK(nav.Screen() == kBoard);
+	CHECK(nav.Focus() == kOneFighter[0].costume);
 	// The team page lists that fighter's rows alone.
 	for (const MenuEntry& row : TeamRows(*outcome.store, rights, kGemRows)) CHECK(SlotOfRow(row.id) != std::optional<Slot>(Slot::Partner));
 }
@@ -614,11 +619,13 @@ TEST_CASE("each way the shell opens the picker starts on its page, and the chang
 	pick.stage = roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::All());
 	sf4e::ui::MenuNavigation nav;
 	PickerState state;
-	// The room's Fighter: point, then partner, then back to the room.
+	// The room's Fighter: point, then partner, then the team pane.
 	Open(SelectionStart::Roster, pick, nav, state);
 	CHECK(nav.Screen() == kBoard);
 	pick = *Answer(Activate(Card("GUL")), kBoard, nav, state, pick, {}, {}, kGemRows).store;
-	CHECK(Answer(Activate(Card("ABL")), kBoard, nav, state, pick, {}, {}, kGemRows).close);
+	CHECK_FALSE(Answer(Activate(Card("ABL")), kBoard, nav, state, pick, {}, {}, kGemRows).close);
+	CHECK(nav.Screen() == kBoard);
+	CHECK(nav.Focus() == kSlots[0].costume);
 	// The table's Partner: the board on the partner.
 	Open(SelectionStart::Ultras, pick, nav, state);
 	CHECK(state.marked == Slot::Partner);

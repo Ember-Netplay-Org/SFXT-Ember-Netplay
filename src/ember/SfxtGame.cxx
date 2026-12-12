@@ -327,9 +327,7 @@ public:
 // (SfxtMeterSample: the guard pose states against the Guard state). Watching a table's games is on: a room's Watch and
 // its queue, whose members watch the game they wait out (ember/RoomWatch, docs/design/EMBER_SPECTATE.md, "The room: watchers and the seat queue", caps.spectators).
 // Replays are on (SfxtReplays, docs/design/EMBER_REPLAYS.md section 6): the Replays screen lists every room match this PC
-// fought, watches one again, keeps it and shows its file, and Stop watching (the pad's View, Esc) leaves a replay
-// before its end, SFxT having no pause menu of its own over its replays; the game's replay list, video, meter, inputs,
-// seek, takeover and the public archive stay off.
+// fought, shows its inputs, and plays with the shared transport, meter, takeover and seek controls.
 Capabilities SfxtCapabilities()
 {
 	Capabilities caps;
@@ -344,6 +342,10 @@ Capabilities SfxtCapabilities()
 	caps.trainingFeatures.proximityGuard = true;
 	caps.replays = true;
 	caps.replayStop = true;
+	caps.replayMeter = true;
+	caps.replayInputs = true;
+	caps.replaySeek = true;
+	caps.replayTakeover = true;
 	return caps;
 }
 

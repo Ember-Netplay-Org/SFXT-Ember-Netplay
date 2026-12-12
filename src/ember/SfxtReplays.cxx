@@ -2,6 +2,8 @@
 #include "ember/SfxtReplays.hxx"
 
 #include "ember/ReplayFolder.hxx"
+#include "ember/ReplayInputs.hxx"
+#include "common/ReplayInputDetails.hxx"
 #include "ember/RoomBattle.hxx"
 #include "sfxt/Sfxt.hxx"
 
@@ -26,6 +28,30 @@ namespace fs = std::filesystem;
 using sf4e::platform::replays::ArchivedReplay;
 using Listing = std::shared_ptr<const std::vector<ArchivedReplay>>;
 using Step = sf4e::replaystore::Step;
+namespace inputs = sf4e::replayinputs;
+
+// The screen requests a file from the listing by revision. Only its worker reads and decodes the file.
+inputs::DetailCompletion ReadDetail(const inputs::DetailRequests::Request& request, const fs::path& folder)
+{
+	const fs::path path(sf4e::platform::Utf8ToWide(request.file.c_str()));
+	std::string error;
+	sfxt::replay::Replay replay;
+	const auto bytes = path.parent_path() == folder ? replays::ReadFile(path, &error) : std::nullopt;
+	if (!bytes || !sfxt::replay::Decode(*bytes, &replay, &error) || replay.frames.empty())
+		return {request.revision, inputs::DetailState::Unreadable, {}};
+	auto detail = std::make_shared<inputs::Detail>();
+	detail->file = request.file;
+	detail->time = replay.header.startedAt;
+	detail->label = sf4e::replayfiles::ReplayDateLabel(detail->time);
+	for (int side = 0; side < 2; ++side) {
+		detail->fighters[side] = replay.header.teams[side].point;
+		if (replay.session) detail->names[side] = replay.session->names[side];
+	}
+	detail->match = replays::RecordedInputs(replay);
+	detail->summary = inputs::Summarize(detail->match);
+	for (const auto& round : detail->match.rounds) detail->logs.push_back(inputs::Log(round));
+	return {request.revision, inputs::DetailState::Ready, std::move(detail)};
+}
 
 // The folder's listings, made on a thread of their own at most every two seconds however often they are asked for. Any
 // thread asks and reads; Stop ends the thread and waits for a listing in progress (once, at the runtime's stop).
@@ -44,6 +70,16 @@ public:
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
 		return latest_;
+	}
+	void WantDetail(const std::string& file, std::uint64_t revision)
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		if (details_.Want(file, revision)) wake_.notify_one();
+	}
+	inputs::DetailCompletion Detail()
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		return details_.Latest();
 	}
 	void Stop()
 	{
@@ -64,12 +100,26 @@ private:
 		auto next = std::chrono::steady_clock::now();
 		std::unique_lock<std::mutex> lock(mutex_);
 		while (!stop_) {
+			if (details_.Pending()) {
+				const auto request = details_.Take();
+				const auto folder = folder_;
+				lock.unlock();
+				inputs::DetailCompletion result{request.revision, inputs::DetailState::Failed, {}};
+				try {
+					result = ReadDetail(request, folder);
+				} catch (const std::exception& e) {
+					sfxt::Log("replay: inputs not read: %s", e.what());
+				}
+				lock.lock();
+				details_.Complete(std::move(result));
+				continue;
+			}
 			if (!wanted_) {
-				wake_.wait(lock, [this] { return wanted_ || stop_; });
+				wake_.wait(lock);
 				continue;
 			}
 			if (std::chrono::steady_clock::now() < next) {
-				wake_.wait_until(lock, next, [this] { return stop_; });
+				wake_.wait_until(lock, next, [this] { return stop_ || details_.Pending(); });
 				continue;
 			}
 			wanted_ = false;
@@ -93,11 +143,9 @@ private:
 	bool wanted_ = false, stop_ = false;
 	fs::path folder_;
 	Listing latest_;
+	inputs::DetailRequests details_;
 	std::thread thread_;
 };
-
-// The shell's Stop watching asks (AskReplayStop), for the service's status tick.
-StopAsk s_stopAsk;
 
 class SfxtReplays final : public ember::game::Replays {
 public:
@@ -113,12 +161,12 @@ public:
 		}
 		if (status_.step != Step::Idle) return Say("A replay is already playing.", true);
 		if (!atMainMenu || !noRoom) return Say("A replay plays from the main menu, out of a room.", true);
-		if (const std::optional<std::string> why = RoomBattles().Playback().Play(fs::path(sf4e::platform::Utf8ToWide(request.path.c_str()))))
+		if (const auto why = RoomBattles().Playback().Play(fs::path(sf4e::platform::Utf8ToWide(request.path.c_str())), {}, request.meter))
 			return Say("This replay cannot be played: " + *why + ".", true);
 		Say({}, false);
 		status_.step = Step::Playing;
 		++status_.logOpens;
-		NewView(true);
+
 	}
 
 	void Tick(bool, bool) override
@@ -126,28 +174,22 @@ public:
 		if (status_.step != Step::Playing || RoomBattles().Playback().Playing()) return;
 		status_.step = Step::Idle;
 		++status_.returns;
-		NewView(false);
+
 		if (const std::optional<ReplayPlayback::Played> played = RoomBattles().Playback().TakePlayed(); played && played->apartFrom)
 			Say("This replay did not play as it was recorded, from frame " + std::to_string(*played->apartFrom) + " on.", true);
 		WantListing(); // a replay that was playing as it was recorded may have ended since
 	}
 
-	// Each status tick, before the runtime publishes Playback(): Stop acts while the replay's session plays, and an ask
-	// for this playback stops it. The pad's View is read by the shell's pad update (SfxtShell), not here.
-	void TickPlayback(int, int, bool) override
-	{
-		ReplayPlayback& playback = RoomBattles().Playback();
-		view_.armed = view_.playback && playback.Stoppable();
-		if (s_stopAsk.Take(view_.session) && view_.armed) playback.Stop();
-	}
-	const sf4e::replaytransport::View& Playback() override { return view_; }
-	std::shared_ptr<const sf4e::replaylane::Lanes> PlaybackLanes() override { return nullptr; }
+	// The same game-thread playback supplies the menu and developer replay paths.
+	void TickPlayback(int, int, bool) override { RoomBattles().Playback().PollControls(); }
+	const sf4e::replaytransport::View& Playback() override { return RoomBattles().Playback().Controls().View(); }
+	std::shared_ptr<const sf4e::replaylane::Lanes> PlaybackLanes() override { return RoomBattles().Playback().Lanes(); }
 
 	fs::path ArchivePath() override { return RoomBattles().ReplaysFolder(); }
 	void WantListing() override { lister_.Want(ArchivePath()); }
 	Listing LatestListing() override { return lister_.Latest(); }
-	void WantDetail(const std::string&, std::uint64_t) override {}
-	sf4e::replayinputs::DetailCompletion LatestDetail() override { return {}; }
+	void WantDetail(const std::string& file, std::uint64_t revision) override { lister_.WantDetail(file, revision); }
+	inputs::DetailCompletion LatestDetail() override { return lister_.Detail(); }
 	void StopListing() override { lister_.Stop(); }
 
 	void MarkKept(const fs::path& file, bool kept) override { replays::MarkKept(ArchivePath(), file, kept); }
@@ -167,19 +209,7 @@ private:
 		status_.noticeError = error;
 	}
 
-	// The playback the runtime publishes: a new session as each replay starts and as it ends (asks made under the
-	// last one are then stale), playing in between, with what SFxT's replay player offers (ReplayOffer: Stop watching).
-	void NewView(bool playing)
-	{
-		view_ = {};
-		view_.session = ++sessions_;
-		view_.playback = playing;
-		view_.offer = ember::game::ReplayOffer(ember::game::Game().caps);
-	}
-
 	sf4e::replaystore::Status status_;
-	sf4e::replaytransport::View view_{};
-	std::uint32_t sessions_ = 0;
 	// Never destroyed, as the library's own lister: a process that ends without the runtime's StopListing must not end
 	// on a thread still joinable.
 	Lister& lister_ = *new Lister;
@@ -194,9 +224,5 @@ ember::game::Replays& SfxtReplaysService()
 	return s_replays;
 }
 
-void AskReplayStop(std::uint32_t session)
-{
-	s_stopAsk.Ask(session);
-}
 
 } // namespace sfxte

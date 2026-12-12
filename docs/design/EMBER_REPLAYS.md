@@ -10,13 +10,10 @@ The work comes in three pieces:
 | Piece | Delivers | State |
 |---|---|---|
 | 1 | this design; the file format (`src/battle/ReplayFile`, `ReplayHeader`); the recorder (`src/battle/ReplayRecorder`); the rollback core's final inputs (`src/netplay/InputHistory`); every room match recorded into the data folder (`src/ember/ReplayRecording`, owned by `RoomBattle`) | done |
-| 2 | playback: a replay's launch re-run with the recorded inputs fed through the watcher's frame path | to do |
-| 3 | the adapter's `Replays` service, the `replays` and `replayFiles` capabilities on, the Replays screen working | to do |
+| 2 | playback of the recorded launch, decisions and inputs | done |
+| 3 | Replays screen, controls, input history, frame meter and takeover | done |
 
-Parity rows 38 (recording, the file) and 39 (the Replays screen) of `notes\sfxt\SFXT_SF4_PARITY_2026-12-05.md`. Seek,
-step back, takeover, the replay meter, input lanes, video export and the public archive (rows 40 to 44) stay off: their
-capabilities (`replaySeek`, `replayTakeover`, `replayMeter`, `replayInputs`, `replayVideo`, `replayGameList`, `archive`)
-are not touched by these pieces. `replayStop` is on: Stop watching leaves a replay before its end (section 6).
+The viewer plays local files. It does not publish them, export video or use the game's native replay list.
 
 ## 1. What a replay is
 
@@ -216,8 +213,10 @@ differs by seat. A replay is the third role beside the fighter and the watcher.
    watching, section 6) makes the battle leave before the file's end (`LeaveReason::ReplayStopped`), only while
    `Stoppable()`: the session plays and the battle has not left (not while its Versus is still being entered). The
    ending is then `Left`, or `Finished` once the result was played, and the playback ends as any other.
-6. Transport: none yet. No seek, no takeover, no meter. Pause, seek and step back (row 40) need snapshots on
-   `SavePool`; later.
+6. Pause, step and speed control the replay seat only. Backward seeks restart the recorded launch because
+   rollback slots expire and cannot restore arbitrary scenes. Forward seeks play bounded batches to the target.
+   A 1v1 takeover plays the local pad in place of one side, outside recorded checkpoint comparison. Retry and
+   Back replay to the original point. The file is never modified.
 
 Tests (`tests/battle/netplay_battle_test.cxx`, case `replay`, test `SfxtNetplayBattle_replay`): a whole match on the
 two-machine harness, recorded on P1 by `ReplayRecorder` from its `InputHistory` as `RoomBattle` records it, decoded,
@@ -232,9 +231,7 @@ frames late rolls back and still meets every checkpoint, result and ending. `rep
 ## 6. The Replays service and screen (piece 3)
 
 - `SfxtReplays` (`src/ember`), the adapter's `ember::game::Replays`, replacing `NoReplays` in `SfxtGame.cxx`, with
-  `Capabilities::replays` and `replayStop` on and nothing else (the game's replay list, video, meter, inputs, seek,
-  takeover and the public archive stay off). `ProductIdentity::replayFiles = "*.sfxtreplay"` in `SfxtProduct.cxx` for
-  Import replay.
+  the shared replay controls, Inputs and Watch with meter. Import reads `*.sfxtreplay`.
 - The folder is `src/ember/ReplayFolder`'s: `<data folder>\replays` (`FolderOf`, which the recording writes to too).
   `ArchivePath` is it, so the library's Open replay folder and each row's Show in folder work unchanged.
 - The listing: a thread of the service's own (at most every two seconds, any thread asks and reads, `StopListing` joins
@@ -252,16 +249,10 @@ frames late rolls back and still meets every checkpoint, result and ending. `rep
   started and `returns` one ended; `SfxtShell` closes Ember's menu on the first and opens it on Replays on the second,
   as SF4 Ember's overlay does around the battle log. A replay that played apart from its recording says so in the
   notice.
-- Stop watching (`replayStop`, which SFxT offers alone of the replay controls: the game has no pause menu over its
-  replays). The library's part is the offer (`replaytransport::Offer::stop` from `ReplayOffer(caps)`), as SFV Ember
-  uses it; the stop itself is the game's, as SFV's is. `SfxtReplays` publishes the playback as a
-  `replaytransport::View`: a new `session` as each replay starts and ends, `playback` from Watch to the return,
-  `armed` while `ReplayPlayback::Stoppable`, the offer. `SfxtShell` reads the keys with Ember's menu hidden: Esc with
-  the game window in front (kept from the game, pressed and released) and the XInput pad's View (a fresh press, while
-  the menu does not hold the pad), and shows "View / Esc: Stop watching" for the fight's first seconds. It asks
-  `AskReplayStop(session)`; the service's status tick (`TickPlayback`) takes the ask only for the session playing now
-  (`StopAsk`) and calls `ReplayPlayback::Stop`. The battle leaves, the main menu comes back, and the playback ends
-  through `returns` as at the file's end: Ember's menu opens on Replays.
+- View, Start or Esc opens Replay controls without discarding the current speed or pause. Select Stop watching
+  to leave. During takeover View is reserved for Retry and Back. The shell returns to Replays after the battle.
+- The input log treats the recording as one continuous stream because the file does not store round boundaries.
+  The frame meter measures the running fighters, never a paused frame twice.
 - Keep: `kept.txt` beside the files, the library's notes format (`platform/ReplayNotes.hxx`); the runtime calls
   `MarkKept` and lists again.
 - Import: `ImportReplayFile` copies a file that decodes into the folder (an identical file already there counts as

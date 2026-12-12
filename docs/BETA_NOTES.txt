@@ -1,21 +1,18 @@
-SFxT Ember Netplay Beta 23 (1.0.0-beta.23) - notes for the beta group
-=====================================================================
+SFxT Ember Netplay Beta 24 (1.0.0-beta.24) - local test
+======================================================
 
-Beta 23 follows Beta 22 and replaces it. Beta 22 offers it by itself (Home, News: Update). Rooms of Beta 22 and
-Beta 23 do not meet: everyone moves to Beta 23.
+Use a separate folder. Beta 24 and Beta 23 rooms do not meet.
 
-New in Beta 23
-- 2v2 in public rooms: Create room's Teams row offers 2v2 for a public room as well as a private one. A public room of
-  pairs carries a 2v2 mark in the room list. Quick join still takes you to 1v1 rooms. A 2v2 game does not count for
-  rating or points, in a public room or a private one.
-- Tag is the 2v2 default: a room turned to 2v2 plays Tag (one fighter of each team on screen, the partner tags in)
-  unless the host chooses Scramble in the 2v2 play row. A 2v2 Scramble room you saved in Beta 22 opens at Tag once;
-  choose Scramble again and Create room keeps it.
-- The whole team on the fighter board: the Team pane beside the board now has each fighter's Costume, Colours and Gems
-  under their name, and the Stage. Left and Right change a row where you are; Select on Gems shows every set, Select on
-  Stage shows the stages, and both come back to the board. "Team and stage" is still there, with Customize colours and
-  the stage's floor.
-- Gems in Table options: a Gems row between Appearance and Stage opens your gem sets. The room bar's Gems button stays.
+New in Beta 24
+- Fighter select: after choosing your partner, adjust your team in the larger pane on the right.
+  Select a fighter's portrait there to change that fighter. Back leaves the board with your changes saved.
+- Replays: View, Start or Esc opens Replay controls. Back returns to the replay. Choose Stop watching to leave.
+  RB / F1 pauses or plays, RT / F2 steps, LB cycles speed (F3 slower, F4 faster). LT / F9 toggles inputs;
+  F5 toggles the frame meter. Watch with meter starts with it on. Recorded names follow Show match HUD.
+- X / comma steps back, Left and Right jump five seconds, Down / Home restarts, Up / L marks a loop's start,
+  end, then clears it. Going back reloads the match and plays forward to the chosen frame.
+- In a 1v1 fight, L3 / F6 takes P1 and R3 / F7 takes P2. F8 changes the other fighter's behaviour.
+  During takeover tap View to retry or hold it to return to the recording (F6 / F7). Start or Esc opens controls.
 
 What is in it
 - Rollback netplay: a match is the game's own Versus, both teams, costumes and colours, the stage and its floors,
@@ -52,7 +49,7 @@ Known limits
 - Your name: the first start gives you one, "Player-" and four digits, so two new players can share a room. Change it
   in Settings (Player).
 - No ranks yet: the Battle Class needs the server side, which is not live for SFxT.
-- Replays cannot be scrubbed, stepped or taken over yet (Esc or a pad's View stops one).
+- Older recordings may show a checkpoint warning even if the winners and scores match. Keep the original file.
 - Windows only in this package.
 
 When something goes wrong

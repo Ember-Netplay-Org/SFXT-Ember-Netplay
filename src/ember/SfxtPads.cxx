@@ -15,6 +15,7 @@ Pad Read(int slot)
 	pad.connected = true;
 	pad.directions = sf4e::input::xinput::Directions(seen.buttons) | seen.stick;
 	pad.physical = sf4e::input::xinput::Physical(seen.buttons);
+	pad.triggers = (seen.leftTrigger ? sf4e::input::xinput::LT : 0) | (seen.rightTrigger ? sf4e::input::xinput::RT : 0);
 	return pad;
 }
 

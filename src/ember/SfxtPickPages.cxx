@@ -148,8 +148,7 @@ void OpenTeamPage(MenuNavigation& nav)
 	nav.Prefer(kSlots[0].costume);
 }
 
-// After a slot is saved on the board: the next slot the player fills is marked, on its card; after the last, the team
-// page opens, or a picker opened for it closes.
+// Stay on the board: move from point to partner, then into the team pane. Only a single-field shortcut closes.
 Outcome AfterSaved(Slot slot, const PlayerPick& saved, MenuNavigation& nav, PickerState& state, const Rights& rights)
 {
 	Outcome outcome{saved, false};
@@ -160,7 +159,7 @@ Outcome AfterSaved(Slot slot, const PlayerPick& saved, MenuNavigation& nav, Pick
 		outcome.close = true;
 	} else {
 		state.marked = Slot::Point;
-		OpenTeamPage(nav);
+		nav.Prefer(rights.fills.slots.front().costume);
 	}
 	return outcome;
 }
@@ -462,12 +461,12 @@ PaneLayout LayOutPane(sf4e::ui::MenuRect pane, std::span<const SlotRows> filled,
 {
 	// The pane's measures, unscaled: a slot's head and each of its three rows, the room a block keeps under them, the
 	// Stage row, the button, and the gap after a block and after the Stage row.
-	constexpr float kHead = 56, kRow = 30, kBlockFoot = 6, kStageRow = 60, kButton = 48, kGap = 10;
+	constexpr float kHead = 106, kRow = 54, kBlockFoot = 8, kStageRow = 96, kButton = 58, kGap = 16;
 	constexpr float kBlock = kHead + 3 * kRow + kBlockFoot;
 	const float button = pane.y1 - kButton * scale;
 	// Everything above the button gives way in height together where the pane is short.
 	const float wanted = (static_cast<float>(filled.size()) * (kBlock + kGap) + kStageRow + kGap) * scale;
-	const float unit = scale * std::min(1.f, (button - pane.y0) / wanted);
+	const float unit = scale * std::clamp((button - pane.y0) / wanted, 0.f, 1.25f);
 	float y = pane.y0;
 	const auto cut = [&](float height) {
 		const sf4e::ui::MenuRect box{pane.x0, std::floor(y), pane.x1, std::floor(y + height * unit)};
@@ -610,7 +609,6 @@ void Open(SelectionStart start, const PlayerPick& pick, MenuNavigation& nav, Pic
 	switch (start) {
 	case SelectionStart::Board:
 	case SelectionStart::Roster:
-		state.closesOnChoice = start == SelectionStart::Roster;
 		nav.Prefer(CardOf(pick, Slot::Point));
 		return;
 	case SelectionStart::LookUltra:

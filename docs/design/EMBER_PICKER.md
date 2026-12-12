@@ -125,8 +125,8 @@ first, P1 choosing the stage, and nothing to confirm.
 ```
 room  --Fighter (X / F) or "Change fighter"-->  BOARD, Point marked
 BOARD  Select a fighter  --> Point stored, Partner marked (board stays)
-BOARD  Select a fighter  --> Partner stored --> TEAM page (focus: Point costume)
-                                                  opened for the roster: closes to the room instead
+BOARD  Select a fighter  --> Partner stored --> focus the Team pane on the right
+BOARD  Team and stage    --> TEAM page
 TEAM   Point / Partner rows  --> BOARD with that slot marked
 TEAM   Stage row (P1)        --> STAGE page --> Select a stage: stored, back to TEAM
 TEAM   Done                  --> room
@@ -146,36 +146,10 @@ Back: STAGE -> TEAM -> BOARD -> room
   no error and no refused Select: every tile does something sensible.
 - **Remembered looks.** Choosing a fighter brings back the costume and colour last used on them (as both games do).
 
-### 2.3 Board at 1280x720
+### 2.3 Fighter board
 
-```
- x: 24        161                                   715       876                     1256
-   +---------------------------------------------------------------------------------------+ 0
-   | [< Back]  (mark)  FIGHTERS                                                            |
-   |---------------------------------------------------------------------------------------| 76
-   |                                                           |  TEAM                     | 90
-   |          ..  ..  WHC GKI PCM LRS ALS ..                   | +-----------------------+ | 120
-   |          ..  ?   GUL ABL HEI KUM LEI CHR                  | |# [face] POINT         | |
-   |          CNL CMY RYU KEN KAZ NIN BRY JAC                  | |         Ryu           | | 176
-   |          ZGF RFS DSM SGT JIN XIA YOS RAV                  | |  Costume  < Original >| |
-   |          BSN BLR VEG JRI ASK LIL HWO STE                  | |  Colours  < Own col. >| |
-   |          SKR BLK RLN IBK PAU LAW JUL BOB                  | |  Gems ooo < Attack   >| | 266
-   |          GUY CDY PSN HUG KIN MAR CMG ..                   | +-----------------------+ | 272
-   |          ..  ELN DDL MGM OGR BLC ..  ..                   | +-----------------------+ | 282
-   |                                                           | |  [face] PARTNER  Ken  | |
-   |          8 x 8 cells: 64 square, 6 apart (554 x 554)      | |  Costume / Colours /  | |
-   |          centred in the 828 x 560 board area              | |  Gems, as above       | |
-   |                                                           | +-----------------------+ | 434
-   |                                                           | [picture] Stage  Dojo   > | 444-504
-   |                                                           | [ Team and stage        > ]| 602-650
-   |---------------------------------------------------------------------------------------|
-   | (A) Save point   (B) Back                         Select saves the point fighter       | 720
-   +---------------------------------------------------------------------------------------+
-```
-
-- **Regions.** Body x 24-1256, y 90-650. The pane is SFV's rule: `min(380·s, 0.4·body)` wide, 24·s from the board, shown
-  when the body is at least 820·s wide; on a narrower window the pane goes and the board takes the width (the team
-  page still shows the team). The board area is what is left (828 x 560 here).
+- **Regions.** The Team pane grows into spare width beside the square tiles, up to a third of the board area.
+  The stage page keeps its original detail width.
 - **Cells.** The game's layout trimmed to its occupied box, 8 x 8 for the shipped grid (`boards.txt` in the evidence).
   Pitch `min(areaWidth / columns, areaHeight / rows)`, tile = pitch - 6·s, the board centred in its area; empty cells
   draw nothing. A fighter the layout lacks goes on a row of its own under it; a damaged layout falls back to roster order
@@ -185,19 +159,9 @@ Back: STAGE -> TEAM -> BOARD -> room
   pane and in Describe. Focus: `v2::Focus`. The stored fighter of the marked slot: the accent foot (3·s). A taken tile:
   `DrawCardBadge` "POINT" or "PARTNER" across its foot. Random: the "?" mark in `HeadingFont` at 0.7 of the tile, the
   text colour (accent when stored), as SF4's.
-- **Team pane** (`pickpages::PaneEntries` lists it, `pickpages::LayOutPane` places it: the one layout drawing and the
-  pad read). Heading "TEAM" (30·s). A block
-  per slot the player fills, 152·s tall and 10·s apart, on `CardGround`, the marked slot's with the accent edge: the
-  head (56·s: the board's face, the slot's name in caps, 12·s, the fighter's name in `HeadingFont`, 18·s) and three
-  value rows of 30·s drawn by the library's row parts (`LayOutMenuRow` with the share of a row that cannot grow,
-  `DrawMenuRow`: the label, the value between its arrows; a board's own row, `LayOutBoardRow`, is 48·s and grows,
-  which two fighters' rows have no room for), the Gems row with its set's gems as category icons after the label. Then the Stage row (60·s, a card
-  with the stage's picture) and, at the pane's foot, "Team and stage" (a `v2::Button`, 48·s). At 1280x720 that is 472
-  of the pane's 560; where the pane is shorter (a larger Interface size) the blocks and the Stage row give way in
-  height together, and a head's face and words follow its height. While a card of the board has the focus the pane
-  shows the team as Select on it would make it (`pickpages::PickedOn`, the rule Select itself saves by: the marked
-  slot's fighter, in the look remembered for them, with their gems); with the focus in the pane it is the stored team.
-  A table of pairs' player has their one fighter's block.
+- **Team pane.** The portrait, fighter name, costume, colours and gems grow with the available height. The Stage
+  row and Team and stage button remain below both fighters. The pane previews the focused tile while browsing,
+  then shows the saved team once the last fighter is chosen. A player at a pairs table fills only one fighter.
 - **Hints.** "Save point" / "Save partner" on A, "Back" on B; the status line names what Select does on the focused
   tile ("Select saves the partner", "Select swaps Point and Partner", "Random picks your point for each game").
 

@@ -1,13 +1,13 @@
 // The replays folder as the Replays screen sees it (src/ember/ReplayFolder.hxx, docs/design/EMBER_REPLAYS.md section 6):
 // each file's entry (its date, the points, the room's names, a match of this PC's, Ended early for a file with no clean
 // end), the listing newest first with the Keep marks, files that are not replays left out, and Import's copies. On a
-// folder the test makes under the temporary folder; no game. And Stop watching (SfxtReplays.hxx): when it acts, and the
-// shell's asks.
+// folder the test makes under the temporary folder; no game. The replay viewer uses the same recorded input stream.
 #include <doctest/doctest.h>
 
 #include "ReplayFixtures.hxx"
+#include "ember/ReplayControls.hxx"
 #include "ember/ReplayFolder.hxx"
-#include "ember/SfxtReplays.hxx"
+#include "ember/ReplayInputs.hxx"
 
 #include "common/ProductIdentity.hxx"
 #include "common/ReplayProvenance.hxx"
@@ -158,33 +158,135 @@ TEST_CASE("Import replay takes SFxT Ember's replay files")
 	CHECK(std::wstring(L"*") + replay::kExtension == L"*.sfxtreplay");
 }
 
-TEST_CASE("Stop watching acts while a replay's session plays, where the game offers it")
+TEST_CASE("the pause menu freezes a playing replay's frames; release resumes them, a paused playback stays paused, and Step plays exactly one frame")
 {
-	sf4e::replaytransport::View playback;
-	playback.session = 3;
-	playback.offer.stop = true;
-	CHECK(!sfxte::StopActs(playback)); // no replay
-	playback.playback = true;
-	CHECK(!sfxte::StopActs(playback)); // its Versus still being entered, or its battle gone
-	playback.armed = true;
-	CHECK(sfxte::StopActs(playback));
-	playback.offer.stop = false;
-	CHECK(!sfxte::StopActs(playback)); // a game that does not offer it
+	sfxte::ReplayControls c;
+	c.Start(1, 1000, {true, true, true, true, true}, false);
+	c.Publish(100, true);
+	CHECK(!c.Menu());
+	CHECK(c.Frames(100, true) == 1); // playing at 1x: one frame per call
+	c.ToggleMenu();
+	CHECK(c.Menu());
+	CHECK(c.Frames(100, true) == 0); // the menu freezes the cadence
+	CHECK(c.Frames(300, true) == 0);
+	c.ToggleMenu();
+	CHECK(!c.Menu());
+	CHECK(c.Frames(100, true) == 1); // release resumes
+	// A pause left on stays on through the menu: the menu suspends cadence, not the pause.
+	c.Apply(sf4e::replaytransport::Command::TogglePause, sf4e::replaytransport::Device::Keyboard);
+	c.Publish(100, true);
+	CHECK(c.View().paused);
+	c.ToggleMenu();
+	CHECK(c.Frames(100, true) == 0);
+	c.ToggleMenu();
+	c.Publish(100, true);
+	CHECK(c.View().paused); // the pause is still on after the menu
+	CHECK(c.Frames(100, true) == 0);
+	// Step pauses a playing replay; paused, it queues one frame.
+	c.Apply(sf4e::replaytransport::Command::Step, sf4e::replaytransport::Device::Keyboard);
+	CHECK(c.Frames(100, true) == 1); // the queued frame plays
+	CHECK(c.Frames(100, true) == 0); // and exactly one: nothing else waits
+	// Slower halves the cadence, and again quarters it.
+	c.Apply(sf4e::replaytransport::Command::TogglePause, sf4e::replaytransport::Device::Keyboard); // play on
+	c.Apply(sf4e::replaytransport::Command::Slower, sf4e::replaytransport::Device::Keyboard);
+	c.Publish(100, true);
+	CHECK(c.View().divisor == 2);
+	CHECK(c.Frames(100, true) == 1); // one frame in two calls
+	CHECK(c.Frames(100, true) == 0);
+	c.Apply(sf4e::replaytransport::Command::Slower, sf4e::replaytransport::Device::Keyboard);
+	c.Publish(100, true);
+	CHECK(c.View().divisor == 4);
+	CHECK(c.Frames(100, true) == 1); // one frame in four calls
+	CHECK(c.Frames(100, true) == 0);
+	CHECK(c.Frames(100, true) == 0);
+	CHECK(c.Frames(100, true) == 0);
 }
 
-TEST_CASE("A Stop watching ask is taken once, and only for the playback it was asked under")
+TEST_CASE("a forward seek lands exactly on its target without running past it; a step back lands paused and its restore is taken once")
 {
-	sfxte::StopAsk asks;
-	CHECK(!asks.Take(1)); // nothing asked
-	asks.Ask(1);
-	CHECK(asks.Take(1));
-	CHECK(!asks.Take(1)); // taken once
-	asks.Ask(1);
-	CHECK(!asks.Take(2)); // asked under the last playback: stale for this one, and dropped
-	CHECK(!asks.Take(1));
-	asks.Ask(0);
-	CHECK(!asks.Take(0)); // no session plays
-	asks.Ask(4);
-	asks.Ask(5);
-	CHECK(asks.Take(5)); // the latest ask stands
+	sfxte::ReplayControls c;
+	c.Start(1, 1000, {true, true, true, true, true}, false);
+	c.Publish(100, true);
+	c.Apply(sf4e::replaytransport::Command::JumpForward, sf4e::replaytransport::Device::Keyboard);
+	c.Publish(100, true);
+	CHECK(c.View().seek.seeking);
+	int cursor = 100;
+	while (c.View().seek.seeking && cursor < 400) {
+		const int frames = c.Frames(cursor, true);
+		REQUIRE(frames > 0);
+		CHECK(frames <= static_cast<int>(sf4e::replaytransport::kMostSeekFrames));
+		CHECK(cursor + frames <= 400);      // the seek never runs past its target
+		cursor += frames;
+		c.Publish(cursor, true);
+	}
+	CHECK(cursor == 400); // five seconds on from 100, landed exactly
+	CHECK(c.Frames(400, true) == 1); // at the target the seek lands and the replay plays on
+	c.Publish(400, true);
+	CHECK(!c.View().seek.seeking); // it has landed
+	CHECK(c.View().seek.seeks == 1);
+	// A step back lands paused, and its restore is taken once.
+	c.Apply(sf4e::replaytransport::Command::StepBack, sf4e::replaytransport::Device::Keyboard);
+	c.Publish(400, true);
+	CHECK(c.View().seek.seeking);
+	CHECK(c.TakeRestore());
+	CHECK(!c.TakeRestore()); // once
+	CHECK(c.Frames(399, true) == 0); // it lands paused
+}
+
+TEST_CASE("P2's takeover plays the local pad for P2 and leaves P1's recorded; Retry restores from the anchor")
+{
+	sfxte::ReplayControls c;
+	c.Start(1, 1000, {true, true, true, true, true}, false);
+	c.Publish(100, true);
+	CHECK(c.Frames(100, true) == 1); // the fight is on; the moment is kept here (anchor 100)
+	c.Apply(sf4e::replaytransport::Command::TakeoverSecondary, sf4e::replaytransport::Device::Keyboard);
+	c.Publish(100, true);
+	CHECK(c.View().takeover == sf4e::takeover::Phase::Playing);
+	CHECK(c.View().plan.side == 1);
+	sfxt::netplay::FrameRecord record;
+	record.inputs.machine[0].pad[0] = 0x200; // P1's recorded word
+	record.inputs.machine[1].pad[0] = 0x800; // P2's recorded word
+	sfxt::netplay::SfxtInput local;
+	local.pad[0] = 0x400;
+	c.Facing(true);
+	c.Drive(record, local);
+	CHECK(record.inputs.machine[1].pad[0] == 0x400); // P2 plays the local pad
+	CHECK(record.inputs.machine[0].pad[0] == 0x200); // P1's recorded word stands
+	// Retry goes back to the anchor; the lead-in plays the file, not the player's pad.
+	c.Publish(160, true);
+	c.Apply(sf4e::replaytransport::Command::TakeoverPrimary, sf4e::replaytransport::Device::Keyboard);
+	REQUIRE(c.TakeRestore());
+	CHECK(c.FollowingFile());
+	CHECK(c.Frames(99, true) == 1);
+	CHECK(c.Frames(100, true) == 1);
+	c.Publish(100, true);
+	CHECK(c.View().takeover == sf4e::takeover::Phase::Playing);
+	sfxt::netplay::FrameRecord again;
+	again.inputs.machine[0].pad[0] = 0x200;
+	again.inputs.machine[1].pad[0] = 0x800;
+	c.Drive(again, local);
+	CHECK(again.inputs.machine[1].pad[0] == 0x400); // the local pad still plays P2's side
+	CHECK(again.inputs.machine[0].pad[0] == 0x200); // P1's recorded word stands
+}
+
+TEST_CASE("RecordedInputs coalesces a replay's frames into runs of the same inputs")
+{
+	sfxt::replay::Replay replay;
+	replay.header = SampleHeader();
+	CHECK(sfxte::replays::RecordedInputs(replay).rounds.empty());
+	for (int frame = 0; frame < 3; ++frame) {
+		sfxt::netplay::FrameRecord& record = replay.frames.emplace_back();
+		record.inputs.machine[0].pad[0] = frame < 2 ? sfxte::replays::kSfxtHp : sfxte::replays::kSfxtHk;
+	}
+	const sf4e::replayinputs::Match match = sfxte::replays::RecordedInputs(replay);
+	REQUIRE(match.rounds.size() == 1);
+	const sf4e::replayinputs::Round& round = match.rounds.front();
+	REQUIRE(round.runs.size() == 2);
+	CHECK(round.frames == 3);
+	CHECK(round.runs[0].frames == 2);
+	CHECK(round.runs[0].inputs[0] == sf4e::replayinputs::HP);
+	CHECK(round.runs[0].inputs[1] == 0);
+	CHECK(round.runs[1].frames == 1);
+	CHECK(round.runs[1].inputs[0] == sf4e::replayinputs::HK);
+	CHECK(round.runs[1].inputs[1] == 0); // empty input
 }

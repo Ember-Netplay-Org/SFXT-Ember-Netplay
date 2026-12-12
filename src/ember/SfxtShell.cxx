@@ -2,7 +2,7 @@
 #include "ember/SfxtShell.hxx"
 
 #include "ember/EmberHost.hxx"
-#include "ember/RoomBattle.hxx"
+#include "common/ReplayTransport.hxx"
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtFightChat.hxx"
 #include "ember/SfxtGame.hxx"
@@ -130,7 +130,7 @@ void BeginFrame()
 	presentation.Update(snapshot.menuContext, snapshot.session.match, snapshot.offlineRequested, overlay::GameWindowFocused());
 	// Entering the game's main menu opens Ember, as SF4 Ember's overlay opens over its main menu: at boot and back from
 	// the game's own modes. Closed there with Start or F10, it stays closed until the menu is entered again.
-	const bool atMenu = snapshot.menuContext == input::MenuContext::MainMenu;
+	const bool atMenu = snapshot.menuContext == input::MenuContext::MainMenu && !snapshot.replays.playback.playback;
 	if (atMenu && !shell.atMenu) shell.menuOpenPending = true;
 	if (!atMenu) shell.menuOpenPending = false;
 	shell.atMenu = atMenu;
@@ -207,21 +207,7 @@ void DrawOpenHint(const Snapshot& snapshot, const sf4e::ui::OverlayPresentation&
 	sf4e::ui::DrawShortcutHint(sf4e::ui::ShortcutHintAlpha(hint.Left(due, GetTickCount64() / 1000.0)));
 }
 
-// Stop watching over a replay whose session plays, Ember's menu hidden (SfxtReplays.hxx: Capabilities::replayStop): Esc
-// asks it with the game window in front, as the pad's View does in the pad update (HoldsMenuPads), and "View / Esc:
-// Stop watching" shows at the top of the picture for the fight's first seconds, fading as the open hint does.
-void FollowReplayStop(const sf4e::replaytransport::View& playback)
-{
-	static sf4e::ui::TimedHint hint(sf4e::ui::ShortcutHintSeconds);
-	const bool acts = StopActs(playback);
-	const ImGuiIO& io = ImGui::GetIO();
-	if (acts && overlay::GameWindowFocused() && !io.WantTextInput && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-		AskReplayStop(playback.session);
-	const float alpha = sf4e::ui::ShortcutHintAlpha(hint.Left(acts, GetTickCount64() / 1000.0));
-	if (alpha <= 0) return;
-	const std::string text = std::string("View / Esc: ") + sf4e::loc::T("room.stop_watching");
-	sf4e::ui::DrawPassiveHint("Ember replay stop", text.c_str(), 44, alpha);
-}
+
 
 // Ember's match HUD over a room's fight, as SF4 Ember draws it (the library's MatchStripOf and DrawMatchLayer): the
 // players' names and marks, the score and the link while Ember's menu is hidden and the player shows the HUD, laid out
@@ -230,19 +216,8 @@ void FollowReplayStop(const sf4e::replaytransport::View& playback)
 // (not valid otherwise), which fight chat keeps off, as SF4's overlay seats it.
 sf4e::ui::MatchStripBox DrawMatchHud(const facade::PresentationSnapshot& frame, bool shellShown)
 {
+	if (!frame.ggpoSessionActive || frame.runtime->replays.playback.playback) return {};
 	const auto& preferences = frame.runtime->preferences;
-	// A replay plays on the room's battle: its recorded sides' names on the caption plates, without the link's stats.
-	if (const auto* session = RoomBattles().Playback().ActiveSession()) {
-		if (!shellShown && preferences.showMatchHud && (!session->names[0].empty() || !session->names[1].empty())) {
-			sf4e::ui::ExportCaptionView caption;
-			caption.names[0] = session->names[0];
-			caption.names[1] = session->names[1];
-			caption.nameOffset = preferences.matchHudNameOffset;
-			sf4e::ui::DrawExportCaption(caption);
-		}
-		return {};
-	}
-	if (!frame.ggpoSessionActive) return {};
 	const sf4e::ui::MatchStripView strip = sf4e::MatchStripOf(frame.netplay, preferences);
 	const bool passive = !shellShown;
 	sf4e::ui::DrawMatchLayer(strip, passive, preferences.showMatchHud);
@@ -299,8 +274,8 @@ overlay::OverlayUi::Shown Draw()
 	} else {
 		shell.host.Background(snapshot, shell.game, quickLines, seat);
 		DrawOpenHint(snapshot, presentation);
-		FollowReplayStop(snapshot.replays.playback);
 	}
+	const bool replayHolds = DrawReplayLayer(snapshot, presentation.Visible());
 	const bool trainingHolds = traininglayer::Draw(snapshot, presentation.Visible(), shell.host.Shell().UnreadChat(), overlay::GameWindowFocused());
 	s_menuPads.Publish(presentation.Visible(), shell.openRequest);
 	if (presentation.Visible() != shell.wasShown) {
@@ -309,7 +284,7 @@ overlay::OverlayUi::Shown Draw()
 			input::RoomStateName(snapshot.session.room), input::MatchStateName(snapshot.session.match));
 	}
 	// The lab's controls take the mouse and the keys as Ember's menu does.
-	return {presentation.Visible() || trainingHolds, f10};
+	return {presentation.Visible() || trainingHolds || replayHolds, f10};
 }
 
 } // namespace
@@ -334,16 +309,9 @@ bool HoldsMenuPads()
 		const bool allowed = input::ControllerOpensMenu(snapshot->menuContext) && snapshot->inputCapture == input::Capture::Idle;
 		if (start.Update(allowed, pad.physical) && (overlay::GameWindowFocused() || s_menuPads.StartOpens()))
 			s_menuPads.Request(sf4e::ui::MenuPads::Kind::Controls);
-		// A fresh View over a replay whose session plays is Stop watching's (FollowReplayStop), while Ember's menu does
-		// not hold the pad.
-		static bool viewHeld = false;
-		const bool view = (pad.physical & input::xinput::View) != 0;
-		if (view && !viewHeld && !s_menuPads.Holds() && StopActs(snapshot->replays.playback))
-			AskReplayStop(snapshot->replays.playback.session);
-		viewHeld = view;
 	}
 	const bool trainingHolds = traininglayer::PadUpdate(*snapshot, xinput, s_menuPads.Holds(), overlay::GameWindowFocused());
-	return s_menuPads.Holds() || chatHolds || trainingHolds || NativeMenuLocked(*snapshot);
+	return snapshot->replays.playback.playback || s_menuPads.Holds() || chatHolds || trainingHolds || NativeMenuLocked(*snapshot);
 }
 
 bool TakeMainMenuItem(int item)
@@ -371,14 +339,13 @@ void Released()
 	traininglayer::Release();
 }
 
-// Kept from the game: a key press at a main menu a room locks, as its pads are (a release still reaches it), and Esc,
-// pressed and released, while a replay's Stop watching acts on it (FollowReplayStop).
+// The replay transport owns its keys during playback; Alt shortcuts still reach the game.
 bool TakesKey(unsigned message, unsigned key)
 {
 	if (!EmberRuntimeRunning()) return false;
 	const auto snapshot = facade::GetRuntimeSnapshotShared();
 	if (!snapshot) return false;
-	if (key == VK_ESCAPE && StopActs(snapshot->replays.playback)) return true;
+	if (sf4e::replaytransport::KeepsKey(sf4e::replaytransport::KeysOf(snapshot->replays.playback), message, key)) return true;
 	return message == WM_KEYDOWN && NativeMenuLocked(*snapshot);
 }
 

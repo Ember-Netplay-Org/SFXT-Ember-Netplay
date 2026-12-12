@@ -5,7 +5,7 @@
 // fighters, costumes, gems, stage and rules, with the room's seed), and its battle plays the recorded frames under the
 // rollback core with no peer (NetplayBattle on a netplay::ReplaySeat). The battle leaves once the file's last frame is
 // played; a file that ended early stops where its frames stop; the player's Stop watching leaves it before then (Stop).
-// Back at the main menu the playback is over. No seek, no takeover, no meter.
+// A restart for a seek keeps the playback and its controls alive across the return to the main menu.
 //
 // The checkpoints the battle confirms are compared with the file's own as they come: a replay that plays apart from its
 // recording is logged once, with the first frame that differs. "replay:" lines in sfxt.log name the file.
@@ -15,6 +15,10 @@
 
 #include "battle/NetplayBattle.hxx"
 #include "battle/ReplayFile.hxx"
+#include "ember/ReplayControls.hxx"
+#include "common/ReplayInputLane.hxx"
+
+#include <memory>
 
 #include <filesystem>
 #include <optional>
@@ -31,19 +35,23 @@ public:
 	// Plays the replay at `path` from the main menu: nothing when it starts, else why it cannot (as a player reads it;
 	// logged too). `late`: on time for a player; late for a lab build's rollbacks on the recorded match
 	// (netplay::ReplaySeat::late).
-	std::optional<std::string> Play(const std::filesystem::path& path, sfxt::netplay::LateSide late = {});
+	std::optional<std::string> Play(const std::filesystem::path& path, sfxt::netplay::LateSide late = {}, bool meter = false);
+	ReplayControls& Controls() { return controls_; }
+	std::shared_ptr<const sf4e::replaylane::Lanes> Lanes() const { return playing_ ? playing_->lanes : nullptr; }
+	const sfxt::netplay::RollbackSession& Session() const { return battle_->Session(); }
 	// Each outer tick: the session once the battle has loaded, the checkpoints compared, the end.
 	void Poll();
-	// Stop watching (SfxtReplays: the pad's View or Esc): the battle leaves as at the file's last frame
+	void PollControls();
+	// Stop watching from the replay menu: the battle leaves as at the file's last frame
 	// (LeaveReason::ReplayStopped), and the playback is over once the main menu is back, as after any replay. Only while
 	// Stoppable; nothing otherwise.
 	void Stop();
 	// Stop acts now: the replay's session plays and its battle has not left. Not while its Versus is still being
 	// entered (the launch would be left half made), nor once the battle leaves on its own.
 	bool Stoppable() const;
-	// The replay's session while its battle plays: the recorded sides' names, for the match HUD's caption; null otherwise.
-	const sfxt::replay::Session* ActiveSession() const {
-		return Stoppable() && playing_->replay.session ? &*playing_->replay.session : nullptr;
+	// Recorded identities are available from launch, independent of whether the battle can step yet.
+	const sfxt::replay::Session* RecordedSession() const {
+		return playing_ && playing_->replay.session ? &*playing_->replay.session : nullptr;
 	}
 	// A replay is being played, from Play until the main menu is back after its battle.
 	bool Playing() const { return playing_.has_value(); }
@@ -62,8 +70,10 @@ private:
 	// The replay being played.
 	struct Current {
 		std::string name;                          // the file's name, for the log
-		sfxt::replay::Replay replay;               // its frames move into the session when the battle has loaded
-		sfxt::netplay::LateSide late;              // the session's (ReplaySeat::late)
+		sfxt::replay::Replay replay;               // the recording's frames move into seat
+		sfxt::netplay::Seat seat;
+		std::shared_ptr<const sf4e::replaylane::Lanes> lanes;
+		bool restarting = false;
 		std::size_t compared = 0;                  // the battle's checkpoints compared so far
 		std::optional<int> apartFrom;              // the first checkpoint that differed (logged once)
 		bool started = false;
@@ -71,11 +81,14 @@ private:
 		bool stopped = false;                      // the player stopped it (Stop), for the log
 		std::optional<sfxt::battle::Ending> ended; // the battle ended; over once the main menu is back
 	};
+	std::optional<std::string> Launch(const sfxt::game::BattleLaunch& launch);
 	void Compare(Current& current) const;
 	Played Finish(const Current& current, const sfxt::battle::Ending& ending);
 
 	sfxt::battle::NetplayBattle* battle_ = nullptr;
 	std::string battleId_;
+	ReplayControls controls_;
+	std::uint32_t sessions_ = 0;
 	std::optional<Current> playing_;
 	std::optional<Played> played_;
 };

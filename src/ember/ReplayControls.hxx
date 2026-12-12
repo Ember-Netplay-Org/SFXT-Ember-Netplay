@@ -1,0 +1,139 @@
+#pragma once
+
+#include "common/ReplayTransport.hxx"
+#include "netplay/SessionSeat.hxx"
+
+namespace sfxte {
+
+// One clock for the recording, the strip and the input lanes. All calls run on the game thread.
+// SFxT's rollback slots expire and are not loadable across scene changes. A backward seek therefore
+// re-enters the original launch, then runs the same bounded catch-up as a forward seek.
+class ReplayControls final : public sfxt::netplay::ReplayDriver, private sf4e::takeover::Port {
+	using Command = sf4e::replaytransport::Command;
+	using Phase = sf4e::takeover::Phase;
+	using Machine = sf4e::takeover::Machine;
+public:
+	void Start(std::uint32_t id, int frames, sf4e::replaytransport::Offer offer, bool meter)
+	{
+		*this = ReplayControls{};
+		view_.playback = true;
+		view_.session = id;
+		view_.offer = offer;
+		view_.meter = meter;
+		view_.seek.total = view_.roundFrames[0] = static_cast<std::uint32_t>(frames);
+		view_.seek.last = view_.seek.total - 1;
+	}
+
+	const sf4e::replaytransport::View& View() const { return view_; }
+	bool Menu() const { return menu_; }
+	bool FollowingFile() const { return !take_.Taken() || seek_.Seeking(); }
+	void Facing(bool p1FacesLeft) { p1FacesLeft_ = p1FacesLeft; }
+	bool TakeRestore() { return seek_.TakeRestore(); }
+	bool Verifiable() const { return !take_.Taken() && !seek_.Seeking(); }
+
+	void Publish(int position, bool armed)
+	{
+		view_.armed = armed;
+		view_.cursor = view_.seek.position = static_cast<std::uint32_t>(position);
+		view_.paused = menu_ || clock_.Paused();
+		view_.divisor = clock_.Divisor();
+		view_.takeover = take_.GetPhase();
+		view_.plan = take_.GetPlan();
+		seek_.Show(view_.seek);
+	}
+
+	// Opening the menu suspends cadence, not the user's pause/speed settings.
+	void ToggleMenu()
+	{
+		if (!view_.armed) return;
+		menu_ = !menu_;
+		++view_.taken;
+	}
+
+	void Apply(Command command, sf4e::replaytransport::Device device)
+	{
+		using namespace sf4e::replaytransport;
+		if (!view_.armed) return;
+		view_.device = device;
+		++view_.taken;
+		const int position = static_cast<int>(view_.cursor);
+		switch (KindOf(command)) {
+		case Kind::Transport:
+			if (!take_.Taken()) clock_.Apply(command);
+			break;
+		case Kind::Layer:
+			if (command == Command::Inputs) view_.lanes = !view_.lanes;
+			else view_.meter = !view_.meter;
+			break;
+		case Kind::Seek:
+			if (view_.offer.seek && !take_.Taken()) {
+				const auto order = seek_.Plan(command, position, {0, static_cast<int>(view_.seek.last)});
+				if (order.pause) clock_.Pause();
+				if (order.made) seek_.Begin(order.target, position);
+			}
+			break;
+		case Kind::Takeover:
+			if (!view_.offer.takeover || seek_.Seeking()) break;
+			if (take_.Act(StepOf(command, take_.GetPhase()), *this) == Machine::Acted::Refused) ++view_.refused;
+			break;
+		}
+	}
+
+	int Frames(int cursor, bool fight) override
+	{
+		fight_ = fight;
+		if (menu_) return 0;
+		if (seek_.Reached(cursor)) seek_.Land();
+		const auto wrap = seek_.Wrap(cursor);
+		if (wrap.made) seek_.Begin(wrap.target, cursor);
+		if (seek_.Seeking()) {
+			// Never run beyond a landing. A negative distance waits for Poll to start the new battle.
+			return std::clamp(seek_.Target() - cursor, 0, static_cast<int>(sf4e::replaytransport::kMostSeekFrames));
+		}
+		if (take_.Taken()) {
+			take_.EndRound(fight && cursor < static_cast<int>(view_.seek.total), *this);
+			return take_.GetPhase() == Phase::Playing ? 1 : 0;
+		}
+		return clock_.Hold() ? 0 : 1;
+	}
+
+	void Drive(sfxt::netplay::FrameRecord& record, const sfxt::netplay::SfxtInput& local) const override
+	{
+		if (FollowingFile()) return;
+		const auto& plan = take_.GetPlan();
+		auto& inputs = record.inputs.machine;
+		inputs[plan.side].pad[0] = local.pad[0];
+		auto& other = inputs[1 - plan.side].pad[0];
+		const bool otherOnRight = (plan.side == 0) != p1FacesLeft_;
+		other = static_cast<std::uint16_t>(sf4e::takeover::OtherWord(plan.other, other, otherOnRight, {4, 8, 2}));
+		record.decisions = {};
+	}
+
+private:
+	bool Keep(int) override
+	{
+		if (!fight_ || view_.cursor >= view_.seek.total) return false;
+		anchor_ = static_cast<int>(view_.cursor);
+		seek_.ClearLoop();
+		return true;
+	}
+	bool PutBack() override
+	{
+		if (view_.cursor != static_cast<std::uint32_t>(anchor_)) seek_.Begin(anchor_, static_cast<int>(view_.cursor));
+		return true;
+	}
+	void Entered(Phase phase) override
+	{
+		if (phase == Phase::Off) clock_.Pause();
+		else clock_.Reset();
+	}
+
+	sf4e::replaytransport::View view_;
+	sf4e::replaytransport::Transport clock_;
+	sf4e::replaytransport::Seek seek_;
+	Machine take_;
+	int anchor_ = 0;
+	bool menu_ = false, fight_ = false, p1FacesLeft_ = false;
+};
+
+} // namespace sfxte

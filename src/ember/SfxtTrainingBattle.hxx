@@ -20,4 +20,7 @@ void InstallTrainingBattle();
 // Inside ImGui's frame, behind every window: the hitbox viewer's boxes as the battle's last update left them, if one runs.
 void DrawTrainingBoxes();
 
+// The replay uses the same fighter measurements without taking over Training's lab or dummy.
+void DrawReplayMeter();
+
 } // namespace sfxte

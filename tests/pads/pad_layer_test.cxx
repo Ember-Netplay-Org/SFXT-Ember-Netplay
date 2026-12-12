@@ -244,6 +244,20 @@ void Recording()
 	CHECK_EQ(LastSeen(2).stick, 1);
 	CHECK(LastSeen(2).Held());
 
+	XINPUT_GAMEPAD triggers = idle;
+	triggers.bLeftTrigger = XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
+	triggers.bRightTrigger = XINPUT_GAMEPAD_TRIGGER_THRESHOLD + 1;
+	Record(2, &triggers);
+	CHECK(!LastSeen(2).leftTrigger);
+	CHECK(LastSeen(2).rightTrigger);
+	triggers.bLeftTrigger = 255;
+	triggers.bRightTrigger = 0;
+	Record(2, &triggers);
+	CHECK(LastSeen(2).leftTrigger);
+	CHECK(!LastSeen(2).rightTrigger);
+	Record(2, nullptr);
+	CHECK(!LastSeen(2).leftTrigger);
+
 	CHECK_EQ(StickDirections(Gamepad(0, 0, kStickLean)), 0); // at the threshold: not yet
 	CHECK_EQ(StickDirections(Gamepad(0, 0, -kStickLean - 1)), 2);
 	CHECK_EQ(StickDirections(Gamepad(0, -32768, 0)), 4);

@@ -167,7 +167,7 @@ void DrawSlotHead(ImDrawList* draw, v2::Box b, const PlayerPick& shown, const pi
 {
 	const auto& colours = v2::Colors();
 	const float s = S(), pad = std::floor(b.H() * .11f), side = b.H() - 2 * pad;
-	const float label = std::floor((std::min)(12 * s, side * .3f)), name = std::floor((std::min)(18 * s, side * .42f));
+	const float label = std::floor((std::min)(17 * s, side * .3f)), name = std::floor((std::min)(30 * s, side * .46f));
 	const v2::Box portrait{ImVec2(b.min.x + pad + 3 * s, b.min.y + pad), ImVec2(b.min.x + pad + 3 * s + side, b.max.y - pad)};
 	DrawPortrait(draw, portrait, shown, rows);
 	const float x = portrait.max.x + 12 * s, room = b.max.x - x - pad;
@@ -210,7 +210,7 @@ void DrawPaneRowWords(ImDrawList* draw, const MenuEntry& e, const sf4e::ui::Menu
 	const std::vector<sf4e::ui::SelectionImage>& marks = {})
 {
 	sf4e::ui::DrawMenuRow(draw, e, at, e.enabled);
-	const float s = S(), side = std::floor((std::min)(18 * s, (at.row.y1 - at.row.y0) * .6f)), top = std::floor((at.row.y0 + at.row.y1 - side) * .5f);
+	const float s = S(), side = std::floor((std::min)(28 * s, (at.row.y1 - at.row.y0) * .6f)), top = std::floor((at.row.y0 + at.row.y1 - side) * .5f);
 	float x = at.label.x0 + ImGui::CalcTextSize(e.label.c_str()).x + 8 * s;
 	for (const sf4e::ui::SelectionImage& mark : marks) {
 		if (x + side > at.value.x0 - 8 * s) break;
@@ -289,13 +289,13 @@ void DrawTile(ImDrawList* draw, const MenuEntry& e, v2::Box b, bool focused, boo
 
 } // namespace
 
-BodyArea LayOutBody(float height)
+BodyArea LayOutBody(float height, float paneWidth)
 {
 	BodyArea area;
 	area.origin = ImGui::GetCursorScreenPos();
 	area.width = ImGui::GetContentRegionAvail().x;
 	area.main = {area.origin, ImVec2(area.origin.x + area.width, area.origin.y + height)};
-	area.pane = v2::CutRight(area.main, std::floor((std::min)(kPaneWidth * S(), area.width * .4f)), kPaneGap * S());
+	area.pane = v2::CutRight(area.main, std::floor((std::min)(paneWidth, area.width * .4f)), kPaneGap * S());
 	return area;
 }
 
@@ -307,7 +307,11 @@ void EndBody(const BodyArea& area)
 
 void DrawBoard(const std::vector<MenuEntry>& entries, MenuNavigation& nav, MenuAction& action, float height, const BoardView& view)
 {
-	const BodyArea area = LayOutBody(height);
+	// Give the team the space beside the square tiles before taking any width from the roster.
+	const float width = ImGui::GetContentRegionAvail().x;
+	const float roster = height * view.board.columns / (std::max)(1, view.board.rows);
+	const float pane = (std::max)(kPaneWidth * S(), (std::min)(width * .34f, width - roster - kPaneGap * S()));
+	const BodyArea area = LayOutBody(height, pane);
 	// An empty cell of the game's layout draws nothing.
 	const pickpages::BoardGeometry geometry =
 		pickpages::FitBoard(view.board, area.main.min.x, area.main.min.y, area.main.W(), area.main.H(), kTileGap * S());
@@ -434,7 +438,7 @@ void DrawStageCards(const std::vector<MenuEntry>& entries, MenuNavigation& nav, 
 {
 	const auto& colours = v2::Colors();
 	const float s = S(), gap = 8 * s, caption = kCaption * s, font = (std::min)(ImGui::GetFontSize(), 15 * s);
-	const BodyArea area = LayOutBody(height);
+	const BodyArea area = LayOutBody(height, kPaneWidth * s);
 	const sf4e::ui::GalleryGrid grid = sf4e::ui::FitGallery(entries.size(), area.main.W(), area.main.H(), gap, kStageCardShape.aspect,
 		caption, kStageCardShape.narrowest * s, kStageCardShape.widest * s);
 	ImDrawList* draw = ImGui::GetWindowDrawList();

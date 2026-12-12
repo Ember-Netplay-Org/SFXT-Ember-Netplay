@@ -2,6 +2,9 @@
 #include "ember/SfxtTrainingBattle.hxx"
 
 #include "ember/SfxtHitboxes.hxx"
+#include "ember/RoomBattle.hxx"
+#include "ember/ReplayInputs.hxx"
+#include "ui/FrameMeterWindow.hxx"
 #include "ember/SfxtMeterSample.hxx"
 #include "ember/SfxtTrainingLab.hxx"
 
@@ -84,8 +87,43 @@ void MeterLog::Note(const training::MeterView& view, const game::FighterFrames& 
 	measured_ = reading.valid;
 }
 
-// One Training battle: its fighters' reader, the meter, its feed and log, the hitbox viewer's boxes and the lab's hold on
-// it.
+void ConfigureMeter(training::FrameMeter& meter, const training::MeterOptions& options)
+{
+	meter.SetHistory(static_cast<std::size_t>(options.history));
+	meter.SetContinuous(options.continuous);
+	meter.SetProximityGuard(options.proximityGuard);
+}
+
+// A paused frame is not a new sample. A seek or a fresh playback starts a new history.
+class ReplayMeter {
+public:
+	explicit ReplayMeter(const game::BattleAddresses& addresses) : reader_(addresses) {}
+	void Update(void* system, ReplayPlayback& playback)
+	{
+		auto& controls = playback.Controls();
+		const auto& view = controls.View();
+		const int frame = playback.Session().Frame();
+		if (frame == last_ || !frame) return;
+		last_ = frame;
+		const auto fighters = reader_.Read(system);
+		controls.Facing(fighters.sides[0].facingLeft);
+		if (!view.meter) return;
+		ConfigureMeter(meter_, sf4e::ui::TrainingMeterOptions());
+		auto samples = feed_.Feed(fighters);
+		const auto& inputs = playback.Session().LastInputs();
+		for (int side = 0; side < 2; ++side)
+			samples[side].input = sf4e::replayinputs::PadWord(replays::ReplayButtons(inputs.machine[side].pad[0]));
+		meter_.Observe(frame, samples);
+	}
+	const training::MeterView& View() const { return meter_.View(); }
+private:
+	game::FighterReader reader_;
+	training::FrameMeter meter_;
+	MeterFeed feed_;
+	int last_ = 0;
+};
+
+// One Training battle, including the lab and its dummy.
 class TrainingBattle {
 public:
 	TrainingBattle(std::uint64_t generation, const game::BattleAddresses& addresses)
@@ -94,9 +132,7 @@ public:
 
 	void AfterUpdate(void* system) {
 		const training::MeterOptions options = sf4e::ui::TrainingMeterOptions();
-		meter_.SetHistory(static_cast<std::size_t>(options.history));
-		meter_.SetContinuous(options.continuous);
-		meter_.SetProximityGuard(options.proximityGuard);
+		ConfigureMeter(meter_, options);
 		const game::FighterFrames fighters = reader_.Read(system);
 		MeterPair samples = feed_.Feed(fighters);
 		// Each side's input as the battle took it, for the classic meter's lanes.
@@ -131,12 +167,21 @@ private:
 struct Followed {
 	const game::BattleAddresses* addresses = nullptr;
 	std::unique_ptr<TrainingBattle> battle;
+	std::optional<ReplayMeter> replay;
 };
 Followed s_followed;
 
 // After every battle update (game::SetUpdateWatch): the Training battle that runs, made when a new one is seen; an update
 // under the game's pause menu is a held one.
 void AfterUpdate(void* system) {
+	auto& playback = RoomBattles().Playback();
+	const auto& view = playback.Controls().View();
+	if (playback.Stoppable() && !view.seek.seeking && (view.meter || !view.FileInputs())) {
+		if (!s_followed.replay) s_followed.replay.emplace(*s_followed.addresses);
+		s_followed.replay->Update(system, playback);
+	} else {
+		s_followed.replay.reset();
+	}
 	const game::TrainingFollow::View now = game::TrainingNow();
 	if (!now.running) {
 		if (s_followed.battle) s_followed.battle->Leave();
@@ -172,6 +217,16 @@ void InstallTrainingBattle() {
 	s_followed.addresses = game::BattleAddressesFor(*exe);
 	game::SetUpdateWatch(&AfterUpdate);
 	game::SetPadsOwner(&OnPads);
+}
+
+void DrawReplayMeter()
+{
+	if (!s_followed.replay) return;
+	const auto options = sf4e::ui::TrainingMeterOptions();
+	const float scale = sf4e::ui::FrameMeterHudScale(options.size);
+	const auto* viewport = ImGui::GetMainViewport();
+	const float bottom = viewport->Pos.y + viewport->Size.y * sf4e::ui::TrainingMeterBottom();
+	sf4e::ui::DrawFrameMeterWindow(s_followed.replay->View(), scale, sf4e::ui::TrainingMeterWidth(scale), bottom, options);
 }
 
 void DrawTrainingBoxes() {

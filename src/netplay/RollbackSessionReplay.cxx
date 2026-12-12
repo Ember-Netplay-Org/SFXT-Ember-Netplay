@@ -36,12 +36,17 @@ public:
 	StepResult Step(const SfxtInput& local) override
 	{
 		if (!s_.run_.gate.CanAdvanceDeterministicFrame()) return StepResult::Waiting;
-		if (!CatchUp()) return StepResult::Failed;
-		if (const std::optional<StepResult> stopped = s_.AdvanceLive(local)) return *stopped;
+		const int count = seat_.driver ? seat_.driver->Frames(s_.Frame(), !s_.game_.InputsIgnored()) : 1;
+		if (!count) return StepResult::Waiting;
+		for (int i = 0; i < count; ++i) {
+			if (!CatchUp()) return StepResult::Failed;
+			if (const std::optional<StepResult> stopped = s_.AdvanceLive(local)) return *stopped;
+		}
 		return StepResult::Advanced;
 	}
-	std::optional<StepResult> Begin(const SfxtInput&) override
+	std::optional<StepResult> Begin(const SfxtInput& local) override
 	{
+		local_ = local;
 		if (s_.run_.timeline.Held() < 0 && !s_.SaveForward(0)) return StepResult::Failed;
 		return std::nullopt;
 	}
@@ -49,7 +54,9 @@ public:
 	{
 		const int frame = s_.Frame();
 		if (static_cast<std::size_t>(frame) >= seat_.frames.size()) return StepResult::Ended;
-		s_.PlayRecorded(inputs_.Play(frame, s_.game_.InputsIgnored()), FramePass::Live);
+		FrameRecord record = inputs_.Play(frame, s_.game_.InputsIgnored());
+		if (seat_.driver) seat_.driver->Drive(record, local_);
+		s_.PlayRecorded(record, FramePass::Live);
 		return std::nullopt;
 	}
 	std::optional<StepResult> End(int frame) override
@@ -77,7 +84,9 @@ private:
 		return true;
 	}
 
-	const ReplaySeat seat_;
+	// RoleFor receives the session's own config_.seat, which outlives the role.
+	const ReplaySeat& seat_;
+	SfxtInput local_;
 	LateInputs inputs_; // over seat_.frames
 };
 

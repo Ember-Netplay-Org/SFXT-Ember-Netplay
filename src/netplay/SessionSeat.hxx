@@ -68,12 +68,21 @@ struct SyncTestSeat {
 	int distance = 1; // frames GGPO's synctest replays every frame, at least one
 };
 
+// Optional game-thread controls owned by the viewer for the duration of this seat.
+// A recording played by a diagnostic tool needs neither a clock nor a player.
+class ReplayDriver {
+public:
+	virtual ~ReplayDriver() = default;
+	virtual int Frames(int cursor, bool fight) = 0;
+	virtual void Drive(FrameRecord& record, const SfxtInput& local) const = 0;
+};
 struct ReplaySeat {
 	std::vector<FrameRecord> frames; // each frame as it was played, from frame 0 (a replay file's); at least one
 	// On time (a player's replay): every frame played as recorded, once. Late (a lab build's rollbacks on a recorded 1v1):
 	// one side's inputs come as a GGPO peer's do, the frames after its last input in play on GGPO's guess, and a frame the
 	// record then contradicts is loaded and played again (LateInputs.hxx).
 	LateSide late;
+	ReplayDriver* driver = nullptr;
 };
 
 using Seat = std::variant<FighterSeat, WatcherSeat, SyncTestSeat, ReplaySeat>;

@@ -9,8 +9,8 @@
 //                   beside it the team pane: the Point slot over the Partner slot, each with the team page's
 //                   Costume, Colours and Gems rows under its head, then the Stage row and "Team and stage", so a
 //                   whole team is made without leaving the board. The board fills the marked slot. Saving the point
-//                   marks the partner; saving the partner opens the team page (or closes the picker, opened for the
-//                   room's Fighter). The fighter the other slot holds is a taken tile: Select swaps the two, each in
+//                   marks the partner; finishing the team focuses its pane on the right. A partner-only shortcut closes.
+//                   The fighter the other slot holds is a taken tile: Select swaps the two, each in
 //                   their own look. Random fills the point only.
 //   team            value rows: each fighter (Select: the board, that slot marked), their costume (Original, Swap,
 //                   Alternate) and colour (Own, Second, Custom 1-3) (Left and Right), "Customize colours" (Select:
@@ -184,8 +184,7 @@ struct PickerState {
 	Slot marked = Slot::Point;
 	// The page it was opened on for one change: Back from it closes the picker. Empty when opened on the board.
 	std::string startPage;
-	// The change it was opened for closes it once made: the partner saved (the room's Fighter, the table's Partner), or
-	// the stage chosen.
+	// A shortcut to just the partner or stage closes once the choice is made.
 	bool closesOnChoice = false;
 };
 

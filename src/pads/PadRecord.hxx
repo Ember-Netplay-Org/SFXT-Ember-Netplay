@@ -19,6 +19,7 @@ struct PadSeen {
 	bool connected = false;
 	uint16_t buttons = 0;
 	uint8_t stick = 0;
+	bool leftTrigger = false, rightTrigger = false;
 	// Anything held: a button or a direction.
 	bool Held() const { return buttons != 0 || stick != 0; }
 };

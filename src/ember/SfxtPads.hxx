@@ -15,6 +15,7 @@ struct Pad {
 	unsigned directions = 0;
 	// The buttons in the library's physical XInput layout (input::xinput::Physical): A, B, Start, View...
 	unsigned physical = 0;
+	unsigned triggers = 0; // analog LT/RT past the XInput threshold
 };
 
 Pad Read(int slot);
