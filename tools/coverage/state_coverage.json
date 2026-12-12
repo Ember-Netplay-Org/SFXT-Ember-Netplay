@@ -1015,6 +1015,7 @@
 "0x11D01F8": "rng.emEffectSeed",
 "0x11D1060": "jobs.scheduler",
 "0x11D1058": "sound.cueSheets",
+"0x13344C8": "hud.announceMovie",
 "0x11D0158": "effects.manager",
 "0x11CFFA0": "effects.traceEngine",
 "0x11CD638": "replay.io",

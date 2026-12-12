@@ -14,54 +14,6 @@ msgstr ""
 msgid "app.name"
 msgstr "SFxT Ember"
 
-msgid "sfxt.viewer.title"
-msgstr "Replay controls"
-
-msgid "sfxt.viewer.playback"
-msgstr "PLAYBACK"
-
-msgid "sfxt.viewer.practice"
-msgstr "ANALYSIS & PRACTICE"
-
-msgid "sfxt.viewer.frame"
-msgstr "1 frame"
-
-msgid "sfxt.viewer.back"
-msgstr "Jump back"
-
-msgid "sfxt.viewer.forward"
-msgstr "Jump forward"
-
-msgid "sfxt.viewer.jump"
-msgstr "5 sec"
-
-msgid "sfxt.viewer.mark_a"
-msgstr "Set A"
-
-msgid "sfxt.viewer.mark_b"
-msgstr "Set B"
-
-msgid "sfxt.viewer.clear"
-msgstr "Clear"
-
-msgid "sfxt.viewer.p1"
-msgstr "Take over P1"
-
-msgid "sfxt.viewer.p2"
-msgstr "Take over P2"
-
-msgid "sfxt.viewer.resume"
-msgstr "Return to replay"
-
-msgid "sfxt.viewer.click"
-msgstr "Click timeline to seek"
-
-msgid "sfxt.viewer.pad_legend"
-msgstr "D-pad   Navigate       {0}   Select       {1}   Back"
-
-msgid "sfxt.viewer.keys_legend"
-msgstr "Arrows   Navigate       Enter   Select       Esc   Back"
-
 msgid "shell.home_title"
 msgstr "SFxT EMBER"
 

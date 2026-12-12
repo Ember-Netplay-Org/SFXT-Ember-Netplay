@@ -58,16 +58,16 @@ public:
 		const Items items{{
 			{Command::TogglePause, T(controls.Paused() ? "replays.controls.play" : "replays.controls.pause"), "F1", "", file},
 			{Command::CycleSpeed, T("replays.controls.speed"), "F3 / F4", ui::ReplaySpeed(v.divisor), file},
-			{Command::StepBack, T("replays.controls.step_back"), ",", T("sfxt.viewer.frame"), seek},
-			{Command::Step, T("replays.controls.step"), "F2", T("sfxt.viewer.frame"), file},
-			{Command::JumpBack, T("sfxt.viewer.back"), "Left", T("sfxt.viewer.jump"), seek},
-			{Command::JumpForward, T("sfxt.viewer.forward"), "Right", T("sfxt.viewer.jump"), seek},
+			{Command::StepBack, T("replays.controls.step_back"), ",", T("replays.menu.frame"), seek},
+			{Command::Step, T("replays.controls.step"), "F2", T("replays.menu.frame"), file},
+			{Command::JumpBack, T("replays.menu.back"), "Left", T("replays.menu.jump"), seek},
+			{Command::JumpForward, T("replays.menu.forward"), "Right", T("replays.menu.jump"), seek},
 			{Command::Inputs, T("replays.controls.inputs"), "F9", on(v.lanes), file && v.offer.inputs},
 			{Command::Meter, T("replays.controls.meter"), "F5", on(v.meter), v.offer.meter},
-			{Command::Loop, T("replays.controls.loop"), "L", v.seek.loop == rt::LoopPhase::Off ? T("sfxt.viewer.mark_a") : v.seek.loop == rt::LoopPhase::MarkedA ? T("sfxt.viewer.mark_b") : T("sfxt.viewer.clear"), seek},
-			{Command::TakeoverOther, T("training.room.opponent"), "F8", T(ui::ReplayOpponentKey(v.plan.other)), take},
-			{Command::TakeoverPrimary, file ? T("sfxt.viewer.p1") : T("replays.takeover.retry"), "F6", "", take},
-			{Command::TakeoverSecondary, file ? T("sfxt.viewer.p2") : T("replays.takeover.back"), "F7", "", take},
+			{Command::Loop, T("replays.controls.loop"), "L", v.seek.loop == rt::LoopPhase::Off ? T("replays.menu.mark_a") : v.seek.loop == rt::LoopPhase::MarkedA ? T("replays.menu.mark_b") : T("replays.menu.clear"), seek},
+			{Command::TakeoverOther, T("rankings.opponent"), "F8", T(ui::ReplayOpponentKey(v.plan.other)), take},
+			{Command::TakeoverPrimary, file ? T("replays.menu.p1") : T("replays.takeover.retry"), "F6", "", take},
+			{Command::TakeoverSecondary, file ? T("replays.menu.p2") : T("replays.takeover.back"), "F7", "", take},
 		}};
 		Navigate(dx, dy, file, seek, items);
 		const auto click = Paint(v, items);
@@ -148,7 +148,7 @@ private:
 			v2::Edge(draw, body.min, body.max, c.border, v2::Corner(), s);
 			body = v2::Inset(body, 26*s, 22*s);
 			Box title = v2::CutTop(body, 42*s);
-			v2::Text(draw, title.min, title.W(), T("sfxt.viewer.title"), 29*s, c.text, ui::HeadingFont());
+			v2::Text(draw, title.min, title.W(), T("replays.menu.title"), 29*s, c.text, ui::HeadingFont());
 			char elapsed[16], total[16];
 			rt::FormatClock(v.cursor, elapsed);
 			rt::FormatClock(v.seek.total, total);
@@ -159,17 +159,17 @@ private:
 			if (seek && Clicked(-1, track))
 				click.frame = static_cast<int>((ImGui::GetMousePos().x - track.min.x) / track.W() * v.seek.total);
 			Box hints = v2::CutBottom(body, 18*s, 16*s);
-			const auto legend = padHints_ ? sf4e::loc::Tf("sfxt.viewer.pad_legend", ui::SpokenButton("A"), ui::SpokenButton("B"))
-			                              : std::string(T("sfxt.viewer.keys_legend"));
+			const auto legend = padHints_ ? sf4e::loc::Tf("replays.menu.pad_legend", ui::SpokenButton("A"), ui::SpokenButton("B"))
+			                              : std::string(T("replays.menu.keys_legend"));
 			v2::Text(draw, hints.min, hints.W(), legend, 16*s, c.muted);
-			if (seek) v2::TextEnd(draw, hints.min, hints.W(), T("sfxt.viewer.click"), 16*s, c.muted);
+			if (seek) v2::TextEnd(draw, hints.min, hints.W(), T("replays.menu.click"), 16*s, c.muted);
 			Box buttons = v2::CutBottom(body, 48*s, 18*s);
 			const float buttonWidth = (buttons.W() - 24*s) / 3;
 			for (int i = back; i <= stop; ++i) {
 				const auto b = v2::CutLeft(buttons, buttonWidth, 12*s);
 				if (Clicked(i, b) && (i != restart || seek)) click.row = i;
 				const auto kind = i == back ? v2::ButtonKind::Primary : i == stop ? v2::ButtonKind::Danger : v2::ButtonKind::Secondary;
-				const std::string label = i == back ? T("sfxt.viewer.resume") : i == stop ? T("room.stop_watching") :
+				const std::string label = i == back ? T("replays.menu.resume") : i == stop ? T("room.stop_watching") :
 				                          std::string(T("replays.controls.restart")) + (padHints_ ? "" : "   /   Home");
 				v2::Button(draw, b, label, kind, selected_ == i, ImGui::IsItemHovered(), (i != restart || seek));
 			}
@@ -199,7 +199,7 @@ private:
 		const float width = (body.W() - 18*s) / 2;
 		for (int col = 0; col < 2; ++col) {
 			auto column = v2::CutLeft(body, width, 18*s);
-			v2::Text(draw, v2::CutTop(column, 30*s).min, width, col ? T("sfxt.viewer.practice") : T("sfxt.viewer.playback"), 16*s, c.accentLight, ui::HeadingFont());
+			v2::Text(draw, v2::CutTop(column, 30*s).min, width, col ? T("replays.menu.practice") : T("replays.menu.playback"), 16*s, c.accentLight, ui::HeadingFont());
 			const float height = (column.H() - (rows - 1)*4*s) / rows;
 			for (int row = 0; row < rows; ++row) {
 				const int i = col * rows + row;
