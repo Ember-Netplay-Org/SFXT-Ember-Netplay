@@ -40,6 +40,13 @@ public:
 		return seek_.Target();
 	}
 	bool SeekStalled(int frame) { return !menu_ && !seek_.Progress(frame); }
+	bool CancelRestore() {
+		seek_.Cancel();
+		seek_.ClearLoop();
+		clock_.Pause();
+		++view_.refused;
+		return !practiceRestore_;
+	}
 	bool Verifiable() const { return !take_.Taken() && !seek_.Seeking(); }
 
 	void Publish(int position, bool armed, int round = 0)
@@ -67,7 +74,7 @@ public:
 	{
 		if (!menu_ || !view_.offer.seek || take_.Taken()) return;
 		const int cursor = static_cast<int>(view_.cursor);
-		const auto order = seek_.To(target, cursor, {0, static_cast<int>(view_.seek.last)});
+		const auto order = seek_.To(target, cursor, Bounds());
 		clock_.Pause();
 		if (order.made) seek_.Begin(order.target, cursor);
 		ToggleMenu();
@@ -93,7 +100,7 @@ public:
 			break;
 		case Kind::Seek:
 			if (view_.offer.seek && !take_.Taken()) {
-				const auto order = seek_.Plan(command, position, {0, static_cast<int>(view_.seek.last)});
+				const auto order = seek_.Plan(command, position, Bounds());
 				if (order.pause) clock_.Pause();
 				if (order.made) seek_.Begin(order.target, position);
 			}
@@ -109,13 +116,13 @@ public:
 	{
 		fight_ = fight;
 		if (menu_) return 0;
-		if (seek_.Reached(cursor)) seek_.Land();
+		if (seek_.Reached(cursor)) { seek_.Land(); practiceRestore_ = false; }
 		if (!clock_.Paused()) {
 			const auto wrap = seek_.Wrap(cursor);
 			if (wrap.made) seek_.Begin(wrap.target, cursor);
 		}
 		if (seek_.Seeking()) {
-			// Never run beyond a landing. A negative distance waits for Poll to start the new battle.
+			// Negative distance waits for the game thread to restore a retained state.
 			return std::clamp(seek_.Target() - cursor, 0, static_cast<int>(sf4e::replaytransport::kMostSeekFrames));
 		}
 		if (take_.Taken()) {
@@ -142,6 +149,10 @@ public:
 	}
 
 private:
+	sf4e::replaytransport::SeekBounds Bounds() const {
+		const auto first = FirstInput();
+		return {first < view_.cursor ? static_cast<int>(first) : 0, static_cast<int>(view_.seek.last)};
+	}
 	bool Keep(int) override
 	{
 		if (!fight_ || view_.cursor >= view_.seek.total) return false;
@@ -151,7 +162,8 @@ private:
 	}
 	bool PutBack() override
 	{
-		if (view_.cursor != static_cast<std::uint32_t>(anchor_)) seek_.Begin(anchor_, static_cast<int>(view_.cursor));
+		practiceRestore_ = view_.cursor != static_cast<std::uint32_t>(anchor_);
+		if (practiceRestore_) seek_.Begin(anchor_, static_cast<int>(view_.cursor));
 		return true;
 	}
 	void Entered(Phase phase) override
@@ -166,6 +178,7 @@ private:
 	sf4e::replaytransport::Seek seek_;
 	Machine take_;
 	int anchor_ = 0;
+	bool practiceRestore_ = false;
 	bool menu_ = false, fight_ = false, p1FacesLeft_ = false;
 };
 

@@ -8,6 +8,7 @@
 set(SFXT_BATTLE_DIR "${SFXT_ROOT}/src/battle")
 add_library(sfxt_battle STATIC
     "${SFXT_BATTLE_DIR}/GameBattle.cxx"
+    "${SFXT_BATTLE_DIR}/NativeReplay.cxx"
     "${SFXT_BATTLE_DIR}/InPlaceGames.cxx"
     "${SFXT_BATTLE_DIR}/BattleImages.cxx"
     "${SFXT_BATTLE_DIR}/CheckpointImages.cxx"

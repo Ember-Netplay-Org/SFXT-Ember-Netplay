@@ -33,6 +33,7 @@
 #include "battle/CheckpointImages.hxx"
 #include "battle/DirectorSlots.hxx"
 #include "battle/InPlaceGames.hxx"
+#include "battle/NativeReplay.hxx"
 #include "battle/SaveWatch.hxx"
 #include "game/BattleAddresses.hxx"
 #include "game/BattleDriver.hxx"
@@ -72,6 +73,7 @@ public:
 // Why the battle can no longer follow GGPO's timeline, latched for the rest of the battle.
 enum class GameFailure : std::uint8_t {
 	NotBound, BadSlot,
+	ReplayUnavailable,
 	NoDirectorRings, RingUninitialised, RingTooShallow, ExtrasTooMany,
 	NotSaved, RingLostFrame, NotAFightFrame, NoFightScene, SceneSwitchFailed, ExtrasNotSaved, RequestOnHeap,
 };
@@ -112,6 +114,7 @@ public:
 	std::uint16_t ReadLocalPad(int slot);
 	// Where each playing machine's pad goes (DirectorSlots): Identity from each Bind, the session's map once it starts.
 	void SetDirectorSlots(const DirectorSlots& slots) { directorSlots_ = slots; }
+	void WatchReplay(const netplay::ReplaySeat& seat);
 	// The battle's pads for a frame's inputs, through the map.
 	game::SlotPads PadsFor(const netplay::FrameInputs& inputs) const;
 
@@ -211,6 +214,7 @@ private:
 	game::BattleExtras extras_;
 	game::FlowState flow_;
 	game::SimFrame sim_;
+	std::optional<NativeReplay> replay_;
 	mutable game::GameplayHash hash_; // its gap list grows as classes are met: hashing a const save still notes them
 	mutable BattleImages images_;     // HashSlot (Local) keeps the parts of the save it hashes, for DescribeDifference
 	mutable CheckpointImages checkpointImages_; // HashCheckpoint keeps the save it hashes, bytes and all, for a desync report

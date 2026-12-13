@@ -104,8 +104,9 @@ void InstallVersusLaunch(HookSet& hooks, const BattleAddresses& addresses, const
 // Launches can be armed (every called function in place, the hooks committed).
 bool VersusLaunchAvailable();
 
-// Arms the next Versus. Game thread.
-std::optional<LaunchRefusal> ArmLaunch(const BattleLaunch& launch);
+// The same offline scene supplies the cast for a match and a native replay.
+enum class BattleUse { Match, Watch };
+std::optional<LaunchRefusal> ArmLaunch(const BattleLaunch& launch, BattleUse use = BattleUse::Match);
 // Drops an armed launch that has not started its battle.
 void DisarmLaunch();
 bool LaunchArmed();

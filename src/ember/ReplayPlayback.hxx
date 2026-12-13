@@ -1,11 +1,8 @@
 #pragma once
 
-// A replay played again (docs/design/EMBER_REPLAYS.md, "Playback"): the file is read and checked against this copy (its
-// game data, exe and battle layout, whatever build of Ember recorded it: replay::Unplayable), its Versus launch is made again from the main menu (the
-// fighters, costumes, gems, stage and rules, with the room's seed), and its battle plays the recorded frames under the
-// rollback core with no peer (NetplayBattle on a netplay::ReplaySeat). The battle leaves once the file's last frame is
-// played; a file that ended early stops where its frames stop; the player's Stop watching leaves it before then (Stop).
-// A restart for a seek keeps the playback and its controls alive across the return to the main menu.
+// Watch uses the archived cast and seed to enter a local battle with SFxT's
+// native replay director. The session keeps the archive clock, recorded menu
+// decisions and snapshots; loading a snapshot never re-enters the main menu.
 //
 // The checkpoints the battle confirms are compared with the file's own as they come: a replay that plays apart from its
 // recording is logged once, with the first frame that differs. "replay:" lines in sfxt.log name the file.
@@ -16,6 +13,7 @@
 #include "battle/NetplayBattle.hxx"
 #include "battle/ReplayFile.hxx"
 #include "ember/ReplayControls.hxx"
+#include "game/VersusLaunch.hxx"
 #include "common/ReplayInputLane.hxx"
 
 #include <memory>
@@ -74,14 +72,14 @@ private:
 		sfxt::replay::Replay replay;               // the recording's frames move into seat
 		sfxt::netplay::Seat seat;
 		std::shared_ptr<const sf4e::replaylane::Lanes> lanes;
-		enum class Exit { Natural, Restart, Stop, Stalled } exit = Exit::Natural;
+		enum class Exit { Natural, Stop, Stalled } exit = Exit::Natural;
 		std::size_t scanned = 0, compared = 0;     // checkpoints consumed; those with a recorded counterpart
 		std::optional<int> apartFrom;              // the first checkpoint that differed (logged once)
 		bool started = false;
 		std::size_t games = 0;                     // the game results taken so far (a battle that went on in place has several)
 		std::optional<sfxt::battle::Ending> ended; // the battle ended; over once the main menu is back
 	};
-	std::optional<std::string> Launch(const sfxt::game::BattleLaunch& launch);
+	std::optional<std::string> Launch(const sfxt::game::BattleLaunch& launch, sfxt::game::BattleUse use);
 	void Compare(Current& current) const;
 	Played Finish(const Current& current, const sfxt::battle::Ending& ending);
 

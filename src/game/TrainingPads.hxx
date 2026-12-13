@@ -24,6 +24,22 @@ namespace sfxt::game {
 constexpr int kPadSlots = 4;
 using PadWords = std::array<std::uint32_t, kPadSlots>;
 
+// Only inside the System update that owns a native Watch. The game calls the
+// decoder between these two callbacks, before putting the words on its queue.
+class ReplayFeed {
+public:
+	virtual ~ReplayFeed() = default;
+	virtual void BeforeRead(unsigned cursor) = 0;
+	virtual void AfterRead(std::uint32_t* words) = 0;
+	class Scope {
+	public:
+		explicit Scope(ReplayFeed& feed);
+		~Scope();
+		Scope(const Scope&) = delete;
+		Scope& operator=(const Scope&) = delete;
+	};
+};
+
 // The owner: called each time an offline battle's director has its pad words for a frame, with them to read and write.
 using PadsOwner = void (*)(PadWords& words);
 void SetPadsOwner(PadsOwner owner);

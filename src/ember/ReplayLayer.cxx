@@ -170,7 +170,7 @@ private:
 				if (Clicked(i, b) && (i != restart || seek)) click.row = i;
 				const auto kind = i == back ? v2::ButtonKind::Primary : i == stop ? v2::ButtonKind::Danger : v2::ButtonKind::Secondary;
 				const std::string label = i == back ? T("replays.menu.resume") : i == stop ? T("room.stop_watching") :
-				                          std::string(T("replays.controls.restart")) + (padHints_ ? "" : "   /   Home");
+				                          T("replays.controls.restart");
 				v2::Button(draw, b, label, kind, selected_ == i, ImGui::IsItemHovered(), (i != restart || seek));
 			}
 			PaintOptions(draw, body, v, items, s, click.row);
@@ -254,7 +254,7 @@ public:
 		focused_ = active;
 		held_ = navigation;
 		const bool keys = active && !ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyAlt;
-		const bool back = keys && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+		const bool back = keys && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_Home, false));
 		const bool open = controls.Menu();
 		const bool toggle = back || (down & pad::Start) || (open && (down & pad::B)) ||
 		                    ((down & pad::View) && view.FileInputs());

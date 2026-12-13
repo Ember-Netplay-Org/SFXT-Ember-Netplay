@@ -222,6 +222,27 @@ TEST_CASE("menu frame selection closes the menu and holds the chosen frame")
 	}
 }
 
+TEST_CASE("replay menu keeps the playhead and a missing seek stays paused in this fight")
+{
+	using namespace sf4e::replaytransport;
+	sfxte::ReplayControls c;
+	c.Start(1, 2000, {true, true, true, true, true}, false);
+	for (int frame = 747; frame < 810; ++frame) c.ObserveInput(frame);
+	c.Publish(810, true);
+	c.ToggleMenu();
+	CHECK(c.Frames(810, true) == 0);
+	c.ToggleMenu();
+	CHECK_FALSE(c.TakeRestore());
+	CHECK(c.Frames(810, true) == 1);
+	c.Apply(Command::Restart, Device::Keyboard);
+	CHECK(c.TakeRestore() == 747);
+	CHECK(c.CancelRestore());
+	CHECK_FALSE(c.TakeRestore());
+	CHECK(c.Frames(810, true) == 0);
+	c.Apply(Command::Step, Device::Keyboard);
+	CHECK(c.Frames(810, true) == 1);
+}
+
 TEST_CASE("a forward seek lands exactly on its target without running past it; a step back lands paused and its restore is taken once")
 {
 	sfxte::ReplayControls c;

@@ -312,7 +312,11 @@ bool HoldsMenuPads()
 			s_menuPads.Request(sf4e::ui::MenuPads::Kind::Controls);
 	}
 	const bool trainingHolds = traininglayer::PadUpdate(*snapshot, xinput, s_menuPads.Holds(), overlay::GameWindowFocused());
-	return snapshot->replays.playback.playback || s_menuPads.Holds() || chatHolds || trainingHolds || NativeMenuLocked(*snapshot);
+	// During takeover the same physical pad plays either side. Let the game
+	// map its attacks and directions; Start is still consumed by MenuFlow.
+	const auto& watch = snapshot->replays.playback;
+	const bool watching = watch.playback && watch.takeover != sf4e::takeover::Phase::Playing;
+	return watching || s_menuPads.Holds() || chatHolds || trainingHolds || NativeMenuLocked(*snapshot);
 }
 
 bool TakeMainMenuItem(int item)

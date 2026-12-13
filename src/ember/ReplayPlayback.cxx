@@ -51,7 +51,9 @@ std::optional<std::string> ReplayPlayback::Play(const std::filesystem::path& pat
 	offer.takeover = offer.takeover && armed.frames.front().inputs.machines == 2 && !late.frames;
 	if (late.frames) offer.seek = false;
 	current.lanes = std::make_shared<const sf4e::replaylane::Lanes>(sf4e::replaylane::Build(replays::RecordedInputs(armed)));
-	if (auto error = Launch(armed.header.launch)) return refuse(*error);
+	const auto use = late.frames ? sfxt::game::BattleUse::Match : sfxt::game::BattleUse::Watch;
+	if (!late.frames && armed.header.launch.rounds > 5) return refuse("the native player supports up to five rounds");
+	if (auto error = Launch(armed.header.launch, use)) return refuse(*error);
 	sfxt::Log("replay: playing %s: %zu frames, %zu checkpoints%s%s%s", name.c_str(), armed.frames.size(), armed.checkpoints.size(),
 	          replay::EndedEarly(armed) ? ", ended early" : "", armed.stopped.empty() ? "" : "; the file stops: ", armed.stopped.c_str());
 	controls_.Start(++sessions_, static_cast<int>(armed.frames.size()), offer, meter);
@@ -60,10 +62,10 @@ std::optional<std::string> ReplayPlayback::Play(const std::filesystem::path& pat
 	return std::nullopt;
 }
 
-std::optional<std::string> ReplayPlayback::Launch(const sfxt::game::BattleLaunch& launch)
+std::optional<std::string> ReplayPlayback::Launch(const sfxt::game::BattleLaunch& launch, sfxt::game::BattleUse use)
 {
 	sfxt::game::DisarmLaunch(); // a launch an earlier entry left armed is stale
-	if (const std::optional<sfxt::game::LaunchRefusal> refusal = sfxt::game::ArmLaunch(launch)) {
+	if (const std::optional<sfxt::game::LaunchRefusal> refusal = sfxt::game::ArmLaunch(launch, use)) {
 		return std::string("its match cannot be launched here: ") + sfxt::game::Describe(*refusal);
 	}
 	if (const std::optional<sfxt::game::EnterRefusal> refusal = sfxt::game::EnterVersus()) {
@@ -92,7 +94,7 @@ void ReplayPlayback::Poll()
 		}
 	}
 	using Exit = Current::Exit;
-	if (current.started && current.exit != Exit::Restart && controls_.Verifiable()) Compare(current);
+	if (current.started && controls_.Verifiable()) Compare(current);
 	if (Stoppable()) {
 		if (const auto target = controls_.TakeRestore()) {
 			using Restore = sfxt::battle::NetplayBattle::Restore;
@@ -102,7 +104,11 @@ void ReplayPlayback::Poll()
 				current.games = std::count_if(current.replay.games.begin(), current.replay.games.end(),
 					[frame = Session().Frame()](const auto& result) { return result.stateFrame <= frame; });
 				break;
-			case Restore::Missing: current.exit = Exit::Restart; break;
+			case Restore::Missing:
+				// A jump must never start another battle. A lost practice anchor
+				// cannot be resumed as a recorded match.
+				if (!controls_.CancelRestore()) current.exit = Exit::Stalled;
+				break;
 			case Restore::Failed: current.exit = Exit::Stalled; break;
 			}
 		} else if (controls_.SeekStalled(Session().Frame())) current.exit = Exit::Stalled;
@@ -127,17 +133,6 @@ void ReplayPlayback::Poll()
 	if (const std::optional<sfxt::battle::Ending> ending = battle.TakeEnding()) current.ended = ending;
 	// Over once the main menu is back, or at once for a battle that never loaded.
 	if (current.ended && (sfxt::game::CurrentScreen() == sfxt::game::Screen::MainMenu || !current.started)) {
-		if (current.exit == Exit::Restart) {
-			if (auto error = Launch(current.replay.header.launch)) {
-				sfxt::Log("replay: restart failed: %s", error->c_str());
-			} else {
-				current.started = false;
-				current.exit = Exit::Natural;
-				current.ended.reset();
-				current.scanned = current.compared = current.games = 0;
-				return;
-			}
-		}
 		played_ = Finish(current, *current.ended);
 		playing_.reset();
 		controls_ = {};
@@ -196,8 +191,7 @@ void ReplayPlayback::Compare(Current& current) const
 ReplayPlayback::Played ReplayPlayback::Finish(const Current& current, const sfxt::battle::Ending& ending)
 {
 	sfxt::game::DisarmLaunch();
-	// A successful restart continues the same playback and never reaches Finish.
-	const bool failed = current.exit == Current::Exit::Restart || current.exit == Current::Exit::Stalled ||
+	const bool failed = current.exit == Current::Exit::Stalled ||
 	                    !ending.sessionStarted || ending.kind == sfxt::battle::Ending::Kind::Failed;
 	const Played played{battle_->Session().Frame(), current.apartFrom, failed};
 	sfxt::Log("replay: %s played to frame %d (%s%s, %zu checkpoints compared%s)", current.name.c_str(), played.frames,

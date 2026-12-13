@@ -7,6 +7,7 @@
 #include "game/battle/ActorComponents.hxx"
 #include "game/battle/ActorTimers.hxx"
 #include "game/battle/FighterTail.hxx"
+#include "game/battle/ReplayIo.hxx"
 #include "game/battle/RngSeeds.hxx"
 #include "game/battle/TeamResults.hxx"
 
@@ -89,22 +90,11 @@ std::string_view RttiName(const void* object) {
 	return reinterpret_cast<const char*>(static_cast<std::uintptr_t>(descriptor) + 0x8);
 }
 
-// E11: Battle::ReplayIO's four slots ({+0x10 + 0x94 i}, state +0x8C: 0 idle, 1 record, 2 play).
-constexpr std::size_t kReplaySlots = 0x10, kReplaySlotSize = 0x94, kReplaySlotCount = 4, kReplayState = 0x8C;
 
 std::uint8_t* Bytes(void* object) {
 	return static_cast<std::uint8_t*>(object);
 }
 
-bool ReplayRecording(const std::uint8_t* io) {
-	if (!io) return false;
-	for (std::size_t slot = 0; slot < kReplaySlotCount; ++slot) {
-		std::uint32_t state;
-		std::memcpy(&state, io + kReplaySlots + slot * kReplaySlotSize + kReplayState, sizeof state);
-		if (state != 0) return true;
-	}
-	return false;
-}
 
 // E13: an actor's components (+0x38) that keep sound handles, as at(begin, size): a fighter's UniqueControlComponent's
 // looping sounds, a fighter's or a projectile's SoundControlComponent's voice slots (Projectile::Detail::Actor::vf3, S
@@ -196,7 +186,7 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 	std::uint8_t* timeState = engine_->TimeState(time);
 	if (!timeState) return ExtrasBind::NoTimeState;
 	timeState_ = timeState;
-	if (ReplayRecording(engine_->ReplayRecorder())) return ExtrasBind::ReplayRecording;
+	if (!ReplayIo(engine_->ReplayRecorder()).Idle()) return ExtrasBind::ReplayRecording;
 
 	AddFixed(ExtraPart::InputWindow, RegionKind::Plain, input, inputDetail_ + kInputWindowBegin, kInputWindowEnd - kInputWindowBegin);
 	AddFixed(ExtraPart::UpdateControl, RegionKind::Plain, nullptr, s.Control() + kUpdateControl.begin, kUpdateControl.end - kUpdateControl.begin);

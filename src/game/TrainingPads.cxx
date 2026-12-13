@@ -18,6 +18,7 @@ using PlaybackFn = void*(__thiscall*)(std::uint32_t* words, void* replayDirector
 struct Pads {
 	void* playback = nullptr; // the trampoline once HookSet commits
 	PadsOwner owner = nullptr;
+	ReplayFeed* watch = nullptr;
 };
 Pads& P() {
 	static Pads pads;
@@ -38,8 +39,13 @@ std::uint8_t* PlayerRecord(const std::uint8_t* live, int player) {
 
 void* __fastcall PlaybackDetour(std::uint32_t* words, void*, void* replayDirector) {
 	Pads& p = P();
+	if (p.watch) {
+		// Replay::Director advances all four player cursors together (mask 15).
+		p.watch->BeforeRead(At<unsigned>(static_cast<const std::uint8_t*>(replayDirector), 0x58));
+	}
 	void* result = reinterpret_cast<PlaybackFn>(p.playback)(words, replayDirector);
-	if (p.owner) {
+	if (p.watch) p.watch->AfterRead(words);
+	else if (p.owner) {
 		PadWords frame;
 		std::memcpy(frame.data(), words, sizeof frame);
 		p.owner(frame);
@@ -53,6 +59,9 @@ void* __fastcall PlaybackDetour(std::uint32_t* words, void*, void* replayDirecto
 void SetPadsOwner(PadsOwner owner) {
 	P().owner = owner;
 }
+
+ReplayFeed::Scope::Scope(ReplayFeed& feed) { P().watch = &feed; }
+ReplayFeed::Scope::~Scope() { P().watch = nullptr; }
 
 void InstallTrainingPads(HookSet& hooks, const BattleAddresses& addresses, const void* image) {
 	const Code& code = addresses.training.padsPlayback;

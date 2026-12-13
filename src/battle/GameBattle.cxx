@@ -84,6 +84,7 @@ const char* Name(BattleStep step) {
 const char* Describe(GameFailure failure) {
 	switch (failure) {
 	case GameFailure::NotBound: return "no battle is bound";
+	case GameFailure::ReplayUnavailable: return "the native replay track is unavailable";
 	case GameFailure::BadSlot: return "a save slot the session never prepared";
 	case GameFailure::NoDirectorRings: return "the battle has no director whose memento ring is known";
 	case GameFailure::RingUninitialised: return "a director's memento ring was not made by the record";
@@ -166,6 +167,7 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 
 void GameBattle::Unbind() {
 	if (!system_) return;
+	replay_.reset();
 	const PatchesReport patches = modules_.patches.EndNetplayBattle();
 	const EffectsReport effects = modules_.effects.EndBattle();
 	modules_.hud.EndBattle();
@@ -186,6 +188,10 @@ void GameBattle::Unbind() {
 
 std::uint16_t GameBattle::ReadLocalPad(int slot) {
 	return system_ ? modules_.pads.ReadLocal(extras_.InputDetail(), slot) : 0;
+}
+
+void GameBattle::WatchReplay(const netplay::ReplaySeat& seat) {
+	replay_.emplace(modules_.engine.ReplayRecorder(), seat, directorSlots_);
 }
 
 static_assert(sizeof(SlotPads::pad) == netplay::kMaxMachines * sizeof(std::uint16_t), "a director slot for every playing machine");
@@ -386,10 +392,15 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	fought_ = fought_ || readsInputs;
 	if (readsInputs) lastRestorable_ = held_;
 	const bool rewindable = held_ - lastRestorable_ <= game::kRollbackReach;
-	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(frame.inputs), PassOf(pass), rewindable};
+	SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(frame.inputs), PassOf(pass), rewindable};
+	if (replay_) {
+		replay_->BeginFrame(held_, readsInputs, step.pads.pad);
+		step.replay = &*replay_;
+	}
 	game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
 	const game::DemoSkips::FrameScope demoSkips(modules_.demoSkips, frame.decisions.introSkip);
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
+	if (replay_ && !replay_->Good()) return static_cast<void>(Fail(GameFailure::ReplayUnavailable));
 	++held_;
 	++counts_.frames;
 	games_.Played(held_, flow_.Requested("MatchResultDemo") || flow_.Requested("MatchDrawDemo"));
