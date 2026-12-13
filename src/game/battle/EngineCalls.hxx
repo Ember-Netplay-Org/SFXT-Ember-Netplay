@@ -25,7 +25,7 @@ public:
 	// The battle's time state: (Time::Director +0x4C)->slot 13, a shared_ptr whose one reference is kept.
 	virtual std::uint8_t* TimeState(void* timeDirector) = 0;
 	// The Battle::ReplayIO singleton (checked by its vftable); null without one.
-	virtual const std::uint8_t* ReplayRecorder() = 0;
+	virtual std::uint8_t* ReplayRecorder() = 0;
 	// The scene machine's exit of its current scene (esi = machine), and its entry into the requested one (thiscall).
 	virtual void ExitScene(std::uint8_t* machine) = 0;
 	virtual void EnterScene(std::uint8_t* machine) = 0;
@@ -38,7 +38,7 @@ public:
 	std::uint8_t* ActionComponent(void* fighter) override;
 	std::uint8_t* VoiceComponent(void* fighter) override;
 	std::uint8_t* TimeState(void* timeDirector) override;
-	const std::uint8_t* ReplayRecorder() override;
+	std::uint8_t* ReplayRecorder() override;
 	void ExitScene(std::uint8_t* machine) override;
 	void EnterScene(std::uint8_t* machine) override;
 

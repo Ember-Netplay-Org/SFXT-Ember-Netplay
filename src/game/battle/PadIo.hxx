@@ -5,16 +5,15 @@
 // readPads (Input::Detail::Director, thiscall; S 0x828520 / C 0x823330) into +0x2C, four 32-bit words, and the update
 // after next acts on them (the director's own one-frame lag, part of the deterministic simulation).
 //
-// Two jobs. ReadLocal reads this machine's pad for GGPO before the frame, through the game's own readPads, and puts the
-// director's state back as it was, so reading changes nothing the simulation sees. Inside an InjectScope (one simulated
-// frame, SimFrame), every readPads of the battle's director is followed by the session's pads for every slot, the local
-// one included: every machine feeds the battle the same synchronised input (R29). Outside one the detour passes
-// straight through (offline battles, menus). Game thread only. Includes: Windows and Detours through HookSet.
+// ReadLocal samples the game mapping without advancing the simulation. One FrameScope owns
+// input for a simulated update: synchronised words at readPads OR the native ReplayIO decoder
+// at padsPlayback, never both. Outside the scope Training can drive its own offline dummy.
 //
 // Re-implemented from FRaccie's src/sfxt/Sidecar.cxx (ReadPadsHook, LivePad, the GGPO pad injection; MIT, see LICENSE).
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 #include "game/BattleAddresses.hxx"
 #include "game/HookSet.hxx"
@@ -37,18 +36,20 @@ public:
 
 	// The readPads detour, for the exe image at `image`. One owner per process: the detour reaches it through one static.
 	void InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
+	using Training = void (*)(PadWords&);
+	static void SetTraining(Training owner);
 
 	// This machine's pad of director slot `slot` now, read from the battle's Input::Detail::Director
 	// (BattleExtras::InputDetail): the game's own read, its low 16 bits.
 	std::uint16_t ReadLocal(std::uint8_t* director, int slot);
 
-	// One simulated frame: `director` reads `pads`.
-	class InjectScope {
+	// One simulated frame with exactly one source.
+	class FrameScope {
 	public:
-		InjectScope(PadIo& io, std::uint8_t* director, const SlotPads& pads);
-		~InjectScope();
-		InjectScope(const InjectScope&) = delete;
-		InjectScope& operator=(const InjectScope&) = delete;
+		FrameScope(PadIo& io, std::uint8_t* director, const SlotPads& pads, ReplayFeed* replay);
+		~FrameScope();
+		FrameScope(const FrameScope&) = delete;
+		FrameScope& operator=(const FrameScope&) = delete;
 
 	private:
 		PadIo& io_;
@@ -57,9 +58,12 @@ public:
 private:
 	static PadIo* s_owner;
 	static int __fastcall ReadPadsDetour(std::uint8_t* director, void* edx);
+	static void* __fastcall PlaybackDetour(std::uint32_t* words, void*, void* replayDirector);
+	void* playback_ = nullptr;
+	ReplayFeed* replay_ = nullptr;
 
 	void* readPads_ = nullptr;          // the trampoline once HookSet commits
-	std::uint8_t* injectInto_ = nullptr; // inside an InjectScope: its director and pads
+	std::uint8_t* injectInto_ = nullptr; // inside an FrameScope: its director and pads
 	const SlotPads* injecting_ = nullptr;
 };
 

@@ -10,6 +10,7 @@
 namespace sfxt::game::setting {
 
 constexpr std::size_t kSize = 0x194;
+constexpr std::size_t kReplayMode = 0x3C, kReplayAnalysis = 0x40, kReplayStart = 0x44;
 constexpr std::size_t kTeams = 0x74, kTeamRecord = 0x304;     // vector: one record per side
 constexpr std::size_t kPlayers = 0x84, kPlayerRecord = 96;    // vector: one record per player
 constexpr std::size_t kCharas = 0x94, kCharaRecord = 0xB0;    // vector: four chara infos

@@ -37,8 +37,8 @@ std::uint8_t* GameEngineCalls::TimeState(void* timeDirector) {
 	return static_cast<std::uint8_t*>(out[0]);
 }
 
-const std::uint8_t* GameEngineCalls::ReplayRecorder() {
-	const auto* io = *reinterpret_cast<const std::uint8_t* const*>(Resolve(addresses_->replay.io.va, image_));
+std::uint8_t* GameEngineCalls::ReplayRecorder() {
+	auto* io = *reinterpret_cast<std::uint8_t* const*>(Resolve(addresses_->replay.io.va, image_));
 	const auto vtable = reinterpret_cast<std::uintptr_t>(Resolve(addresses_->replay.ioVtable.va, image_));
 	return io && *reinterpret_cast<const std::uintptr_t*>(io) == vtable ? io : nullptr;
 }

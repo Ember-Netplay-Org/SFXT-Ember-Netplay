@@ -52,6 +52,7 @@
 #include "game/battle/SimFrame.hxx"
 #include "netplay/BattleGame.hxx"
 #include "netplay/NetplayLog.hxx"
+#include "netplay/SessionSeat.hxx"
 
 namespace sfxt::battle {
 
@@ -214,7 +215,13 @@ private:
 	game::BattleExtras extras_;
 	game::FlowState flow_;
 	game::SimFrame sim_;
-	std::optional<NativeReplay> replay_;
+	struct Playback {
+		Playback(std::uint8_t* io, const netplay::ReplaySeat& seat, DirectorSlots slots)
+		    : tracks(io, seat.frames, slots), control(*seat.driver) {}
+		NativeReplay tracks;
+		const netplay::ReplayDriver& control;
+	};
+	std::optional<Playback> replay_;
 	mutable game::GameplayHash hash_; // its gap list grows as classes are met: hashing a const save still notes them
 	mutable BattleImages images_;     // HashSlot (Local) keeps the parts of the save it hashes, for DescribeDifference
 	mutable CheckpointImages checkpointImages_; // HashCheckpoint keeps the save it hashes, bytes and all, for a desync report

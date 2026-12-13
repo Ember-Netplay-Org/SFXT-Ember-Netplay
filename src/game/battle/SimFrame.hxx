@@ -12,7 +12,7 @@
 //      pools restore it);
 //   3. the sounds stubbed for the frame (BattleSound::FrameScope, BeginFrame: R44-R48);
 //   4. the effects' frame (BattleEffects::UpdateScope: the reclaim's frame, the stage effect guard);
-//   5. the frame's pads injected into the input director's read (PadIo::InjectScope);
+//   5. the frame's input owner (PadIo::FrameScope);
 //   6. the battle's job lists run on this thread, in list order (the job scheduler's worker switch, +0x40, cleared):
 //      the game hands each list's jobs of one order key to its worker threads and runs them at once (IDA, Steam
 //      JobList_RunWithWorkers 0x7A4EF0), so their order is a race between threads (the in-game synctest, 2026-12-03:
@@ -46,7 +46,6 @@ enum class SimPass {
 // whether the battle has fought yet (the sounds' frame numbering: BattleSound::FrameInfo), the pads every director slot
 // reads, the pass, and whether a load may still put the battle back before this frame (a frame that reads the players'
 // inputs ran within a rollback's reach: BattleEffects' stage effect guard trips only then).
-class ReplayFeed;
 struct SimStep {
 	std::uint8_t* inputDirector = nullptr;
 	int frame = 0;

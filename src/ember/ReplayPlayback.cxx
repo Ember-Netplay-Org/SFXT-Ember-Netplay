@@ -47,17 +47,20 @@ std::optional<std::string> ReplayPlayback::Play(const std::filesystem::path& pat
 	if (!replay::Decode(*bytes, &current.replay, &why)) return refuse("it is not a replay this build reads: " + why);
 	if (const std::optional<std::string> unplayable = replay::Unplayable(current.replay, ThisCopy(battleId_))) return refuse(*unplayable);
 	const replay::Replay& armed = current.replay;
+	sfxt::netplay::ReplaySeat seat{{}, late, &controls_};
+	if (seat.NativeWatch() && armed.header.launch.rounds > sfxt::game::ReplayIo::kRounds)
+		return refuse("the native player supports up to five rounds");
 	auto offer = ember::game::ReplayOffer(ember::game::Game().caps);
-	offer.takeover = offer.takeover && armed.frames.front().inputs.machines == 2 && !late.frames;
-	if (late.frames) offer.seek = false;
+	offer.takeover = offer.takeover && armed.frames.front().inputs.machines == 2 && seat.NativeWatch();
+	if (!seat.NativeWatch()) offer.seek = false;
 	current.lanes = std::make_shared<const sf4e::replaylane::Lanes>(sf4e::replaylane::Build(replays::RecordedInputs(armed)));
-	const auto use = late.frames ? sfxt::game::BattleUse::Match : sfxt::game::BattleUse::Watch;
-	if (!late.frames && armed.header.launch.rounds > 5) return refuse("the native player supports up to five rounds");
+	const auto use = seat.NativeWatch() ? sfxt::game::BattleUse::Watch : sfxt::game::BattleUse::Match;
 	if (auto error = Launch(armed.header.launch, use)) return refuse(*error);
 	sfxt::Log("replay: playing %s: %zu frames, %zu checkpoints%s%s%s", name.c_str(), armed.frames.size(), armed.checkpoints.size(),
 	          replay::EndedEarly(armed) ? ", ended early" : "", armed.stopped.empty() ? "" : "; the file stops: ", armed.stopped.c_str());
 	controls_.Start(++sessions_, static_cast<int>(armed.frames.size()), offer, meter);
-	current.seat = sfxt::netplay::ReplaySeat{std::move(current.replay.frames), late, &controls_};
+	seat.frames = std::move(current.replay.frames);
+	current.seat = std::move(seat);
 	playing_ = std::move(current);
 	return std::nullopt;
 }
@@ -107,12 +110,12 @@ void ReplayPlayback::Poll()
 			case Restore::Missing:
 				// A jump must never start another battle. A lost practice anchor
 				// cannot be resumed as a recorded match.
-				if (!controls_.CancelRestore()) current.exit = Exit::Stalled;
+				if (controls_.CancelRestore() == ReplayControls::RestoreKind::Practice) current.exit = Exit::Stalled;
 				break;
 			case Restore::Failed: current.exit = Exit::Stalled; break;
 			}
 		} else if (controls_.SeekStalled(Session().Frame())) current.exit = Exit::Stalled;
-		if (current.exit != Exit::Natural) battle.Leave(sfxt::game::LeaveReason::ReplayStopped);
+		if (current.exit == Exit::Stalled) battle.Leave(sfxt::game::LeaveReason::Aborted);
 	}
 
 	// A battle may play several games in place; each result is logged at its frame.

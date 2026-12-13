@@ -1,9 +1,11 @@
 #include "game/battle/PadIo.hxx"
 
 #include <cassert>
+#include <algorithm>
 #include <cstring>
 
 #include "game/battle/BattleExtras.hxx"
+#include "game/battle/ReplayIo.hxx"
 
 namespace sfxt::game {
 namespace {
@@ -16,6 +18,9 @@ constexpr std::size_t kPads = 0x2C, kSlots = 4;
 } // namespace
 
 PadIo* PadIo::s_owner = nullptr;
+static PadIo::Training s_training = nullptr;
+
+void PadIo::SetTraining(Training owner) { s_training = owner; }
 
 PadIo::~PadIo() {
 	if (s_owner == this) s_owner = nullptr;
@@ -26,6 +31,11 @@ void PadIo::InstallInto(HookSet& hooks, const BattleAddresses& a, const void* im
 	s_owner = this;
 	readPads_ = Resolve(a.input.readPads.va, image);
 	hooks.Attach(&readPads_, reinterpret_cast<void*>(&ReadPadsDetour), "input.readPads", a.input.readPads.prologue);
+	const Code& playback = a.replay.padsPlayback;
+	if (playback.Present()) {
+		playback_ = Resolve(playback.va, image);
+		hooks.Attach(&playback_, reinterpret_cast<void*>(&PlaybackDetour), "replay.padsPlayback", playback.prologue);
+	}
 }
 
 // R30: the input sent for a frame is read just before it, not a frame stale inside the last update (LivePad). The read is
@@ -41,15 +51,34 @@ std::uint16_t PadIo::ReadLocal(std::uint8_t* director, int slot) {
 	return static_cast<std::uint16_t>(pad); // R29: the 16 bits GGPO carries
 }
 
-PadIo::InjectScope::InjectScope(PadIo& io, std::uint8_t* director, const SlotPads& pads) : io_(io) {
-	assert(!io_.injecting_ && "PadIo: one simulated frame at a time");
-	io_.injectInto_ = director;
-	io_.injecting_ = &pads;
+PadIo::FrameScope::FrameScope(PadIo& io, std::uint8_t* director, const SlotPads& pads, ReplayFeed* replay) : io_(io) {
+	assert(!io_.injecting_ && !io_.replay_ && "PadIo: one simulated frame at a time");
+	io_.replay_ = replay;
+	if (!replay) {
+		io_.injectInto_ = director;
+		io_.injecting_ = &pads;
+	}
 }
 
-PadIo::InjectScope::~InjectScope() {
+PadIo::FrameScope::~FrameScope() {
 	io_.injectInto_ = nullptr;
 	io_.injecting_ = nullptr;
+	io_.replay_ = nullptr;
+}
+
+void* __fastcall PadIo::PlaybackDetour(std::uint32_t* words, void*, void* director) {
+	PadIo& self = *s_owner;
+	const auto replacement = self.replay_ ? self.replay_->Prepare(ReplayIo::Cursor(director)) : std::nullopt;
+	using Decode = void*(__thiscall*)(std::uint32_t*, void*);
+	void* result = reinterpret_cast<Decode>(self.playback_)(words, director);
+	if (replacement) std::copy(replacement->pad.begin(), replacement->pad.end(), words);
+	else if (!self.replay_ && s_training) {
+		PadWords frame;
+		std::memcpy(frame.data(), words, sizeof frame);
+		s_training(frame);
+		std::memcpy(words, frame.data(), sizeof frame);
+	}
+	return result;
 }
 
 // The game's read runs (the pad manager's side of it stays the game's), then the frame's pads replace what it read.

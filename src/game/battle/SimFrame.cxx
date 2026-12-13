@@ -1,5 +1,4 @@
 #include "game/battle/SimFrame.hxx"
-#include "game/TrainingPads.hxx"
 
 #include <xmmintrin.h>
 
@@ -127,11 +126,7 @@ int SimFrame::Run(BattleUpdate& update, const SimStep& step) {
 	sound_.BeginFrame({step.frame, step.fought});
 	const BattleEffects::UpdateScope effects(effects_, static_cast<std::uint32_t>(step.frame), replaying_, step.rewindable);
 	const SerialJobsScope jobs(workers_);
-	if (step.replay) {
-		const ReplayFeed::Scope watch(*step.replay);
-		return update.RunOriginal(); // Replay::Director, not the netplay injector, owns the input queue
-	}
-	const PadIo::InjectScope pads(pads_, step.inputDirector, step.pads);
+	const PadIo::FrameScope pads(pads_, step.inputDirector, step.pads, step.replay);
 	return update.RunOriginal();
 }
 

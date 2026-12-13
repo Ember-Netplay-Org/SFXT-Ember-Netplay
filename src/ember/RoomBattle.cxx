@@ -105,7 +105,8 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 	sfxt::game::SetResultHold(rematchAvailable_ ? &PromptHeld : nullptr);
 	if (!rematchAvailable_)
 		sfxt::Log("netplay: rematch in place is off: this game's Restart message table is not in the exe");
-	playback_.Install(*netplay_, std::string(stack_->Game().BuildId()));
+	if (stack_->Addresses().replay.padsPlayback.Present())
+		playback_.Install(*netplay_, std::string(stack_->Game().BuildId()));
 	netplay_->SetPadSource(development.pads);
 	netplay_->SetLocalHold(&fightchat::FightHold);
 	sfxt::battle::SaveWatch* watch = development.watchSaves ? development.watchSaves(stack_->Game()) : nullptr;

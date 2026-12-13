@@ -394,13 +394,14 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	const bool rewindable = held_ - lastRestorable_ <= game::kRollbackReach;
 	SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(frame.inputs), PassOf(pass), rewindable};
 	if (replay_) {
-		replay_->BeginFrame(held_, readsInputs, step.pads.pad);
-		step.replay = &*replay_;
+		const auto practice = replay_->control.FollowingFile() ? std::nullopt : std::optional{step.pads};
+		replay_->tracks.BeginFrame(held_, readsInputs, practice);
+		step.replay = &replay_->tracks;
 	}
 	game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
 	const game::DemoSkips::FrameScope demoSkips(modules_.demoSkips, frame.decisions.introSkip);
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
-	if (replay_ && !replay_->Good()) return static_cast<void>(Fail(GameFailure::ReplayUnavailable));
+	if (replay_ && !replay_->tracks.Good()) return static_cast<void>(Fail(GameFailure::ReplayUnavailable));
 	++held_;
 	++counts_.frames;
 	games_.Played(held_, flow_.Requested("MatchResultDemo") || flow_.Requested("MatchDrawDemo"));

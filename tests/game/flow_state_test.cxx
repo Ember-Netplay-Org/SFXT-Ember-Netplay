@@ -47,7 +47,7 @@ struct Engine final : EngineCalls {
 	std::uint8_t* ActionComponent(void*) override { return nullptr; }
 	std::uint8_t* VoiceComponent(void*) override { return nullptr; }
 	std::uint8_t* TimeState(void*) override { return nullptr; }
-	const std::uint8_t* ReplayRecorder() override { return nullptr; }
+	std::uint8_t* ReplayRecorder() override { return nullptr; }
 	void ExitScene(std::uint8_t*) override { ++exits; }
 	void EnterScene(std::uint8_t* machine) override;
 };

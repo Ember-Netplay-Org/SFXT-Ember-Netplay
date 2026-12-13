@@ -135,7 +135,7 @@ void OnPads(game::PadWords& words) {
 } // namespace
 
 void InstallTrainingBattle() {
-	game::SetPadsOwner(&OnPads);
+	game::PadIo::SetTraining(&OnPads);
 }
 
 void ObserveTraining(void* system, const sfxt::game::BattleAddresses& addresses) {

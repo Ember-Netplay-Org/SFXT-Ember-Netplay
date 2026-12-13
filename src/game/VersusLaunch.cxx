@@ -166,8 +166,11 @@ struct Launcher {
 	void* started = nullptr;
 	bool installed = false;          // every function a launch calls is in place
 	const HookSet* hooks = nullptr;  // committed: launches can be armed
-	std::optional<BattleLaunch> armed;
-	BattleUse use = BattleUse::Match;
+	struct Pending {
+		BattleLaunch launch;
+		BattleUse use;
+	};
+	std::optional<Pending> armed;
 	std::optional<BattleLaunch> battle; // the launch the running (or last) launched battle was built from
 	bool filled = false;                // the armed launch's Request is built (VersusEvent::Created)
 	bool startedPending = false;        // TakeLaunchedBattle
@@ -204,10 +207,10 @@ namespace {
 // playback director locally, without LIVE or changing the player's collection.
 void ApplyLaunch(std::uint8_t* data, const BattleLaunch& launch) {
 	ForceSetting(data, launch, Defaults());
-	if (s_launcher.use == BattleUse::Watch) {
-		At<int>(data, 0x3C) = 2; // Ready starts native playback
-		At<int>(data, 0x40) = 0; // Watch, not Analyze
-		At<int>(data, 0x44) = 0; // first round
+	if (s_launcher.armed->use == BattleUse::Watch) {
+		At<int>(data, setting::kReplayMode) = 2; // Ready starts native playback
+		At<int>(data, setting::kReplayAnalysis) = 0; // Watch, not Analyze
+		At<int>(data, setting::kReplayStart) = 0; // first round
 	}
 }
 
@@ -236,7 +239,7 @@ void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
 
 void __fastcall CreatedDetour(void* mode, void*, void* message) {
 	if (s_launcher.armed && !s_launcher.filled) {
-		Fill(static_cast<std::uint8_t*>(mode), *s_launcher.armed);
+		Fill(static_cast<std::uint8_t*>(mode), s_launcher.armed->launch);
 		s_launcher.filled = true;
 	}
 	reinterpret_cast<EventFn>(s_launcher.created)(mode, message);
@@ -245,11 +248,11 @@ void __fastcall CreatedDetour(void* mode, void*, void* message) {
 void __fastcall StartedDetour(void* mode, void*, void* message) {
 	if (s_launcher.armed && s_launcher.filled) {
 		std::uint8_t* data = fill::SettingOf(mode);
-		ApplyLaunch(data, *s_launcher.armed);
+		ApplyLaunch(data, s_launcher.armed->launch);
 		for (const std::string& line : DescribeSetting(data)) GameLog("setting: %s", line.c_str());
 		const int players = PlayerRecords(data);
-		const int expected = ShapeOf(s_launcher.armed->lineup).players;
-		s_launcher.battle = s_launcher.armed;
+		const int expected = ShapeOf(s_launcher.armed->launch.lineup).players;
+		s_launcher.battle = s_launcher.armed->launch;
 		s_launcher.armed.reset();
 		s_launcher.filled = false;
 		s_launcher.startedPending = true;
@@ -299,8 +302,7 @@ std::optional<LaunchRefusal> ArmLaunch(const BattleLaunch& launch, BattleUse use
 	if (!VersusLaunchAvailable()) return LaunchRefusal::NotInstalled;
 	if (s_launcher.armed) return LaunchRefusal::AlreadyArmed;
 	if (const std::optional<LaunchRefusal> refusal = CheckLaunch(launch)) return refusal;
-	s_launcher.armed = launch;
-	s_launcher.use = use;
+	s_launcher.armed = Launcher::Pending{launch, use};
 	s_launcher.filled = false;
 	return std::nullopt;
 }

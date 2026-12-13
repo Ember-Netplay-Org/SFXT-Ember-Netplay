@@ -127,7 +127,7 @@ bool NetplayBattle::StartSession(const netplay::Seat& seat, std::string* why) {
 	const game::SidePlayers sides = game::SidePlayersOfSlots(netplay::MachinesOf(seat));
 	const DirectorSlots slots = DirectorSlots::RoomSeats(sides);
 	game_.SetDirectorSlots(slots);
-	if (const auto* replay = std::get_if<netplay::ReplaySeat>(&session_.SessionSeat()); replay && replay->driver && !replay->late.frames)
+	if (const auto* replay = std::get_if<netplay::ReplaySeat>(&session_.SessionSeat()); replay && replay->NativeWatch())
 		game_.WatchReplay(*replay);
 	const auto* fighter = std::get_if<netplay::FighterSeat>(&seat);
 	localSeat_ = netplay::Label(seat);

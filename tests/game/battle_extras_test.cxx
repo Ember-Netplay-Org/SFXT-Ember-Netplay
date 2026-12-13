@@ -39,11 +39,11 @@ struct Engine final : EngineCalls {
 	std::uint8_t* voices[2] = {};
 	void* fighters[2] = {};
 	std::uint8_t* timeState = nullptr;
-	const std::uint8_t* recorder = nullptr;
+	std::uint8_t* recorder = nullptr;
 	std::uint8_t* ActionComponent(void* f) override { return f == fighters[0] ? actions[0] : f == fighters[1] ? actions[1] : nullptr; }
 	std::uint8_t* VoiceComponent(void* f) override { return f == fighters[0] ? voices[0] : f == fighters[1] ? voices[1] : nullptr; }
 	std::uint8_t* TimeState(void*) override { return timeState; }
-	const std::uint8_t* ReplayRecorder() override { return recorder; }
+	std::uint8_t* ReplayRecorder() override { return recorder; }
 	void ExitScene(std::uint8_t*) override {}
 	void EnterScene(std::uint8_t*) override {}
 };

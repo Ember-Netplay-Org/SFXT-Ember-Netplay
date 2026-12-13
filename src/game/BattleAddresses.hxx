@@ -121,7 +121,7 @@ struct BattleAddresses {
 		Vtable managerVtable, traceEngineVtable;
 		Code containerReclaim, actorAlive, actorUpdate, luaEffectCreate, decorFxDeleter, fieldUpdate, fieldSignal, fieldMessage;
 	} effects;
-	struct { Global io; Vtable ioVtable; } replay;                 // the idle assertion only
+	struct { Global io; Vtable ioVtable; Code padsPlayback; } replay;
 	struct {                                                       // VersusLaunch: a Versus Request without menus
 		Code requestCreate, charaInit, charaCode, setChara, begin, commit, stageLookup, stageBgm, created, started;
 		Code malloc, charaListInit, sharedReset, charaListAdd, slotNode, slotInsert, deviceSlots, saveDataManager;
@@ -137,7 +137,7 @@ struct BattleAddresses {
 			assault, ringIn, ringOut;
 	} fighterStates;
 	struct {                                                       // TrainingMode: the game's Training without menus
-		Code requestCreate, modeCtor, pauseTask, padsPlayback;
+		Code requestCreate, modeCtor, pauseTask;
 		Vtable pauseMenu, modeEvent;
 	} training;
 	struct {                                                       // CustomizeData, CustomizeEditor: the custom colours

@@ -236,7 +236,7 @@ TEST_CASE("replay menu keeps the playhead and a missing seek stays paused in thi
 	CHECK(c.Frames(810, true) == 1);
 	c.Apply(Command::Restart, Device::Keyboard);
 	CHECK(c.TakeRestore() == 747);
-	CHECK(c.CancelRestore());
+	CHECK(c.CancelRestore() == sfxte::ReplayControls::RestoreKind::Seek);
 	CHECK_FALSE(c.TakeRestore());
 	CHECK(c.Frames(810, true) == 0);
 	c.Apply(Command::Step, Device::Keyboard);

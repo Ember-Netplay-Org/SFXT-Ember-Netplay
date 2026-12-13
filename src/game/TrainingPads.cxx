@@ -1,7 +1,6 @@
 // The Training battle's pads for Ember's lab (TrainingPads.hxx).
 #include "TrainingPads.hxx"
 
-#include "GameLog.hxx"
 #include "Setting.hxx"
 
 #include <cstring>
@@ -13,17 +12,6 @@ namespace {
 // The battle System's live Setting: a shared_ptr's object (S 0x8314F0, `mov [eax+0xC],ecx`).
 constexpr std::size_t kSystemSetting = 0x0C;
 
-using PlaybackFn = void*(__thiscall*)(std::uint32_t* words, void* replayDirector);
-
-struct Pads {
-	void* playback = nullptr; // the trampoline once HookSet commits
-	PadsOwner owner = nullptr;
-	ReplayFeed* watch = nullptr;
-};
-Pads& P() {
-	static Pads pads;
-	return pads;
-}
 
 template <class T> T At(const std::uint8_t* object, std::size_t offset) {
 	T value;
@@ -37,41 +25,9 @@ std::uint8_t* PlayerRecord(const std::uint8_t* live, int player) {
 	return players.first + static_cast<std::size_t>(player) * setting::kPlayerRecord;
 }
 
-void* __fastcall PlaybackDetour(std::uint32_t* words, void*, void* replayDirector) {
-	Pads& p = P();
-	if (p.watch) {
-		// Replay::Director advances all four player cursors together (mask 15).
-		p.watch->BeforeRead(At<unsigned>(static_cast<const std::uint8_t*>(replayDirector), 0x58));
-	}
-	void* result = reinterpret_cast<PlaybackFn>(p.playback)(words, replayDirector);
-	if (p.watch) p.watch->AfterRead(words);
-	else if (p.owner) {
-		PadWords frame;
-		std::memcpy(frame.data(), words, sizeof frame);
-		p.owner(frame);
-		std::memcpy(words, frame.data(), sizeof frame);
-	}
-	return result;
-}
 
 } // namespace
 
-void SetPadsOwner(PadsOwner owner) {
-	P().owner = owner;
-}
-
-ReplayFeed::Scope::Scope(ReplayFeed& feed) { P().watch = &feed; }
-ReplayFeed::Scope::~Scope() { P().watch = nullptr; }
-
-void InstallTrainingPads(HookSet& hooks, const BattleAddresses& addresses, const void* image) {
-	const Code& code = addresses.training.padsPlayback;
-	if (!code.Present()) {
-		GameLog("training: the director's pad playback is not in this exe's table: no Ember lab");
-		return;
-	}
-	P().playback = Resolve(code.va, image);
-	hooks.Attach(&P().playback, reinterpret_cast<void*>(&PlaybackDetour), "training.padsPlayback", code.prologue);
-}
 
 std::uint8_t* LiveSetting(void* system) {
 	return system ? At<std::uint8_t*>(static_cast<const std::uint8_t*>(system), kSystemSetting) : nullptr;

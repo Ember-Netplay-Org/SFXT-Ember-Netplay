@@ -86,6 +86,8 @@ struct ReplaySeat {
 	// record then contradicts is loaded and played again (LateInputs.hxx).
 	LateSide late;
 	ReplayDriver* driver = nullptr;
+	// Headless diagnostics and late-input rollback tests need the simulated input path.
+	bool NativeWatch() const { return driver && !late.frames; }
 };
 
 using Seat = std::variant<FighterSeat, WatcherSeat, SyncTestSeat, ReplaySeat>;

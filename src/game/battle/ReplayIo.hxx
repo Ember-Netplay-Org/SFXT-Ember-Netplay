@@ -13,12 +13,19 @@ namespace sfxt::game {
 
 class ReplayIo final {
 public:
-	explicit ReplayIo(const std::uint8_t* io) : io_(const_cast<std::uint8_t*>(io)) {}
+	explicit ReplayIo(std::uint8_t* io) : io_(io) {}
 	static constexpr unsigned kCapacity = 30720 / 3;
+	static constexpr int kSlots = 4, kRounds = 5;
+	static constexpr unsigned kAllSlots = (1u << kSlots) - 1;
+
+	// The native director advances all four slots together for Watch.
+	static unsigned Cursor(const void* director) {
+		return Words(static_cast<const std::uint8_t*>(director) + 0x58);
+	}
 
 	bool Idle() const {
 		if (io_ == nullptr) return true;
-		for (int slot = 0; slot < 4; ++slot)
+		for (int slot = 0; slot < kSlots; ++slot)
 			if (State(slot) != 0) return false;
 		return true;
 	}
@@ -27,47 +34,44 @@ public:
 	int PlayingRound() const {
 		if (io_ == nullptr) return -1;
 		int round = -1;
-		for (int slot = 0; slot < 4; ++slot) {
+		for (int slot = 0; slot < kSlots; ++slot) {
 			if (State(slot) != 2) return -1;
 			const std::uint32_t r = Round(slot);
-			if (r >= 5) return -1;
+			if (r >= kRounds) return -1;
 			if (round < 0) round = static_cast<int>(r);
 			else if (static_cast<int>(r) != round) return -1;
 		}
 		return round;
 	}
 
-	// Validates, records via the game's own vftable, and returns that all four slots moved to record state.
-	bool Begin(int round, unsigned frames) const {
-		if (io_ == nullptr || round < 0 || round > 4 || frames < 1 || frames > kCapacity) return false;
-		const std::uint32_t need = 3u * frames;
-		for (int slot = 0; slot < 4; ++slot) {
+	// Preflight the entire load before changing any track. Stop flushes the last
+	// repeat. The game must accept every sample before playback is published.
+	template <class Source> bool LoadAndPlay(int round, unsigned frames, Source padAt) {
+		if (!io_ || round < 0 || round >= kRounds || !frames || frames > kCapacity) return false;
+		for (int slot = 0; slot < kSlots; ++slot) {
 			const Track track = TrackOf(slot, round);
-			if (track.buffer == 0 || track.capacity < need) return false;
+			if (!track.buffer || track.capacity < 3u * frames) return false;
 		}
-		Select({0, 15, static_cast<unsigned>(round)});
-		for (int slot = 0; slot < 4; ++slot)
-			if (State(slot) != 1) return false;
-		return true;
-	}
-
-	// One frame, one token per slot: vf8(this, slot, pads[slot]).
-	void Append(const std::array<std::uint16_t, 4>& pads) const {
+		Select({0, kAllSlots, static_cast<unsigned>(round)});
+		for (int slot = 0; slot < kSlots; ++slot) {
+			if (State(slot) != 1) { Stop(); return false; }
+		}
 		using Write = void(__thiscall*)(void*, int, std::uint32_t);
 		const auto append = reinterpret_cast<Write>(Table()[8]);
-		for (int slot = 0; slot < 4; ++slot) append(io_, slot, pads[static_cast<std::size_t>(slot)]);
-	}
-
-	// Plays from the recorded tracks; checks counts, plays, then confirms the game reports that round.
-	bool Play(int round, unsigned frames) const {
+		for (unsigned frame = 0; frame < frames; ++frame) {
+			const auto pads = padAt(frame);
+			for (int slot = 0; slot < kSlots; ++slot) append(io_, slot, pads[static_cast<std::size_t>(slot)]);
+		}
 		Stop();
-		for (int slot = 0; slot < 4; ++slot)
+		for (int slot = 0; slot < kSlots; ++slot)
 			if (TrackOf(slot, round).count != frames) return false;
-		Select({1, 15, static_cast<unsigned>(round)});
-		return PlayingRound() == round;
+		Select({1, kAllSlots, static_cast<unsigned>(round)});
+		if (PlayingRound() == round) return true;
+		Stop();
+		return false;
 	}
 
-	void Stop() const {
+	void Stop() {
 		if (!Idle()) reinterpret_cast<void(__thiscall*)(void*)>(Table()[7])(io_);
 	}
 
@@ -95,7 +99,7 @@ private:
 
 	std::uint8_t* Slot(int slot) const { return io_ + kSlotOffset + kSlotStride * slot; }
 
-	std::uint32_t Words(const std::uint8_t* at) const {
+	static std::uint32_t Words(const std::uint8_t* at) {
 		std::uint32_t v = 0;
 		std::memcpy(&v, at, sizeof(v));
 		return v;
@@ -110,7 +114,7 @@ private:
 	}
 
 	void** Table() const { return *reinterpret_cast<void***>(io_); }
-	void Select(const Config& cfg) const {
+	void Select(const Config& cfg) {
 		reinterpret_cast<void(__thiscall*)(void*, const Config*)>(Table()[6])(io_, &cfg);
 	}
 

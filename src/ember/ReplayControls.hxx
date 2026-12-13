@@ -40,12 +40,15 @@ public:
 		return seek_.Target();
 	}
 	bool SeekStalled(int frame) { return !menu_ && !seek_.Progress(frame); }
-	bool CancelRestore() {
+	enum class RestoreKind { Seek, Practice };
+	RestoreKind CancelRestore() {
 		seek_.Cancel();
 		seek_.ClearLoop();
 		clock_.Pause();
 		++view_.refused;
-		return !practiceRestore_;
+		const auto kind = restoreKind_;
+		restoreKind_ = RestoreKind::Seek;
+		return kind;
 	}
 	bool Verifiable() const { return !take_.Taken() && !seek_.Seeking(); }
 
@@ -76,7 +79,7 @@ public:
 		const int cursor = static_cast<int>(view_.cursor);
 		const auto order = seek_.To(target, cursor, Bounds());
 		clock_.Pause();
-		if (order.made) seek_.Begin(order.target, cursor);
+		if (order.made) BeginSeek(order.target, cursor);
 		ToggleMenu();
 	}
 
@@ -102,7 +105,7 @@ public:
 			if (view_.offer.seek && !take_.Taken()) {
 				const auto order = seek_.Plan(command, position, Bounds());
 				if (order.pause) clock_.Pause();
-				if (order.made) seek_.Begin(order.target, position);
+				if (order.made) BeginSeek(order.target, position);
 			}
 			break;
 		case Kind::Takeover:
@@ -116,10 +119,10 @@ public:
 	{
 		fight_ = fight;
 		if (menu_) return 0;
-		if (seek_.Reached(cursor)) { seek_.Land(); practiceRestore_ = false; }
+		if (seek_.Reached(cursor)) seek_.Land();
 		if (!clock_.Paused()) {
 			const auto wrap = seek_.Wrap(cursor);
-			if (wrap.made) seek_.Begin(wrap.target, cursor);
+			if (wrap.made) BeginSeek(wrap.target, cursor);
 		}
 		if (seek_.Seeking()) {
 			// Negative distance waits for the game thread to restore a retained state.
@@ -149,6 +152,10 @@ public:
 	}
 
 private:
+	void BeginSeek(int target, int position, RestoreKind kind = RestoreKind::Seek) {
+		restoreKind_ = kind;
+		seek_.Begin(target, position);
+	}
 	sf4e::replaytransport::SeekBounds Bounds() const {
 		const auto first = FirstInput();
 		return {first < view_.cursor ? static_cast<int>(first) : 0, static_cast<int>(view_.seek.last)};
@@ -162,8 +169,8 @@ private:
 	}
 	bool PutBack() override
 	{
-		practiceRestore_ = view_.cursor != static_cast<std::uint32_t>(anchor_);
-		if (practiceRestore_) seek_.Begin(anchor_, static_cast<int>(view_.cursor));
+		const auto cursor = static_cast<int>(view_.cursor);
+		if (cursor != anchor_) BeginSeek(anchor_, cursor, RestoreKind::Practice);
 		return true;
 	}
 	void Entered(Phase phase) override
@@ -178,7 +185,7 @@ private:
 	sf4e::replaytransport::Seek seek_;
 	Machine take_;
 	int anchor_ = 0;
-	bool practiceRestore_ = false;
+	RestoreKind restoreKind_ = RestoreKind::Seek;
 	bool menu_ = false, fight_ = false, p1FacesLeft_ = false;
 };
 

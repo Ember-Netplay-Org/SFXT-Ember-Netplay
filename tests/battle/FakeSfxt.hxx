@@ -144,7 +144,7 @@ struct FakeEngine final : EngineCalls {
 	std::uint8_t* ActionComponent(void* fighter) override;
 	std::uint8_t* VoiceComponent(void* fighter) override;
 	std::uint8_t* TimeState(void* timeDirector) override;
-	const std::uint8_t* ReplayRecorder() override { return nullptr; }
+	std::uint8_t* ReplayRecorder() override { return nullptr; }
 	void ExitScene(std::uint8_t* machine) override;
 	void EnterScene(std::uint8_t* machine) override;
 };
