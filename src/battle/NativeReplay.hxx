@@ -19,7 +19,8 @@ public:
 	~NativeReplay() override;
 	void BeginFrame(int frame, bool fight, std::optional<game::SlotPads> practice);
 	bool Practicing() const { return practice_.has_value(); }
-	bool Restored();
+	int PlayingRound() const { return io_.PlayingRound(); }
+	bool Restored(int round);
 	bool Good() const { return good_ && (!fight_ || read_); }
 
 private:

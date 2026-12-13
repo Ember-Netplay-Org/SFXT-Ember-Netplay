@@ -287,6 +287,7 @@ bool GameBattle::Save(int slotIndex, int frame) {
 	}
 	slot->frame = held_ = frame;
 	slot->fight = Loadable();
+	slot->replayRound = replay_ && slot->fight ? replay_->PlayingRound() : -1;
 	slot->clean = false;
 	slot->saved = true;
 	NoteScore(frame);
@@ -323,6 +324,7 @@ std::optional<int> GameBattle::RestoreReplay(int target) {
 	for (int i = 0; i < slotCount_; ++i) {
 		const Slot& slot = slots_[static_cast<std::size_t>(i)];
 		if (!slot.saved || !slot.fight || slot.frame > target || slot.frame <= newest) continue;
+		if (replay_ && slot.replayRound < 0) continue;
 		if (!slot.clean && held_ - slot.frame > game::kRollbackReach) continue;
 		if (!modules_.hud.CanRewind(slot.frame, held_) || !MementosHold(View(), slot.key)) continue;
 		best = i;
@@ -331,14 +333,15 @@ std::optional<int> GameBattle::RestoreReplay(int target) {
 	if (best < 0) return std::nullopt;
 	modules_.hud.CommitPending(View(), held_);
 	if (!Load(best)) return std::nullopt;
-	if (replay_ && !replay_->Restored()) {
+	const Slot& restored = slots_[static_cast<std::size_t>(best)];
+	if (replay_ && !replay_->Restored(restored.replayRound)) {
 		Fail(GameFailure::ReplayUnavailable);
 		return std::nullopt;
 	}
 
 	// The native cursor has moved. A clean anchor also starts new effects rings,
 	// so only other self-contained anchors survive that kind of restore.
-	const bool clean = slots_[static_cast<std::size_t>(best)].clean;
+	const bool clean = restored.clean;
 	for (Slot& slot : slots_)
 		if (slot.frame > held_ || (clean && !slot.clean)) slot.saved = false;
 	if (clean) anchors_.Kept(best, held_, slotCount_ - 1);

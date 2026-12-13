@@ -20,10 +20,9 @@ void NativeReplay::BeginFrame(int frame, bool fight, std::optional<game::SlotPad
 }
 
 // The snapshot restored the director's counters, but not the shared IO mode.
-bool NativeReplay::Restored() {
-	if (!practice_) return true;
+bool NativeReplay::Restored(int round) {
 	practice_.reset();
-	return io_.Resume(round_);
+	return io_.PlayingRound() == round || io_.Resume(round);
 }
 
 bool NativeReplay::Record(int round, unsigned cursor) {

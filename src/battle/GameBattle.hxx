@@ -188,6 +188,7 @@ private:
 	struct Slot {
 		game::FrameKey key{};
 		int frame = -1;
+		int replayRound = -1; // the shared native reader is outside the director memento
 		std::uint32_t stream = 0;
 		bool saved = false;
 		bool fight = false;
@@ -198,8 +199,8 @@ private:
 
 	bool Fail(GameFailure failure);
 	void NoteScore(int frame);
-	// The prompt decided End over a finished battle: the game's own Restart message goes to the System before this
 	bool SaveReplayPoint(int slot, int frame);
+	// The prompt decided End over a finished battle: the game's own Restart message goes to the System before this
 	// frame's update, and the next game begins (InPlaceGames::Restarted). A refused Restart ends the hold with a line.
 	void RestartInPlace();
 	Slot* SlotAt(int slot);
@@ -225,12 +226,12 @@ private:
 	void* system_ = nullptr;
 	std::array<Slot, kMaxSlots> slots_{};
 	int slotCount_ = 0;
-	// The last slot is reserved for verification. Cycle through the others, at most one
+	// The last slot is reserved for practice. Cycle through the others, at most one
 	// retained point every two seconds, restarting the cycle at a restored anchor.
 	struct ReplayAnchors {
 		int next = 0, due = 0;
 		void Kept(int index, int frame, int capacity) {
-			next = (index + 1) % capacity;
+			if (index < capacity) next = (index + 1) % capacity;
 			due = frame + 120;
 		}
 	} anchors_;
