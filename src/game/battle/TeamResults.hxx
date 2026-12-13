@@ -36,5 +36,34 @@ inline std::optional<TeamResults> ReadTeamResults(const std::uint8_t* timeState)
 	}
 	return results;
 }
+// Native Watch deliberately leaves the Versus counters alone. Match::Director
+// publishes a per-game score in the saved time state (S 81BA70 / C 816870).
+struct ReplayScore {
+	int rounds = 0;
+	int won[2] = {};
+	int winner = -1;
+	bool complete = false;
+};
+
+inline ReplayScore ReadReplayScore(const std::uint8_t* timeState) {
+	const auto field = [timeState](std::size_t offset) {
+		int value;
+		std::memcpy(&value, timeState + offset, sizeof value);
+		return value;
+	};
+	ReplayScore score;
+	score.rounds = field(0x200);
+	constexpr int maxRounds = 7;
+	if (score.rounds < 1 || score.rounds > maxRounds) return {};
+	if (field(0x3AC) != 1 || field(0x3C0) != score.rounds) return score;
+	score.winner = field(0x3B0);
+	score.complete = true;
+	for (int i = 0; i < score.rounds; ++i) {
+		const auto at = 0x208 + static_cast<std::size_t>(i) * 0x3C;
+		const int side = field(at);
+		if ((side == 0 || side == 1) && field(at + 0x10)) ++score.won[side];
+	}
+	return score;
+}
 
 } // namespace sfxt::game

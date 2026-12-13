@@ -60,14 +60,8 @@ public:
 
 	// Offline viewer: keep seek points independently of GGPO's rolling window. A practice branch
 	// must not overwrite the recording. Games without retained points only need the current save.
-	virtual bool CaptureReplay(int frame, bool /*followingFile*/, CheckpointHash* checkpoint)
-	{
-		if (!Save(0, frame)) return false;
-		if (checkpoint) *checkpoint = HashCheckpoint(0);
-		return true;
-	}
-	// Choose, load and branch the retained timeline together. Missing means restart from
-	// the recording unless StateFailure reports that the game could not restore safely.
+	virtual bool CaptureReplay(int frame, bool /*followingFile*/) { return Save(0, frame); }
+	// Missing leaves the current battle intact. StateFailure signals an unsafe load.
 	virtual std::optional<int> RestoreReplay(int /*target*/) { return std::nullopt; }
 	// A game with presentation paced by the outer loop must consume intermediate updates.
 	virtual void BetweenReplayFrames() {}

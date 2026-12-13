@@ -61,8 +61,7 @@ struct TeamPicks {
 	bool operator==(const TeamPicks&) const = default;
 };
 
-// The copy of Ember and of the game a replay was recorded on; a playback needs its exe, data and battle alike
-// (Unplayable).
+// Recorded provenance. Only game data and executable identity constrain playback.
 struct Copy {
 	std::string build;  // the room's build id (ReadBuildId), for the record: a playback does not need it alike
 	std::string exe;    // the game's exe build (game::Name of RunningExe)
@@ -129,10 +128,7 @@ struct Replay {
 // The match did not end as a match: no End record (the game or the PC stopped while it was recorded), or one that is
 // not Finished. Such a replay is listed "ended early" and plays to where its frames stop.
 bool EndedEarly(const Replay& replay);
-// Why the copy `here` cannot play `replay` (the reason as a player reads it), or nothing: it has frames, and was
-// recorded on this game data, exe and battle layout. The build of Ember it was recorded by may be another (an earlier
-// Beta): the header's launch names the game's own fighters and stage, and whatever a later build plays differently
-// shows as checkpoints that differ, which ReplayPlayback tells the player.
+// The recording must have frames for this game data and executable, regardless of Ember build or save layout.
 std::optional<std::string> Unplayable(const Replay& replay, const Copy& here);
 
 // The file's first bytes: the magic, the format and the header record.

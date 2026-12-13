@@ -329,7 +329,7 @@ private:
 	// One frame on the synchronised inputs, live or replayed.
 	void PlayFrame(const FrameInputs& synced, FramePass pass);
 	// One frame as a replay recorded it: the game gets exactly the frame that was played.
-	void PlayRecorded(const FrameRecord& record, FramePass pass);
+	void PlayRecorded(const FrameRecord& record, FramePass pass, bool practice = false);
 	// What every pass shares: the frame recorded as played, then handed to the game.
 	void PlayResolved(const BattleFrame& played, FramePass pass);
 	// The save of each frame a role that never rolls back plays, which no GGPO

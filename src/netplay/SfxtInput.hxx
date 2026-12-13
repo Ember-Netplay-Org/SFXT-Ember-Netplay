@@ -90,6 +90,7 @@ struct BattleFrame {
 	FrameInputs inputs;
 	FramePrompts prompts;
 	FrameDecisions decisions;
+	bool practice = false; // local takeover only; never serialized into a recording
 };
 
 constexpr BattleFrame BattleInputs(FrameInputs synced, bool inputsIgnored, FrameDecisions decisions)

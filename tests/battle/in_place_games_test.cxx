@@ -33,6 +33,31 @@ const BattleResult* ResultIn(const std::optional<GameEvent>& event)
 
 } // namespace
 
+TEST_CASE("Watch counts the native finish once, waits for MatchStart and handles a drawn rematch")
+{
+	InPlaceGames games;
+	games.Begin(Counters(0));
+	games.SavedReplay(1, {});
+	const sfxt::game::ReplayScore win{3, {1, 2}, 1, true};
+	games.SavedReplay(2688, win);
+	games.SavedReplay(2689, win);
+	const auto first = games.TakeConfirmed(3000);
+	REQUIRE(ResultIn(first));
+	CHECK(ResultIn(first)->stateFrame == 2688);
+	CHECK(ResultIn(first)->winnerSide == 1);
+	CHECK(ResultIn(first)->roundsWon[1] == 2);
+	games.Restarted(2850, Counters(0));
+	REQUIRE(games.TakeConfirmed(3000));
+	games.SavedReplay(2851, win);
+	CHECK_FALSE(games.TakeConfirmed(3000));
+	games.SavedReplay(2900, {});
+	games.SavedReplay(4832, {3, {1, 1}, -1, true});
+	const auto second = games.TakeConfirmed(5000);
+	REQUIRE(ResultIn(second));
+	CHECK(ResultIn(second)->stateFrame == 4832);
+	CHECK(ResultIn(second)->winnerSide == -1);
+}
+
 TEST_CASE("a game's result, its Restart and the next game's result are taken in order, each once it is confirmed")
 {
 	InPlaceGames games;

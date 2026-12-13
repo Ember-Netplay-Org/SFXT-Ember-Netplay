@@ -48,6 +48,9 @@ public:
 	void InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 	using Training = void (*)(PadWords&);
 	static void SetTraining(Training owner);
+	// Training also needs this hook when no rollback session can be installed.
+	static void InstallPlayback(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
+	static bool PlaybackAvailable();
 
 	// This machine's pad of director slot `slot` now, read from the battle's Input::Detail::Director
 	// (BattleExtras::InputDetail): the game's own read, its low 16 bits.
@@ -69,7 +72,6 @@ private:
 	static PadIo* s_owner;
 	static int __fastcall ReadPadsDetour(std::uint8_t* director, void* edx);
 	static void* __fastcall PlaybackDetour(std::uint32_t* words, void*, void* replayDirector);
-	void* playback_ = nullptr;
 	ReplayFeed* replay_ = nullptr;
 
 	void* readPads_ = nullptr;          // the trampoline once HookSet commits

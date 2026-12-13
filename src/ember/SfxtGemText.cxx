@@ -75,13 +75,28 @@ std::string Rate(int tenths)
 	return text;
 }
 
-std::string EffectLine(const gems::GemEffect& effect, const Words& words)
+// Boost and assist types share numbers but not units. A gradual recovery's
+// magnitude is its total, not a rate. Team status counts 400 gauge points per bar.
+std::string EffectLine(gems::GemKind kind, const gems::GemEffect& effect, const Words& words)
 {
 	std::string_view key = effect.textKey;
 	if (key == kMissingSpeedLabel) key = kSpeedLabel;
 	const std::string label = Word(words, key);
-	if (label.empty() || effect.display != kShownAsRate) return label;
-	return label + " " + (effect.magnitude < 0 ? "-" : "+") + Rate(effect.magnitude) + "%";
+	if (label.empty()) return {};
+	const int amount = effect.magnitude;
+	if (effect.display == kShownAsRate) return label + (amount < 0 ? " -" : " +") + Rate(amount) + "%";
+	if (kind != gems::GemKind::Boost) return label;
+	switch (effect.type) {
+	case 2: return label + " " + std::to_string(amount); // damage absorbed before the shield breaks
+	case 4: case 5: return label + " +" + std::to_string(amount) + " HP";
+	case 8: case 9: {
+		constexpr int perBar = 400;
+		char value[24];
+		std::snprintf(value, sizeof value, " +%.4g bar%s", static_cast<double>(amount) / perBar, amount > perBar ? "s" : "");
+		return label + value;
+	}
+	default: return label;
+	}
 }
 
 std::string NameOf(const gems::GemRecord& gem, const Words& words)
@@ -103,7 +118,7 @@ GemSheet SheetOf(const gems::GemRecord& gem, const Words& words)
 	sheet.condition = Replaced(Word(words, gem.condition.textKey), "[NUMBER]", std::to_string(gem.condition.count));
 	for (const gems::GemEffect& effect : gem.effects) {
 		if (effect.type == -1) continue;
-		if (std::string line = EffectLine(effect, words); !line.empty()) sheet.effects.push_back({std::move(line), effect.magnitude < 0});
+		if (std::string line = EffectLine(gem.kind, effect, words); !line.empty()) sheet.effects.push_back({std::move(line), effect.magnitude < 0});
 	}
 	if (gem.durationFrames > 0)
 		sheet.duration = Replaced(Word(words, kDuration), "[GEM_TIME]", std::to_string(gem.durationFrames / kFramesPerSecond));

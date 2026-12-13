@@ -35,6 +35,11 @@ const gemtext::Words& English()
 		{"ID_GMC_NAM_0023", "Immense Power Lv.2"},
 		{"ID_GMC_NAM_0108", "Auto Block"},
 		{"ID_GMC_NAM_1470", "Damage output "},
+		{"ID_GMC_NAM_1472", "Damage absorbed"},
+		{"ID_GMC_NAM_1474", "Vitality gradual restoration"},
+		{"ID_GMC_NAM_1475", "Vitality restoration"},
+		{"ID_GMC_NAM_1476", "Cross Gauge gradual restoration"},
+		{"ID_GMC_NAM_1477", "Cross Gauge restoration"},
 		{"ID_GMC_NAM_1480", "Movement speed"},
 		{"ID_GMC_NAM_1600", "Connect with [NUMBER] normal moves."},
 		{"ID_GMC_NAM_1100", "- - -"},
@@ -65,6 +70,18 @@ gemtext::GemSheet SheetOfGem(std::uint16_t id)
 }
 
 } // namespace
+
+TEST_CASE("boost totals use HP or gauge bars, not percentages or per-second rates")
+{
+	const auto gradual = SheetOfGem(158);
+	CHECK(gradual.effects == std::vector<GemLine>{{"Vitality gradual restoration +80 HP", false}});
+	CHECK(gradual.duration == "10 sec.");
+	CHECK(SheetOfGem(310).effects == std::vector<GemLine>{{"Vitality restoration +40 HP", false}});
+	CHECK(SheetOfGem(258).effects == std::vector<GemLine>{{"Cross Gauge gradual restoration +0.5 bar", false}});
+	CHECK(SheetOfGem(257).effects == std::vector<GemLine>{{"Cross Gauge gradual restoration +1 bar", false}});
+	CHECK(SheetOfGem(281).effects == std::vector<GemLine>{{"Cross Gauge restoration +0.75 bar", false}});
+	CHECK(SheetOfGem(82).effects == std::vector<GemLine>{{"Damage absorbed 80", false}});
+}
 
 TEST_CASE("a boost gem's sheet names it, gives its type and slots, its condition and effect, its duration and no penalty")
 {

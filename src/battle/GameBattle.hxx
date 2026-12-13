@@ -52,7 +52,6 @@
 #include "game/battle/SimFrame.hxx"
 #include "netplay/BattleGame.hxx"
 #include "netplay/NetplayLog.hxx"
-#include "netplay/SessionSeat.hxx"
 
 namespace sfxt::battle {
 
@@ -115,7 +114,7 @@ public:
 	std::uint16_t ReadLocalPad(int slot);
 	// Where each playing machine's pad goes (DirectorSlots): Identity from each Bind, the session's map once it starts.
 	void SetDirectorSlots(const DirectorSlots& slots) { directorSlots_ = slots; }
-	void WatchReplay(const netplay::ReplaySeat& seat);
+	void WatchReplay(std::span<const netplay::FrameRecord> frames);
 	// The battle's pads for a frame's inputs, through the map.
 	game::SlotPads PadsFor(const netplay::FrameInputs& inputs) const;
 
@@ -167,7 +166,7 @@ public:
 	// The checkpoint saves a desync report reads, held until the session (and its watchers' drain) is over.
 	void ReleaseSlots() override;
 	bool Save(int slot, int frame) override;
-	bool CaptureReplay(int frame, bool followingFile, netplay::CheckpointHash* checkpoint) override;
+	bool CaptureReplay(int frame, bool followingFile) override;
 	bool Load(int slot) override;
 	std::optional<int> RestoreReplay(int target) override;
 	void BetweenReplayFrames() override { sim_.AdvanceAnnouncement(); }
@@ -198,7 +197,9 @@ private:
 	template <class F> decltype(auto) Step(BattleStep step, F&& run);
 
 	bool Fail(GameFailure failure);
+	void NoteScore(int frame);
 	// The prompt decided End over a finished battle: the game's own Restart message goes to the System before this
+	bool SaveReplayPoint(int slot, int frame);
 	// frame's update, and the next game begins (InPlaceGames::Restarted). A refused Restart ends the hold with a line.
 	void RestartInPlace();
 	Slot* SlotAt(int slot);
@@ -215,13 +216,7 @@ private:
 	game::BattleExtras extras_;
 	game::FlowState flow_;
 	game::SimFrame sim_;
-	struct Playback {
-		Playback(std::uint8_t* io, const netplay::ReplaySeat& seat, DirectorSlots slots)
-		    : tracks(io, seat.frames, slots), control(*seat.driver) {}
-		NativeReplay tracks;
-		const netplay::ReplayDriver& control;
-	};
-	std::optional<Playback> replay_;
+	std::optional<NativeReplay> replay_;
 	mutable game::GameplayHash hash_; // its gap list grows as classes are met: hashing a const save still notes them
 	mutable BattleImages images_;     // HashSlot (Local) keeps the parts of the save it hashes, for DescribeDifference
 	mutable CheckpointImages checkpointImages_; // HashCheckpoint keeps the save it hashes, bytes and all, for a desync report

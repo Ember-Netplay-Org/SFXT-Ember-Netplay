@@ -47,20 +47,20 @@ std::optional<std::string> ReplayPlayback::Play(const std::filesystem::path& pat
 	if (!replay::Decode(*bytes, &current.replay, &why)) return refuse("it is not a replay this build reads: " + why);
 	if (const std::optional<std::string> unplayable = replay::Unplayable(current.replay, ThisCopy(battleId_))) return refuse(*unplayable);
 	const replay::Replay& armed = current.replay;
-	sfxt::netplay::ReplaySeat seat{{}, late, &controls_};
-	if (seat.NativeWatch() && armed.header.launch.rounds > sfxt::game::ReplayIo::kRounds)
-		return refuse("the native player supports up to five rounds");
+	const bool watch = !late.frames;
+	if (watch && !sfxt::game::PadIo::PlaybackAvailable()) return refuse("native playback is not available on this executable");
+	if (watch && armed.header.launch.rounds > sfxt::game::ReplayIo::kRounds) return refuse("the native player supports up to five rounds");
+	if (!watch && armed.header.copy.battle != battleId_) return refuse("the rollback test needs a matching battle layout");
 	auto offer = ember::game::ReplayOffer(ember::game::Game().caps);
-	offer.takeover = offer.takeover && armed.frames.front().inputs.machines == 2 && seat.NativeWatch();
-	if (!seat.NativeWatch()) offer.seek = false;
+	offer.takeover = offer.takeover && armed.frames.front().inputs.machines == 2 && watch;
+	offer.seek = offer.seek && watch;
 	current.lanes = std::make_shared<const sf4e::replaylane::Lanes>(sf4e::replaylane::Build(replays::RecordedInputs(armed)));
-	const auto use = seat.NativeWatch() ? sfxt::game::BattleUse::Watch : sfxt::game::BattleUse::Match;
+	const auto use = watch ? sfxt::game::BattleUse::Watch : sfxt::game::BattleUse::Match;
 	if (auto error = Launch(armed.header.launch, use)) return refuse(*error);
 	sfxt::Log("replay: playing %s: %zu frames, %zu checkpoints%s%s%s", name.c_str(), armed.frames.size(), armed.checkpoints.size(),
 	          replay::EndedEarly(armed) ? ", ended early" : "", armed.stopped.empty() ? "" : "; the file stops: ", armed.stopped.c_str());
 	controls_.Start(++sessions_, static_cast<int>(armed.frames.size()), offer, meter);
-	seat.frames = std::move(current.replay.frames);
-	current.seat = std::move(seat);
+	current.seat = sfxt::netplay::ReplaySeat{std::move(current.replay.frames), late, &controls_};
 	playing_ = std::move(current);
 	return std::nullopt;
 }
@@ -194,7 +194,8 @@ void ReplayPlayback::Compare(Current& current) const
 ReplayPlayback::Played ReplayPlayback::Finish(const Current& current, const sfxt::battle::Ending& ending)
 {
 	sfxt::game::DisarmLaunch();
-	const bool failed = current.exit == Current::Exit::Stalled ||
+	const bool missedResult = current.exit == Current::Exit::Natural && current.games < current.replay.games.size();
+	const bool failed = missedResult || current.exit == Current::Exit::Stalled ||
 	                    !ending.sessionStarted || ending.kind == sfxt::battle::Ending::Kind::Failed;
 	const Played played{battle_->Session().Frame(), current.apartFrom, failed};
 	sfxt::Log("replay: %s played to frame %d (%s%s, %zu checkpoints compared%s)", current.name.c_str(), played.frames,

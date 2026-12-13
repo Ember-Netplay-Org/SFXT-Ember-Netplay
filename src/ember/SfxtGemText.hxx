@@ -12,7 +12,7 @@
 //   condition {key, count}           gem_info.m4s with [NUMBER] = count: "Connect with 5 normal moves."
 //   durationFrames                   gem_info.m4s 1203 with [GEM_TIME] = seconds: "20 sec."
 //   effects {key, magnitude, shown}  shown 2: the label and the rate, "Damage output +10%" (magnitude in tenths of a
-//                                    percent); shown 1: the line as the game words it
+//                                    percent); flat boosts: damage absorbed, HP or Cross Gauge bars
 //   penalty {key, amount, shown}     shown 2: [NUMBER] = the rate; shown 1: the line as worded
 //
 // The composing is pure (SheetOf over a Words lookup), for the tests; GameWords reads the files once.

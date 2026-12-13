@@ -18,6 +18,8 @@ public:
 	NativeReplay& operator=(const NativeReplay&) = delete;
 	~NativeReplay() override;
 	void BeginFrame(int frame, bool fight, std::optional<game::SlotPads> practice);
+	bool Practicing() const { return practice_.has_value(); }
+	bool Restored();
 	bool Good() const { return good_ && (!fight_ || read_); }
 
 private:

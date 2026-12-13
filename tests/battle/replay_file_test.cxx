@@ -301,7 +301,7 @@ TEST_CASE("what is not a replay this build reads is refused")
 	}
 }
 
-TEST_CASE("only a copy with the same game data, exe and battle layout plays a replay, from any build of Ember")
+TEST_CASE("Watch requires matching game data and exe but not an Ember version or rollback layout")
 {
 	Replay replay;
 	replay.header = SampleHeader();
@@ -317,9 +317,9 @@ TEST_CASE("only a copy with the same game data, exe and battle layout plays a re
 	};
 	refused([](Copy& c) { c.data = "patch=fix-1.1"; }, "other game data");
 	refused([](Copy& c) { c.exe = "steam"; }, "exe");
-	refused([](Copy& c) { c.battle = "sfxt-ember-battle-2"; }, "battle layout");
-	// An earlier Beta's replay plays: another version, other roster or Versus setting digits, or no build named.
 	Copy laterBuild = here;
+	laterBuild.battle = "sfxt-ember-battle-2";
+	CHECK_FALSE(Unplayable(replay, laterBuild));
 	laterBuild.build = "sfxt/1.0.0-beta.21/fedcba9876543210";
 	CHECK_FALSE(Unplayable(replay, laterBuild));
 	Replay unnamed = replay;

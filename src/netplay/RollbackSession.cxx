@@ -148,10 +148,12 @@ void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
 	PlayResolved(BattleInputs(synced, ignored, *decisions), pass);
 }
 
-void RollbackSession::PlayRecorded(const FrameRecord& record, FramePass pass)
+void RollbackSession::PlayRecorded(const FrameRecord& record, FramePass pass, bool practice)
 {
 	run_.lastInputs = record.inputs;
-	PlayResolved(ReplayFrame(record), pass);
+	auto frame = ReplayFrame(record);
+	frame.practice = practice;
+	PlayResolved(frame, pass);
 }
 
 void RollbackSession::PlayResolved(const BattleFrame& played, FramePass pass)

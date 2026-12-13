@@ -43,6 +43,9 @@ public:
 	void Begin(std::optional<game::TeamResults> teams);
 	// Frame `frame` was saved with these counters: the first save that counts the game decides its result.
 	void Saved(int frame, std::optional<game::TeamResults> teams);
+	void SavedReplay(int frame, const game::ReplayScore& score) {
+		if (auto result = result_.SavedReplay(frame, score)) decided_.push_back(*result);
+	}
 	// A load back to `frame`: what a later frame decided (a result, a Restart posted at or after it, the WIN screen) is
 	// taken back until the replay decides it again.
 	void Loaded(int frame);

@@ -67,13 +67,13 @@ void SparseReplayRewindsRespectHudHistory() {
 	CHECK(game.Save(0, 0));
 	const int anchor = FakeSfxt::kIntroFrames;
 	for (int i = 0; i < anchor; ++i) Play(game, i);
-	CHECK(game.CaptureReplay(anchor, true, nullptr));
+	CHECK(game.CaptureReplay(anchor, true));
 	const auto clock = b.Clock();
 	// A long rewind followed by a short retry uses the same clean anchor.
 	for (int distance : {35, 3}) {
 		for (int i = 0; i < distance; ++i) {
 			Play(game, anchor + i);
-			CHECK(game.CaptureReplay(anchor + i + 1, false, nullptr));
+			CHECK(game.CaptureReplay(anchor + i + 1, false));
 			game.BetweenReplayFrames(); // no movie in a headless battle
 		}
 		CHECK(!game.RestoreReplay(anchor - 1));

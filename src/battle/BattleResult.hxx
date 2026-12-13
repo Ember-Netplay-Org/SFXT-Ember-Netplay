@@ -40,6 +40,15 @@ public:
 		return result;
 	}
 
+	// A native rematch resets the record at MatchStart, not when Restart is
+	// posted. The outgoing game's complete flag must clear before the next edge.
+	std::optional<BattleResult> SavedReplay(int frame, const game::ReplayScore& score) {
+		if (!score.complete) replayArmed_ = true;
+		if (!score.complete || !replayArmed_ || decided_) return std::nullopt;
+		decided_ = frame;
+		return BattleResult{score.winner, {score.won[0], score.won[1]}, frame};
+	}
+
 	// A save on the timeline held has counted the match.
 	bool Decided() const { return decided_.has_value(); }
 
@@ -57,6 +66,7 @@ public:
 
 private:
 	std::optional<game::TeamResults> start_;
+	bool replayArmed_ = false;
 	std::optional<int> decided_; // the frame whose save counted the match on the timeline held
 };
 

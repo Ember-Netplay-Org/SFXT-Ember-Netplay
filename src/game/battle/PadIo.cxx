@@ -19,6 +19,10 @@ constexpr std::size_t kPads = 0x2C, kSlots = 4;
 
 PadIo* PadIo::s_owner = nullptr;
 static PadIo::Training s_training = nullptr;
+static void* s_playback = nullptr;
+static const HookSet* s_playbackHooks = nullptr;
+
+bool PadIo::PlaybackAvailable() { return s_playbackHooks && s_playbackHooks->Committed(); }
 
 void PadIo::SetTraining(Training owner) { s_training = owner; }
 
@@ -31,11 +35,14 @@ void PadIo::InstallInto(HookSet& hooks, const BattleAddresses& a, const void* im
 	s_owner = this;
 	readPads_ = Resolve(a.input.readPads.va, image);
 	hooks.Attach(&readPads_, reinterpret_cast<void*>(&ReadPadsDetour), "input.readPads", a.input.readPads.prologue);
+}
+
+void PadIo::InstallPlayback(HookSet& hooks, const BattleAddresses& a, const void* image) {
 	const Code& playback = a.replay.padsPlayback;
-	if (playback.Present()) {
-		playback_ = Resolve(playback.va, image);
-		hooks.Attach(&playback_, reinterpret_cast<void*>(&PlaybackDetour), "replay.padsPlayback", playback.prologue);
-	}
+	if (!playback.Present()) return;
+	s_playbackHooks = &hooks;
+	s_playback = Resolve(playback.va, image);
+	hooks.Attach(&s_playback, reinterpret_cast<void*>(&PlaybackDetour), "replay.padsPlayback", playback.prologue);
 }
 
 // R30: the input sent for a frame is read just before it, not a frame stale inside the last update (LivePad). The read is
@@ -67,12 +74,12 @@ PadIo::FrameScope::~FrameScope() {
 }
 
 void* __fastcall PadIo::PlaybackDetour(std::uint32_t* words, void*, void* director) {
-	PadIo& self = *s_owner;
-	const auto replacement = self.replay_ ? self.replay_->Prepare(ReplayIo::Cursor(director)) : std::nullopt;
+	auto* replay = s_owner ? s_owner->replay_ : nullptr;
+	const auto replacement = replay ? replay->Prepare(ReplayIo::Cursor(director)) : std::nullopt;
 	using Decode = void*(__thiscall*)(std::uint32_t*, void*);
-	void* result = reinterpret_cast<Decode>(self.playback_)(words, director);
+	void* result = reinterpret_cast<Decode>(s_playback)(words, director);
 	if (replacement) std::copy(replacement->pad.begin(), replacement->pad.end(), words);
-	else if (!self.replay_ && s_training) {
+	else if (!replay && s_training) {
 		PadWords frame;
 		std::memcpy(frame.data(), words, sizeof frame);
 		s_training(frame);

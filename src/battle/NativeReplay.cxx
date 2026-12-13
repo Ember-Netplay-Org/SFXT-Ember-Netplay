@@ -19,6 +19,13 @@ void NativeReplay::BeginFrame(int frame, bool fight, std::optional<game::SlotPad
 	practice_ = practice;
 }
 
+// The snapshot restored the director's counters, but not the shared IO mode.
+bool NativeReplay::Restored() {
+	if (!practice_) return true;
+	practice_.reset();
+	return io_.Resume(round_);
+}
+
 bool NativeReplay::Record(int round, unsigned cursor) {
 	// The native reader indexes from the start of a round, including after a load.
 	// Bound the uncompressed worst case, not the average compression ratio.
@@ -42,11 +49,12 @@ std::optional<game::SlotPads> NativeReplay::Prepare(unsigned cursor) {
 	read_ = true;
 	if (practice_) return practice_;
 	const int round = io_.PlayingRound();
-	if (round < 0 && !fight_) return game::SlotPads{}; // intro or between rounds
-	// A return from practice restores a fight snapshot with the recorder stopped.
-	// Rebuild at its restored cursor. Ordinary seeks reuse the round intact.
-	if (round < 0 || round != round_ || cursor >= length_ || origin_ + static_cast<int>(cursor) != frame_) {
-		if (!Record(round < 0 ? round_ : round, cursor)) {
+	if (round < 0) {
+		if (fight_) good_ = false;
+		return game::SlotPads{};
+	}
+	if (round != round_ || cursor >= length_ || origin_ + static_cast<int>(cursor) != frame_) {
+		if (!Record(round, cursor)) {
 			good_ = false;
 			return game::SlotPads{};
 		}

@@ -205,9 +205,9 @@ namespace {
 
 // ReplayChannel's GetBattleSetting (S 0xA366E0 / C 0xA31F70). Start the
 // playback director locally, without LIVE or changing the player's collection.
-void ApplyLaunch(std::uint8_t* data, const BattleLaunch& launch) {
-	ForceSetting(data, launch, Defaults());
-	if (s_launcher.armed->use == BattleUse::Watch) {
+void ApplyLaunch(std::uint8_t* data, const Launcher::Pending& pending) {
+	ForceSetting(data, pending.launch, Defaults());
+	if (pending.use == BattleUse::Watch) {
 		At<int>(data, setting::kReplayMode) = 2; // Ready starts native playback
 		At<int>(data, setting::kReplayAnalysis) = 0; // Watch, not Analyze
 		At<int>(data, setting::kReplayStart) = 0; // first round
@@ -216,7 +216,8 @@ void ApplyLaunch(std::uint8_t* data, const BattleLaunch& launch) {
 
 // What the select screens' Finished handlers would have written: the Request from create-request, the cast (the four
 // fighters, the stage and its BGM), then every machine-local field forced, and the VS screen's list.
-void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
+void Fill(std::uint8_t* mode, const Launcher::Pending& pending) {
+	const BattleLaunch& launch = pending.launch;
 	CreateRequest(mode, ShapeOf(launch.lineup));
 	const std::optional<fill::ModeRequest> made = fill::RequestMade(mode);
 	if (!made) {
@@ -225,7 +226,7 @@ void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
 	}
 	const fill::CharaInfos info = fill::WriteCast(*made, launch.teams, launch.stage, launch.floors);
 	fill::Begin(fill::kRules, made->request);
-	ApplyLaunch(made->setting, launch);
+	ApplyLaunch(made->setting, pending);
 	fill::Commit(fill::kRules, made->request);
 	fill::Commit(fill::kScreen, made->request); // create-request leaves the screen group open
 	fill::WriteVersusCharas(mode, info, launch.teams);
@@ -239,7 +240,7 @@ void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
 
 void __fastcall CreatedDetour(void* mode, void*, void* message) {
 	if (s_launcher.armed && !s_launcher.filled) {
-		Fill(static_cast<std::uint8_t*>(mode), s_launcher.armed->launch);
+		Fill(static_cast<std::uint8_t*>(mode), *s_launcher.armed);
 		s_launcher.filled = true;
 	}
 	reinterpret_cast<EventFn>(s_launcher.created)(mode, message);
@@ -248,7 +249,7 @@ void __fastcall CreatedDetour(void* mode, void*, void* message) {
 void __fastcall StartedDetour(void* mode, void*, void* message) {
 	if (s_launcher.armed && s_launcher.filled) {
 		std::uint8_t* data = fill::SettingOf(mode);
-		ApplyLaunch(data, s_launcher.armed->launch);
+		ApplyLaunch(data, *s_launcher.armed);
 		for (const std::string& line : DescribeSetting(data)) GameLog("setting: %s", line.c_str());
 		const int players = PlayerRecords(data);
 		const int expected = ShapeOf(s_launcher.armed->launch.lineup).players;

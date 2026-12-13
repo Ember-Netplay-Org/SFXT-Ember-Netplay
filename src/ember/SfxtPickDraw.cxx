@@ -166,11 +166,12 @@ void DrawSlot(ImDrawList* draw, v2::Box b, const PlayerPick& pick, const pickpag
 void DrawSlotHead(ImDrawList* draw, v2::Box b, const PlayerPick& shown, const pickpages::SlotRows& rows, bool marked)
 {
 	const auto& colours = v2::Colors();
-	const float s = S(), pad = std::floor(b.H() * .11f), side = b.H() - 2 * pad;
-	const float label = std::floor((std::min)(17 * s, side * .3f)), name = std::floor((std::min)(30 * s, side * .46f));
-	const v2::Box portrait{ImVec2(b.min.x + pad + 3 * s, b.min.y + pad), ImVec2(b.min.x + pad + 3 * s + side, b.max.y - pad)};
+	const float s = S(), pad = std::floor((std::min)(16 * s, b.H() * .12f)), side = b.H() - 2 * pad;
+	const float label = std::floor((std::min)(16 * s, side * .3f)), name = std::floor((std::min)(30 * s, side * .46f));
+	const v2::Box portrait{ImVec2(b.min.x + pad, b.min.y + pad), ImVec2(b.min.x + pad + side, b.max.y - pad)};
 	DrawPortrait(draw, portrait, shown, rows);
-	const float x = portrait.max.x + 12 * s, room = b.max.x - x - pad;
+	if (marked) v2::Edge(draw, portrait.min, portrait.max, colours.accent, v2::Corner(), 2 * s);
+	const float x = portrait.max.x + 16 * s, room = b.max.x - x - pad;
 	float y = std::floor((b.min.y + b.max.y - label * 1.35f - name) * .5f);
 	Line(draw, x, y, room, b.max.y, v2::Capitals(rows.name), label, marked ? colours.accent : colours.muted);
 	Line(draw, x, y, room, b.max.y, pickpages::NameOf(shown, rows.slot), name, colours.text, sf4e::ui::HeadingFont());
@@ -199,9 +200,14 @@ struct PaneRowAt {
 PaneRowAt PressPaneRow(const std::vector<MenuEntry>& entries, const MenuEntry& e, v2::Box b, MenuNavigation& nav, MenuAction& action,
 	float lead = 0)
 {
-	const float inset = 12 * S(), gap = 8 * S(), left = b.min.x + inset + lead, right = b.max.x - inset;
+	const float inset = 16 * S(), gap = 8 * S(), left = b.min.x + inset + lead, right = b.max.x - inset;
+	const float room = right - left;
+	float value = sf4e::ui::FitMenuRow(e, room, gap, false).value;
+	// Align the normal stepper arrows across both fighters. A longer value
+	// still gets the space measured by the shared menu layout.
+	if (e.adjustable) value = (std::max)(value, (std::min)(196 * S(), room * .55f));
 	const sf4e::ui::MenuRowLayout words = sf4e::ui::LayOutMenuRow({b.min.x, b.min.y, b.max.x, b.max.y}, left, right,
-		sf4e::ui::FitMenuRow(e, right - left, gap, false).value, false, 0, gap);
+		value, false, 0, gap);
 	return {words, e.id == nav.Focus(), sf4e::ui::PressEntry(nav, entries, e, b, action, false, words).hovered};
 }
 
@@ -231,32 +237,38 @@ void DrawBoardPane(const std::vector<MenuEntry>& entries, MenuNavigation& nav, M
 	v2::CutTop(pane, kHeadingRoom * s);
 	const pickpages::PaneLayout layout = pickpages::LayOutPane({pane.min.x, pane.min.y, pane.max.x, pane.max.y}, view.filled, s);
 	const gems::TeamUnits units = savegems::UnitsOf(savegems::RoomTeam(view.shown.team));
+	// Keep full hit targets while insetting hover and focus within the card.
+	const auto highlight = [&](v2::Box b, bool focused, bool hovered) {
+		const auto inside = v2::Inset(b, 6 * s, (std::min)(3 * s, b.H() * .08f));
+		v2::RowGround(draw, inside, focused, hovered);
+		if (focused) v2::Focus(draw, inside.min, inside.max);
+	};
 	const auto row = [&](const char* id, const sf4e::ui::MenuRect& rect, const std::vector<sf4e::ui::SelectionImage>& marks = {}) {
 		const MenuEntry& e = PaneEntry(entries, id);
 		const v2::Box b = BoxOf(rect);
 		const PaneRowAt at = PressPaneRow(entries, e, b, nav, action);
-		v2::RowGround(draw, b, at.focused, at.hovered);
+		highlight(b, at.focused, at.hovered);
 		DrawPaneRowWords(draw, e, at.words, marks);
-		if (at.focused) v2::Focus(draw, b.min, b.max);
 	};
 	for (const pickpages::SlotBlock& block : layout.slots) {
 		const MenuEntry& head = PaneEntry(entries, block.slot.card);
 		const v2::Box b = BoxOf(block.head), ground = BoxOf(block.block);
-		const bool focused = head.id == nav.Focus(), marked = block.slot.slot == view.marked;
-		v2::CardGround(draw, ground, focused, sf4e::ui::PressEntry(nav, entries, head, b, action).hovered);
-		if (marked) draw->AddRectFilled(ground.min, ImVec2(ground.min.x + 3 * s, ground.max.y), colours.accent);
-		DrawSlotHead(draw, b, view.shown, block.slot, marked);
-		if (focused) v2::Focus(draw, b.min, b.max);
+		const bool hovered = sf4e::ui::PressEntry(nav, entries, head, b, action).hovered;
+		v2::CardGround(draw, ground, false, false);
+		highlight(b, head.id == nav.Focus(), hovered);
+		DrawSlotHead(draw, b, view.shown, block.slot, block.slot.slot == view.marked);
+		draw->AddLine({b.min.x + 16 * s, b.max.y}, {b.max.x - 16 * s, b.max.y}, colours.border, (std::max)(1.f, s));
 		row(block.slot.costume, block.costume);
 		row(block.slot.colour, block.colour);
 		row(block.slot.gems, block.gems, gemdraw::UnitMarks(units[pickpages::SlotIndex(block.slot.slot)]));
 	}
 	const MenuEntry& stage = PaneEntry(entries, pickpages::kStage);
 	const v2::Box card = BoxOf(layout.stage);
-	const float pad = std::floor(card.H() * .1f);
-	const v2::Box picture{ImVec2(card.min.x + pad, card.min.y + pad),
-		ImVec2(card.min.x + pad + std::floor((card.H() - 2 * pad) / kStageCardShape.aspect), card.max.y - pad)};
-	const PaneRowAt at = PressPaneRow(entries, stage, card, nav, action, picture.W());
+	const float pad = std::floor((std::min)(16 * s, card.H() * .14f));
+	const float width = std::floor((std::min)(card.W() * .29f, (card.H() - 2 * pad) / kStageCardShape.aspect));
+	const float top = std::floor(card.min.y + (card.H() - width * kStageCardShape.aspect) * .5f);
+	const v2::Box picture{ImVec2(card.min.x + pad, top), ImVec2(card.min.x + pad + width, top + width * kStageCardShape.aspect)};
+	const PaneRowAt at = PressPaneRow(entries, stage, card, nav, action, picture.W() + pad);
 	v2::CardGround(draw, card, at.focused, at.hovered);
 	DrawStagePicture(draw, picture, pickpages::StageOf(view.shown.stage));
 	DrawPaneRowWords(draw, stage, at.words);

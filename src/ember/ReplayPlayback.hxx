@@ -4,8 +4,8 @@
 // native replay director. The session keeps the archive clock, recorded menu
 // decisions and snapshots; loading a snapshot never re-enters the main menu.
 //
-// The checkpoints the battle confirms are compared with the file's own as they come: a replay that plays apart from its
-// recording is logged once, with the first frame that differs. "replay:" lines in sfxt.log name the file.
+// Watch compares live round results and winners with the recording. The
+// rollback diagnostic compares memory checkpoints on a matching layout.
 //
 // RoomBattle owns it, beside the room's matches on the one NetplayBattle: a replay starts only when no match is armed
 // or playing, and none starts while it plays. Game thread.

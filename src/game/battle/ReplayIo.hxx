@@ -65,6 +65,11 @@ public:
 		Stop();
 		for (int slot = 0; slot < kSlots; ++slot)
 			if (TrackOf(slot, round).count != frames) return false;
+		return Resume(round);
+	}
+
+	bool Resume(int round) {
+		if (!io_ || round < 0 || round >= kRounds) return false;
 		Select({1, kAllSlots, static_cast<unsigned>(round)});
 		if (PlayingRound() == round) return true;
 		Stop();

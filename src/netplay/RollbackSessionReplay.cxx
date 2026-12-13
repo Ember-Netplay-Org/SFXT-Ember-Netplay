@@ -55,30 +55,26 @@ public:
 		if (static_cast<std::size_t>(frame) >= seat_.frames.size()) return StepResult::Ended;
 		const bool ignored = s_.game_.InputsIgnored();
 		FrameRecord record = inputs_.Play(frame, ignored);
-		if (auto* driver = seat_.driver) {
-			if (!driver->FollowingFile()) driver->Drive(record, local_);
-			else if (!ignored) driver->ObserveInput(frame);
-		}
-		s_.PlayRecorded(record, FramePass::Live);
+		const bool practice = seat_.driver && !seat_.driver->FollowingFile();
+		if (practice) seat_.driver->Drive(record, local_);
+		else if (seat_.driver && !ignored) seat_.driver->ObserveInput(frame);
+		s_.PlayRecorded(record, FramePass::Live, practice);
 		return std::nullopt;
 	}
 	std::optional<StepResult> End(int frame) override
 	{
 		if (s_.FailedByGame()) return StepResult::Failed;
 		const int next = frame + 1;
-		if (!seat_.driver || seat_.late.frames) {
+		if (!seat_.NativeWatch()) {
 			if (!s_.SaveForward(next)) return StepResult::Failed;
 			return std::nullopt;
 		}
-		auto& log = s_.run_.checkpoints;
-		const bool file = seat_.driver->FollowingFile();
-		const bool verify = file && log.Wants(next);
-		CheckpointHash hash;
-		if (!s_.game_.CaptureReplay(next, file, verify ? &hash : nullptr)) {
+		// Native Watch has a replay director and no Versus counters. The two
+		// memory layouts cannot be compared; verify the actual game results.
+		if (!s_.game_.CaptureReplay(next, seat_.driver->FollowingFile())) {
 			if (!s_.FailedByGame()) s_.Fail(Failure::StateLost, "could not keep the replay frame");
 			return StepResult::Failed;
 		}
-		if (verify) log.Saved(next, hash);
 		s_.run_.timeline.Saved(next);
 		return std::nullopt;
 	}

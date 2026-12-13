@@ -190,8 +190,13 @@ std::uint16_t GameBattle::ReadLocalPad(int slot) {
 	return system_ ? modules_.pads.ReadLocal(extras_.InputDetail(), slot) : 0;
 }
 
-void GameBattle::WatchReplay(const netplay::ReplaySeat& seat) {
-	replay_.emplace(modules_.engine.ReplayRecorder(), seat, directorSlots_);
+void GameBattle::WatchReplay(std::span<const netplay::FrameRecord> frames) {
+	replay_.emplace(modules_.engine.ReplayRecorder(), frames, directorSlots_);
+}
+
+void GameBattle::NoteScore(int frame) {
+	if (replay_) games_.SavedReplay(frame, game::ReadReplayScore(extras_.TimeState()));
+	else games_.Saved(frame, ReadTeamResults(extras_.TimeState()));
 }
 
 static_assert(sizeof(SlotPads::pad) == netplay::kMaxMachines * sizeof(std::uint16_t), "a director slot for every playing machine");
@@ -201,6 +206,7 @@ SlotPads GameBattle::PadsFor(const netplay::FrameInputs& inputs) const {
 }
 
 std::optional<int> GameBattle::Round() const {
+	if (replay_) return 1 + game::ReadReplayScore(extras_.TimeState()).rounds;
 	return games_.Round(ReadTeamResults(extras_.TimeState()));
 }
 
@@ -283,35 +289,30 @@ bool GameBattle::Save(int slotIndex, int frame) {
 	slot->fight = Loadable();
 	slot->clean = false;
 	slot->saved = true;
-	games_.Saved(frame, ReadTeamResults(extras_.TimeState()));
+	NoteScore(frame);
 	++counts_.saves;
 	if (watch_) watch_->Saved(slotIndex, frame);
 	return true;
 }
 
-// In a player's replay the engine rings advance by records, not simulation frames. Keep the
-// newest verification save separate from a rolling set of clean fight anchors. A takeover
-// consumes no slots. Never extend the GGPO effects window to make a stale handle look live.
-bool GameBattle::CaptureReplay(int frame, bool followingFile, netplay::CheckpointHash* checkpoint) {
+// An exact practice point and a rolling seek point have identical safety
+// requirements: never revive VFX handles past their rollback lifetime.
+bool GameBattle::SaveReplayPoint(int slot, int frame) {
+	if (!Save(slot, frame)) return false;
+	slots_[static_cast<std::size_t>(slot)].clean = true;
+	netplay::Logf(log_, "replay: kept fight state %d", frame);
+	return true;
+}
+
+bool GameBattle::CaptureReplay(int frame, bool followingFile) {
 	if (failure_) return false;
 	AssertGameThread();
 	if (!system_) return Fail(GameFailure::NotBound);
 	if (slotCount_ < 2) return Fail(GameFailure::BadSlot);
-	const bool anchor = followingFile && frame >= anchors_.due && !InputsIgnored() &&
-	                    game::BattleEffects::EmptyForReplay(View());
-	if (!anchor && !checkpoint) {
-		games_.Saved(frame, ReadTeamResults(extras_.TimeState()));
-		return true;
-	}
-	const int scratch = slotCount_ - 1;
-	const int index = anchor ? anchors_.next : scratch;
-	if (!Save(index, frame)) return false;
-	if (anchor) {
-		slots_[static_cast<std::size_t>(index)].clean = true;
-		anchors_.Kept(index, frame, scratch);
-		netplay::Logf(log_, "replay: kept fight state %d", frame);
-	}
-	if (checkpoint) *checkpoint = HashCheckpoint(index);
+	if (followingFile && frame >= anchors_.due && !InputsIgnored() && game::BattleEffects::EmptyForReplay(View())) {
+		if (!SaveReplayPoint(anchors_.next, frame)) return false;
+		anchors_.Kept(anchors_.next, frame, slotCount_ - 1); // last slot reserved for practice
+	} else if (followingFile) NoteScore(frame);
 	return true;
 }
 
@@ -330,6 +331,10 @@ std::optional<int> GameBattle::RestoreReplay(int target) {
 	if (best < 0) return std::nullopt;
 	modules_.hud.CommitPending(View(), held_);
 	if (!Load(best)) return std::nullopt;
+	if (replay_ && !replay_->Restored()) {
+		Fail(GameFailure::ReplayUnavailable);
+		return std::nullopt;
+	}
 
 	// The native cursor has moved. A clean anchor also starts new effects rings,
 	// so only other self-contained anchors survive that kind of restore.
@@ -394,14 +399,17 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	const bool rewindable = held_ - lastRestorable_ <= game::kRollbackReach;
 	SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(frame.inputs), PassOf(pass), rewindable};
 	if (replay_) {
-		const auto practice = replay_->control.FollowingFile() ? std::nullopt : std::optional{step.pads};
-		replay_->tracks.BeginFrame(held_, readsInputs, practice);
-		step.replay = &replay_->tracks;
+		// An active VFX cannot outlive the engine ring. In that case keep the
+		// nearest clean point and play the short lead-in to the chosen frame.
+		if (frame.practice && !replay_->Practicing() && readsInputs && game::BattleEffects::EmptyForReplay(View()) &&
+		    !SaveReplayPoint(slotCount_ - 1, held_)) return;
+		replay_->BeginFrame(held_, readsInputs, frame.practice ? std::optional{step.pads} : std::nullopt);
+		step.replay = &*replay_;
 	}
 	game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
 	const game::DemoSkips::FrameScope demoSkips(modules_.demoSkips, frame.decisions.introSkip);
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
-	if (replay_ && !replay_->tracks.Good()) return static_cast<void>(Fail(GameFailure::ReplayUnavailable));
+	if (replay_ && !replay_->Good()) return static_cast<void>(Fail(GameFailure::ReplayUnavailable));
 	++held_;
 	++counts_.frames;
 	games_.Played(held_, flow_.Requested("MatchResultDemo") || flow_.Requested("MatchDrawDemo"));
