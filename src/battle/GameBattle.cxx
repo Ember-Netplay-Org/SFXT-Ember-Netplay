@@ -321,16 +321,21 @@ std::optional<int> GameBattle::RestoreReplay(int target) {
 	if (failure_ || !system_ || target < 0 || target >= held_) return std::nullopt;
 	AssertGameThread();
 	int best = -1, newest = -1;
+	int lostHud = 0, lostState = 0;
 	for (int i = 0; i < slotCount_; ++i) {
 		const Slot& slot = slots_[static_cast<std::size_t>(i)];
 		if (!slot.saved || !slot.fight || slot.frame > target || slot.frame <= newest) continue;
 		if (replay_ && slot.replayRound < 0) continue;
 		if (!slot.clean && held_ - slot.frame > game::kRollbackReach) continue;
-		if (!modules_.hud.CanRewind(slot.frame, held_) || !MementosHold(View(), slot.key)) continue;
+		if (!modules_.hud.CanRewind(slot.frame, held_)) { ++lostHud; continue; }
+		if (!MementosHold(View(), slot.key)) { ++lostState; continue; }
 		best = i;
 		newest = slot.frame;
 	}
-	if (best < 0) return std::nullopt;
+	if (best < 0) {
+		netplay::Logf(log_, "replay: no safe save for %d from %d (expired HUD %d, expired battle %d)", target, held_, lostHud, lostState);
+		return std::nullopt;
+	}
 	modules_.hud.CommitPending(View(), held_);
 	if (!Load(best)) return std::nullopt;
 	const Slot& restored = slots_[static_cast<std::size_t>(best)];
