@@ -347,6 +347,28 @@ TEST_CASE("P2's takeover plays the local pad for P2 and leaves P1's recorded; Re
 	CHECK(again.inputs.machine[0].pad[0] == 0x200); // P1's recorded word stands
 }
 
+TEST_CASE("a new round starts its own loop instead of seeking to an expired mark")
+{
+	using namespace sf4e::replaytransport;
+	sfxte::ReplayControls c;
+	c.Start(1, 200, {true, true, true, true, true}, false);
+	c.ObserveInput(19);
+	c.Publish(20, true);
+	c.Apply(Command::Loop, Device::Keyboard);
+	c.ObserveInput(20);
+	c.ObserveInput(70); // round reset; the original battle mementos are gone
+	c.Publish(71, true);
+	CHECK(c.View().seek.loop == LoopPhase::Off);
+	c.Apply(Command::Loop, Device::Keyboard);
+	CHECK(c.Frames(71, true) == 1);
+	CHECK_FALSE(c.TakeRestore());
+	c.ObserveInput(71);
+	c.Publish(72, true);
+	c.Apply(Command::Loop, Device::Keyboard);
+	CHECK(c.Frames(72, true) == 0);
+	CHECK(c.TakeRestore() == 71);
+}
+
 TEST_CASE("a paused A-B loop holds B for inspection until play resumes")
 {
 	using namespace sf4e::replaytransport;

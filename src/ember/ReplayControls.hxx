@@ -135,7 +135,15 @@ public:
 		return clock_.Hold() ? 0 : 1;
 	}
 
-	void ObserveInput(int frame) override { history_.Played(static_cast<std::uint32_t>(frame)); }
+	void ObserveInput(int frame) override
+	{
+		const auto at = static_cast<std::uint32_t>(frame);
+		history_.Played(at);
+		// Round reset discards the previous fight's native saves. An unfinished
+		// loop belongs to that fight, just like the Restart and Jump Back floor.
+		if (seek_.Loop() == sf4e::replaytransport::LoopPhase::MarkedA &&
+		    static_cast<int>(history_.First(at + 1)) > seek_.MarkA()) seek_.ClearLoop();
+	}
 	std::uint32_t FirstInput() const { return history_.First(view_.cursor); }
 
 	void Drive(sfxt::netplay::FrameRecord& record, const sfxt::netplay::SfxtInput& local) const override
