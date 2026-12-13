@@ -27,6 +27,16 @@ struct SlotPads {
 	friend bool operator==(const SlotPads&, const SlotPads&) = default;
 };
 
+constexpr int kPadSlots = 4;
+using PadWords = std::array<std::uint32_t, kPadSlots>;
+
+class ReplayFeed {
+public:
+	virtual ~ReplayFeed() = default;
+	// Empty: let the game's native decoder write the next input queue entry.
+	virtual std::optional<SlotPads> Prepare(unsigned cursor) = 0;
+};
+
 class PadIo {
 public:
 	PadIo() = default;
@@ -63,7 +73,7 @@ private:
 	ReplayFeed* replay_ = nullptr;
 
 	void* readPads_ = nullptr;          // the trampoline once HookSet commits
-	std::uint8_t* injectInto_ = nullptr; // inside an FrameScope: its director and pads
+	std::uint8_t* injectInto_ = nullptr; // inside a FrameScope: its director and pads
 	const SlotPads* injecting_ = nullptr;
 };
 
