@@ -356,9 +356,24 @@ TEST_CASE("a new round starts its own loop instead of seeking to an expired mark
 	c.Publish(20, true);
 	c.Apply(Command::Loop, Device::Keyboard);
 	c.ObserveInput(20);
+	SUBCASE("only A was marked") {
+		c.Publish(21, true);
+		CHECK(c.View().seek.loop == LoopPhase::MarkedA);
+	}
+	SUBCASE("a forward seek left an active loop") {
+		c.Publish(21, true);
+		c.Apply(Command::Loop, Device::Keyboard);
+		c.ToggleMenu();
+		c.SeekTo(71);
+		c.Apply(Command::TogglePause, Device::Keyboard);
+		c.Publish(21, true);
+		CHECK(c.View().seek.loop == LoopPhase::Looping);
+		CHECK(c.Frames(21, true) > 0);
+	}
 	c.ObserveInput(70); // round reset; the original battle mementos are gone
 	c.Publish(71, true);
 	CHECK(c.View().seek.loop == LoopPhase::Off);
+	CHECK(c.Frames(71, true) == 1);
 	c.Apply(Command::Loop, Device::Keyboard);
 	CHECK(c.Frames(71, true) == 1);
 	CHECK_FALSE(c.TakeRestore());

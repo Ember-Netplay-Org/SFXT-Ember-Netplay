@@ -139,9 +139,9 @@ public:
 	{
 		const auto at = static_cast<std::uint32_t>(frame);
 		history_.Played(at);
-		// Round reset discards the previous fight's native saves. An unfinished
+		// Round reset discards the previous fight's native saves. A
 		// loop belongs to that fight, just like the Restart and Jump Back floor.
-		if (seek_.Loop() == sf4e::replaytransport::LoopPhase::MarkedA &&
+		if (seek_.Loop() != sf4e::replaytransport::LoopPhase::Off &&
 		    static_cast<int>(history_.First(at + 1)) > seek_.MarkA()) seek_.ClearLoop();
 	}
 	std::uint32_t FirstInput() const { return history_.First(view_.cursor); }
