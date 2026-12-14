@@ -12,7 +12,7 @@
 // ended early when it has no clean end, with Show in folder to pick it up.
 //
 // A match that ends without one frame recorded (dropped before its battle, a session that never ran) leaves no file.
-// A watching copy (docs/design/EMBER_SPECTATE.md) records nothing: the fighters' copies hold the match's replay.
+// A spectator can save watched matches locally. Only a fighter's own recording can be shared.
 // Game thread.
 
 #include "battle/BattleResult.hxx"

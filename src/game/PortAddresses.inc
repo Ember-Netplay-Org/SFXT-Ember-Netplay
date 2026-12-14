@@ -121,3 +121,10 @@ CODE(display, update, 0x56D2D0, 0x56CE20, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 0
 CODE(display, saveConfig, 0x56EFE0, 0x56EB30, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC A8 02 00 00 A1 ?? ?? ?? ?? 33 C5")
 OFFSET(display, fullScreen, 0x110, 0x110)
 OFFSET(display, pending, 0x124, 0x124)
+
+// Atom's final planar float conversion before XAudio2 submission. Voice update
+// (C 79E160 / S 79E9D0) asks the application's virtual +16 if it is in the
+// background and substitutes zero for the normal gain at this one return site.
+CODE(audio, background, 0x56D100, 0x56CC50, "8B 81 48 09 00 00 C3")
+CODE(audio, voiceReturn, 0x79EA3E, 0x79E1CE, "3B C7 74 05 0F 57 C0 EB 05 F3 0F 10 46 0C")
+CODE(audio, interleave, 0x5F213E, 0x5F1C46, "55 8B EC 83 EC 28 8B 45 1C 53 56 8B 75 14 C1 E8 02 33 D2")

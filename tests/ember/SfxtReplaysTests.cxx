@@ -8,6 +8,7 @@
 #include "ember/ReplayControls.hxx"
 #include "ember/ReplayFolder.hxx"
 #include "ember/ReplayInputs.hxx"
+#include "ember/ReplayPcm.hxx"
 #include "ember/ReplayRender.hxx"
 #include "platform/ReplaySets.hxx"
 
@@ -17,6 +18,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -114,6 +116,9 @@ TEST_CASE("the listing: newest first, the Keep marks, and nothing that is not a 
 	CHECK(listed[0].endedEarly);
 	CHECK(listed[1].path == older);
 	CHECK(!listed[1].endedEarly);
+	CHECK_FALSE(listed[1].video);
+	folder.Write(L"2026-12-05_20-00-00_RYU-KAZ - Playlist.mp4", "combined video");
+	CHECK(listing.List(folder.path).at(1).video);
 
 	sfxte::replays::MarkKept(folder.path, older, true);
 	sfxte::replays::MarkKept(folder.path, older, true); // marked once
@@ -181,6 +186,39 @@ TEST_CASE("only a recording bound to local bytes is eligible to share")
 	CHECK(listing.List(source.path).at(0).provenance == Provenance::Unknown);
 }
 
+TEST_CASE("the recording receives Atom's stereo mix in order across packet boundaries")
+{
+	using sf4e::platform::videolink::MixerStream;
+	auto stream = std::make_unique<MixerStream>();
+	// Leave one frame before wrap, then publish two without a picture.
+	stream->written = MixerStream::Capacity - 1;
+	stream->consumed = MixerStream::Capacity - 1;
+	const float l[]{1, 0}, r[]{0, 1}, c[]{0, 1}, lfe[]{99, 99}, sl[]{1, 0}, sr[]{0, 1};
+	const float* planes[]{l, r, c, lfe, sl, sr};
+	REQUIRE(sfxte::video::WriteMix(*stream, planes, 2));
+	CHECK_FALSE(sfxte::video::WriteMix(*stream, planes, MixerStream::Capacity));
+	std::vector<float> drain;
+	const auto take = [&](const float* samples, unsigned n) { drain.insert(drain.end(), samples, samples + n * 2); };
+	stream->Drain(take);
+	stream->Drain(take);
+	REQUIRE(drain.size() == 4);
+	CHECK((drain[0] > 1.707f && drain[0] < 1.708f));
+	CHECK(drain[1] == 0.f);
+	CHECK((drain[2] > .707f && drain[2] < .708f));
+	CHECK((drain[3] > 2.414f && drain[3] < 2.415f));
+
+	// A stalled picture must not discard audio. Close can be the only drain.
+	constexpr unsigned samples = 10 * 48000;
+	REQUIRE(stream->Write(samples, [](unsigned i, float* pair) { pair[0] = pair[1] = static_cast<float>(i); }));
+	unsigned received = 0;
+	stream->Drain([&](const float* block, unsigned frames) {
+		CHECK(block[0] == static_cast<float>(received));
+		received += frames;
+		CHECK(block[2 * frames - 1] == static_cast<float>(received - 1));
+	});
+	CHECK(received == samples);
+}
+
 TEST_CASE("cancelled captures preserve old videos and release a combined batch")
 {
 	Folder folder("cancel");
@@ -220,7 +258,18 @@ TEST_CASE("a per-game export waits at a rematch boundary before advancing")
 	CHECK(render.Output().filename() == L"set - Game 1.mp4");
 	render.Tick(true, false, 2);
 	CHECK(render.Hold());
-	render.Tick(true, false, 2); // no frames submitted: failure, not a successful first game
+	render.Tick(true, false, 2); // no frames were submitted: the first game failed
+	CHECK_FALSE(render.Busy());
+	CHECK_FALSE(render.Saved());
+
+	render.Begin(folder.path / L"set.sfxtreplay", folder.path, {}, 2);
+	render.Tick(true, false, 1);
+	render.Tick(true, false, 2);
+	REQUIRE(render.Hold());
+	CHECK(sf4e::replay::ExportCancellable(render.StageOf()));
+	render.Cancel();
+	CHECK(render.StageOf() == sf4e::replay::ExportStage::Cancelling);
+	render.Tick(true, false, 2);
 	CHECK_FALSE(render.Busy());
 	CHECK_FALSE(render.Hold());
 	CHECK_FALSE(render.Saved());

@@ -19,6 +19,7 @@ struct PortAddresses {
 	struct Colours { Code palette, tableBound, itemRef, idRef, offerRef, titleRef; Global table; } colours;
 	struct LiveBattle { Code cases, nativeCase, exit; std::uint32_t busyOffset = 0; } liveBattle;
 	struct Costumes { Code authorizedFill; } costumes;
+	struct Audio { Code interleave, background, voiceReturn; } audio;
 	// The app's error box and the app object's fields its own code reads (window, text, caption, exit code).
 	struct Errors {
 		Code errorBox;

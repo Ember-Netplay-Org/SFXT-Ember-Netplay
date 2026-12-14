@@ -273,7 +273,7 @@ private:
 		if (status_.exportSaved) status_.exportVideo = sf4e::platform::WideToUtf8(render_.Output().wstring());
 		if (!status_.exportSaved || !status_.exportVideo.empty()) {
 			const auto result = sf4e::replay::ExportEndOf(status_.exportSaved, cancelled_);
-			Say(sf4e::loc::T(result.key), result.error);
+			Say(status_.exportSaved ? sf4e::loc::Tf(result.key, status_.exportVideo) : sf4e::loc::T(result.key), result.error);
 		}
 		cancelled_ = false;
 		return true;

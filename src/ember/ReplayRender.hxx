@@ -42,7 +42,7 @@ public:
 				const auto dir = folder / (std::wstring(L".sfxte-export-") + name);
 				if (!std::filesystem::create_directory(dir, error)) return;
 				dir_ = dir;
-				playlist_ = base_.wstring() + L" - Playlist.mp4";
+				playlist_ = video::PlaylistFile(base_);
 				batch_ = batch;
 			}
 			if (batch.id != batch_.id || batch.count != batch_.count || batch.index != clips_.size())
@@ -99,6 +99,7 @@ public:
 	{
 		if (phase_ == Phase::Armed) Finish(false);
 		else if (Recording()) Close(Phase::Discard);
+		else if (phase_ == Phase::Rotate) phase_ = Phase::Discard; // keep the closing file, do not start the next
 	}
 
 	void ResetBatch()
@@ -120,7 +121,7 @@ public:
 	Stage StageOf() const
 	{
 		if (!Busy()) return Stage::None;
-		if (phase_ == Phase::Armed) return Stage::Starting;
+		if (phase_ == Phase::Armed || phase_ == Phase::Rotate) return Stage::Starting;
 		if (Recording()) return Stage::Recording;
 		return phase_ == Phase::Discard ? Stage::Cancelling : Stage::Finishing;
 	}
@@ -132,9 +133,7 @@ private:
 			output_ = dir_ / (std::to_wstring(clips_.size()) + L".mp4");
 			clips_.push_back(output_);
 		} else {
-			output_ = base_;
-			if (games_ > 1) output_ += L" - Game " + std::to_wstring(game_);
-			output_ += L".mp4";
+			output_ = video::GameFile(base_, games_ > 1 ? game_ : 0);
 		}
 		if (!video::Start(output_)) return Finish(false);
 		phase_ = Phase::Recording;

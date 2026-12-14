@@ -6,6 +6,7 @@
 // Stop(true) (SfxtOverlay::BeforeReset), which also releases the grab's
 // default-pool surfaces before the device is reset.
 #include "ember/ReplayVideo.hxx"
+#include "ember/ReplayAudio.hxx"
 
 #include "common/ProductIdentity.hxx"
 #include "common/install_paths.hxx"
@@ -50,6 +51,7 @@ void Abort()
 {
 	s_failed = true;
 	if (s_mode == Mode::Recording) {
+		sfxte::video::audio::End();
 		grab::Release();
 		link::Fail();
 		s_mode = Mode::Closing;
@@ -99,11 +101,12 @@ void Frame(IDirect3DDevice9* device)
 			Abort();
 			return;
 		}
-		if (!link::Start(s_output.wstring(), width, height, EncoderPath())) {
+		if (!link::Start(s_output.wstring(), width, height, EncoderPath(), link::Sound::Mixer)) {
 			spdlog::warn("Replay video: the encoder process did not start");
 			Abort();
 			return;
 		}
+		audio::Begin();
 		s_mode = Mode::Recording;
 	}
 	if (!grab::Grab(device, link::Send)) {
@@ -124,7 +127,11 @@ void Stop(bool discard)
 		if (discard) Abort();
 		else {
 			grab::Release();
-			link::Stop();
+			if (audio::End()) link::Stop();
+			else {
+				spdlog::warn("Replay video: no complete game audio stream");
+				link::Fail();
+			}
 			s_mode = Mode::Closing;
 		}
 		return;

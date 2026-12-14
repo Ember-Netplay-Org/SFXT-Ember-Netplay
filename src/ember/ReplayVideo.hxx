@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 #include <vector>
 
 struct IDirect3DDevice9;
@@ -9,8 +10,8 @@ struct IDirect3DDevice9;
 // concatenation, and the API the replay layer and workers call. The encoder
 // runs in a separate process (the Launcher started with --encode-video:
 // platform/VideoLink.hxx, VideoLinkServe.hxx, VideoEncoder.hxx), which keeps
-// the encoder's memory out of the 32-bit game and captures the game's sound
-// through WASAPI process loopback in real time. The game captures presented
+// the encoder's memory out of the 32-bit game. ReplayAudio feeds SFxT's
+// own mix before XAudio2, even in the background. The game captures presented
 // back buffers as NV12 (platform/FrameGrab.hxx) and copies them into the
 // link's shared slots; the encoder writes a temporary MP4 and publishes it
 // under the requested name only when it holds a video, so a failed export
@@ -24,6 +25,18 @@ struct IDirect3DDevice9;
 namespace sfxte::video {
 
 enum class Result { Pending, Done, Failed };
+
+// Output names relative to the recording's stem. A numbered game is one
+// segment of a recording containing rematches.
+inline std::filesystem::path GameFile(const std::filesystem::path& stem, std::size_t game)
+{
+	if (!game) return stem.native() + L".mp4";
+	return stem.native() + L" - Game " + std::to_wstring(game) + L".mp4";
+}
+inline std::filesystem::path PlaylistFile(const std::filesystem::path& stem)
+{
+	return stem.native() + L" - Playlist.mp4";
+}
 
 // Arms an export into output (.mp4). The encoder is not started and nothing is
 // reserved until the first presented frame after Start, when its picture size

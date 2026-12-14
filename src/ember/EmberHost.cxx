@@ -2,6 +2,7 @@
 #include "ember/EmberHost.hxx"
 
 #include "ember/PlayerName.hxx"
+#include "ember/ReplayAudio.hxx"
 #include "ember/ReplayVideo.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtCostumes.hxx"
@@ -346,6 +347,7 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&sfxt::game::RunningExe());
 	if (exe) {
 		const sfxt::game::PortAddresses& port = sfxt::game::PortAddressesFor(*exe);
+		video::audio::Attach(hooks, port.audio);
 		static const auto* addresses = sfxt::game::BattleAddressesFor(*exe);
 		sfxt::game::SetUpdateWatch([](void* system) {
 			ObserveReplay(system, *addresses);

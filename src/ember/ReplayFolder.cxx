@@ -1,5 +1,6 @@
 // The replays folder (ReplayFolder.hxx).
 #include "ember/ReplayFolder.hxx"
+#include "ember/ReplayVideo.hxx"
 
 #include "common/BoundedRead.hxx"
 #include "common/CoordinationBytes.hxx"
@@ -138,8 +139,10 @@ std::vector<ArchivedReplay> FolderListing::List(const fs::path& folder)
 			if (entry.source && recorded.contains(entry.source->digest + " " + name))
 				entry.provenance = sf4e::replayfiles::Provenance::Played;
 			else entry.source.reset();
-			entry.video = fs::is_regular_file(fs::path(path).replace_extension(L".mp4"), stat) ||
-			              fs::is_regular_file(path.parent_path() / (path.stem().wstring() + L" - Game 1.mp4"), stat);
+			const auto stem = path.parent_path() / path.stem();
+			entry.video = fs::is_regular_file(video::GameFile(stem, 0), stat) ||
+			              fs::is_regular_file(video::GameFile(stem, 1), stat) ||
+			              fs::is_regular_file(video::PlaylistFile(stem), stat);
 			listed.push_back(std::move(entry));
 		}
 		seen.emplace(path.wstring(), std::move(now));

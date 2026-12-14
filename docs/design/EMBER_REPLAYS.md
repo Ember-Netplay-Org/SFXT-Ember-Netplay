@@ -21,10 +21,10 @@ is skipped, not retried forever. The game still returns to its main menu between
 
 Export video plays the recording at normal speed. Choose separate MP4s for individual games (including in-place
 rematches) or one MP4 for the playlist. Videos go in the replay folder. Only the selected captions and frame meter
-belong in the video. Escape or the controller's View button cancels recording. **Keep SFxT in the foreground
-for sound.** Windows process audio capture records only the game, which goes quiet when another window has
-focus. A muted game or a system without process audio capture produces silent video. An incomplete recording
-can be watched locally but not rendered or shared.
+belong in the video. Escape or the controller's View button cancels recording. Ember records the game's own
+mix, not the speakers. While recording, SFxT stays quiet on the speakers and switching to another window
+doesn't mute the file. Keep the game running and don't minimize it or change display mode. An incomplete
+recording can be watched locally but not rendered or shared.
 
 The **Archive** tab is the public replay channel, not the game's native Battle Log. When the SFxT service offers an
 archive, Share my replays covers newly recorded, completed games you played, not files you imported, downloaded

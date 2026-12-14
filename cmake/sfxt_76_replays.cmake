@@ -19,15 +19,16 @@ target_sources(sfxt_ember PRIVATE "${SFXT_EMBER_DIR}/ReplayRecording.cxx" "${SFX
 # dispatch). Media Foundation is delay-loaded so the sidecar loads on systems
 # without it; every target linking sfxt_ember sees the capture live.
 add_library(sfxt_replay_video STATIC
+    "${SFXT_EMBER_DIR}/ReplayAudio.cxx" "${SFXT_EMBER_DIR}/ReplayAudio.hxx" "${SFXT_EMBER_DIR}/ReplayPcm.hxx"
     "${SFXT_EMBER_DIR}/ReplayVideo.cxx" "${SFXT_EMBER_DIR}/ReplayVideo.hxx"
     "${SFXT_EMBER_DIR}/ReplayVideoCombine.cxx"
     "${SFXT_EMBER_ROOT}/src/platform/FrameGrab.cxx" "${SFXT_EMBER_ROOT}/src/platform/FrameGrab.hxx")
 target_include_directories(sfxt_replay_video PUBLIC "${SFXT_ROOT}/src")
 target_compile_features(sfxt_replay_video PUBLIC cxx_std_20)
-target_link_libraries(sfxt_replay_video PUBLIC ember_neutral sfxt_ember_headers spdlog::spdlog d3d9
+target_link_libraries(sfxt_replay_video PUBLIC ember_neutral sfxt_ember_headers sfxt_game spdlog::spdlog d3d9
     mfplat mfreadwrite mfuuid mmdevapi d3d11 dxgi ole32 delayimp)
 target_link_options(sfxt_replay_video INTERFACE "/DELAYLOAD:mfplat.dll" "/DELAYLOAD:mfreadwrite.dll")
-set_source_files_properties("${SFXT_EMBER_DIR}/ReplayVideo.cxx" "${SFXT_EMBER_DIR}/ReplayVideoCombine.cxx"
+set_source_files_properties("${SFXT_EMBER_DIR}/ReplayVideo.cxx" "${SFXT_EMBER_DIR}/ReplayVideoCombine.cxx" "${SFXT_EMBER_DIR}/ReplayAudio.cxx"
     PROPERTIES COMPILE_OPTIONS "/W4;/WX;/permissive-")
 target_link_libraries(sfxt_ember PUBLIC sfxt_replay_video)
 target_link_libraries(SfxtLauncher PRIVATE sfxt_replay_video)

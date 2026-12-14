@@ -250,6 +250,7 @@ overlay::OverlayUi::Shown Draw()
 	auto& presentation = shell.presentation;
 	// Only the requested captions and meter belong in a recording, never the shell or its hints.
 	if (snapshot.replays.exportStage != sf4e::replay::ExportStage::None && snapshot.replays.playback.playback) {
+		shell.host.Background(snapshot, shell.game, 0, {});
 		DrawReplayLayer(snapshot, false);
 		return {};
 	}
