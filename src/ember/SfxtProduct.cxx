@@ -2,10 +2,8 @@
 // so it never shows SF4 or SFV Ember's and never shares a settings folder, a link mailbox or a log with either.
 // Constant-initialized, as SF4 and SFV Ember's are, so a crash handler or a static initializer can read it.
 //
-// Its look is Ember's, in Street Fighter X Tekken's red: the theme below is Ember's own (EmberShellTheme) with every
-// coloured ground and the accent turned from Ember's orange to red at the same lightness, as SFxT Ember's artwork has
-// always been made (assets/brand, scripts/brand/build-sfxt-brand.py); the greys, the cream text and the status tones
-// (Ready green, Pending amber, LIVE) stay Ember's. The mark is that artwork's (assets/brand/sfxt-ember-mark.rgba).
+// SFxT uses red focus over neutral charcoal, including the launcher. Amber is a pending status, not an
+// interaction colour. The mark comes from assets/brand/sfxt-ember-mark.rgba.
 //
 // Its releases are the pre-releases of its own repository, which the library's updater reads (docs/design/SFXT_UPDATER.md).
 // No outbound link, no Discord companion and no Steam game (the game is delisted; most play the community build, which
@@ -31,17 +29,18 @@ constexpr ember::LocaleOverlay kLocaleOverlays[] = {
 	{nullptr, nullptr},
 };
 
-// SFxT's red: OKLCH 0.66 0.19 25, a step less loud than the game's own logo red, and apart from LIVE's.
-constexpr unsigned kRed = 0xE5524C;
-
-// Ember's theme (EmberShellTheme) in red: the coloured grounds and the accent's light tint hue-turned, the rest kept.
+constexpr unsigned kRed = 0xFF6669;
 constexpr ember::ShellTheme kTheme = {
-	0x141312, 0x191715, 0x211E1B, 0x382524, 0x3A201F, 0x592D2B, 0x443231, 0xFF9C8C, 0xF3EBDD, 0xB5A99B, 0xFF5C50, 0xFFAAA0, 0xA4CEA0,
-	0x392827, 0x4A2725, 0x763230, 0x763F3D, 0x765350, 0xF3A08B, 0xF1C477,
-	0x100F0E, 0x262020, 0x383030, 0xF2EBDE, 0x8C857A,
-	4.f, 0.f, 0.f,
-	0x443231, false, false, false,
-	false,
+	.ink = 0x141315, .frame = 0x19171A, .panel = 0x211D20,
+	.button = 0x342529, .header = 0x402429, .hover = 0x49272D, .border = 0x4C363D,
+	.accentLight = 0xFFAAAA, .text = 0xF6EFF0, .muted = 0xC2B4B8,
+	.live = 0xFF4357, .danger = 0xFFBBB5, .ready = 0xA4CEA0,
+	.frameHover = 0x39292E, .active = 0x4B262C, .pressed = 0x742F39, .scrollHover = 0x80404B,
+	.rowAlt = 0x75525A, .plot = 0xFF969B, .pending = 0xF1C477,
+	.shade = 0x100F11, .portrait = 0x262125, .pill = 0x393035,
+	.entryText = 0xF6EFF0, .entryTextDisabled = 0xA09197,
+	.corner = 4.f, .cut = 0.f, .headingSlant = 0.f, .rule = 0x4C363D,
+	.barFocus = false, .quietButtons = false, .upperTitles = false, .promptOnGround = false,
 };
 
 // SFxT's fighter pictures are the faces of its select screen (SfxtPictures), 128 pixels square: a frame that shows a

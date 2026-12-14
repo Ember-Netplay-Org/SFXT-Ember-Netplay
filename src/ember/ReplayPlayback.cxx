@@ -29,7 +29,7 @@ void ReplayPlayback::Install(sfxt::battle::NetplayBattle& battle, std::string ba
 	battleId_ = std::move(battleId);
 }
 
-std::optional<std::string> ReplayPlayback::Play(const std::filesystem::path& path, sfxt::netplay::LateSide late, bool meter)
+std::optional<std::string> ReplayPlayback::Play(const std::filesystem::path& path, sfxt::netplay::LateSide late, bool meter, Purpose purpose)
 {
 	const std::string name = sf4e::platform::WideToUtf8(path.filename().wstring());
 	const auto refuse = [&name](std::string why) -> std::optional<std::string> {
@@ -54,7 +54,13 @@ std::optional<std::string> ReplayPlayback::Play(const std::filesystem::path& pat
 	auto offer = ember::game::ReplayOffer(ember::game::Game().caps);
 	offer.takeover = offer.takeover && armed.frames.front().inputs.machines == 2 && watch;
 	offer.seek = offer.seek && watch;
-	current.lanes = std::make_shared<const sf4e::replaylane::Lanes>(sf4e::replaylane::Build(replays::RecordedInputs(armed)));
+	if (purpose == Purpose::Render) {
+		if (replay::EndedEarly(armed) || armed.games.empty() || !armed.stopped.empty())
+			return refuse("only complete recordings can be exported");
+		offer = {};
+	} else {
+		current.lanes = std::make_shared<const sf4e::replaylane::Lanes>(sf4e::replaylane::Build(replays::RecordedInputs(armed)));
+	}
 	const auto use = watch ? sfxt::game::BattleUse::Watch : sfxt::game::BattleUse::Match;
 	if (auto error = Launch(armed.header.launch, use)) return refuse(*error);
 	sfxt::Log("replay: playing %s: %zu frames, %zu checkpoints%s%s%s", name.c_str(), armed.frames.size(), armed.checkpoints.size(),
@@ -120,8 +126,12 @@ void ReplayPlayback::Poll()
 
 	// A battle may play several games in place; each result is logged at its frame.
 	while (const std::optional<sfxt::battle::GameEvent> event = battle.TakeEvent()) {
+		if (!controls_.FollowingFile()) continue;
 		const auto* result = std::get_if<sfxt::battle::BattleResult>(&*event);
-		if (!result || !controls_.FollowingFile()) continue;
+		if (!result) {
+			++current.game;
+			continue;
+		}
 		const auto index = current.games++;
 		sfxt::Log("replay: %s: game %zu result at frame %d: winner side %d, rounds %d-%d", current.name.c_str(),
 		          index + 1, result->stateFrame, result->winnerSide + 1, result->roundsWon[0], result->roundsWon[1]);
@@ -140,6 +150,17 @@ void ReplayPlayback::Poll()
 		playing_.reset();
 		controls_ = {};
 	}
+}
+
+ReplayPlayback::Progress ReplayPlayback::Position() const
+{
+	if (!playing_) return {.ended = true, .failed = !played_ || played_->outcome != sf4e::replay::WatchOutcome::Finished || played_->apartFrom.has_value()};
+	const auto& current = *playing_;
+	using Phase = sfxt::battle::BattlePhase;
+	const bool running = current.started && (battle_->Phase() == Phase::Running || battle_->Phase() == Phase::Finished);
+	return {current.game, current.replay.games.size(), running, current.ended.has_value(),
+	        current.apartFrom.has_value() || current.exit != Current::Exit::Natural ||
+	        (current.ended && (current.ended->kind == sfxt::battle::Ending::Kind::Failed || current.games < current.replay.games.size()))};
 }
 
 void ReplayPlayback::PollControls()
@@ -197,7 +218,9 @@ ReplayPlayback::Played ReplayPlayback::Finish(const Current& current, const sfxt
 	const bool missedResult = current.exit == Current::Exit::Natural && current.games < current.replay.games.size();
 	const bool failed = missedResult || current.exit == Current::Exit::Stalled ||
 	                    !ending.sessionStarted || ending.kind == sfxt::battle::Ending::Kind::Failed;
-	const Played played{battle_->Session().Frame(), current.apartFrom, failed};
+	using Outcome = sf4e::replay::WatchOutcome;
+	const auto outcome = current.exit == Current::Exit::Stop ? Outcome::Stopped : failed ? Outcome::Failed : Outcome::Finished;
+	const Played played{battle_->Session().Frame(), current.apartFrom, outcome};
 	sfxt::Log("replay: %s played to frame %d (%s%s, %zu checkpoints compared%s)", current.name.c_str(), played.frames,
 	          sfxt::battle::Name(ending.kind), current.exit == Current::Exit::Stop ? ", stopped by the player" : "", current.compared,
 	          current.apartFrom ? ", verification differed" : current.compared ? ", compared checkpoints match" : "");

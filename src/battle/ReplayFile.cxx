@@ -148,17 +148,19 @@ RecordRead ReadRecord(Reader& reader, RawRecord* out)
 	return RecordRead::Whole;
 }
 
-const char* ReadSession(std::string_view payload, Replay* replay)
+const char* ReadSession(const RawRecord& record, Replay* replay)
 {
 	if (replay->session || !replay->frames.empty()) return "a session record out of order";
-	Reader reader(payload);
-	std::uint8_t side = 0, delay = 0;
+	Reader reader(record.payload);
 	Session session;
-	if (!reader.Get(&side) || !reader.Get(&delay) || !reader.Text(kMostNameBytes, &session.names[0]) ||
-		!reader.Text(kMostNameBytes, &session.names[1]) || reader.Left() || side > 1)
+	if (record.kind == RecordKind::Session) {
+		std::uint8_t side = 0, delay = 0;
+		if (!reader.Get(&side) || !reader.Get(&delay) || side > 1) return "a session record that does not read";
+		session.side = side;
+		session.inputDelay = delay;
+	}
+	if (!reader.Text(kMostNameBytes, &session.names[0]) || !reader.Text(kMostNameBytes, &session.names[1]) || reader.Left())
 		return "a session record that does not read";
-	session.side = side;
-	session.inputDelay = delay;
 	replay->session = std::move(session);
 	return nullptr;
 }
@@ -243,7 +245,8 @@ const char* Apply(const RawRecord& record, Replay* replay)
 	if (replay->end) return "a record after the end";
 	switch (record.kind) {
 	case RecordKind::Header: return "a second header";
-	case RecordKind::Session: return ReadSession(record.payload, replay);
+	case RecordKind::Session:
+	case RecordKind::Spectated: return ReadSession(record, replay);
 	case RecordKind::Frames: return ReadFrames(record.payload, replay);
 	case RecordKind::Checkpoints: return ReadCheckpoints(record.payload, replay);
 	case RecordKind::Result: return ReadResult(record.payload, replay);
@@ -298,10 +301,12 @@ std::string EncodeStart(const Header& header)
 std::string EncodeSession(const Session& session)
 {
 	std::string payload;
-	Put<std::uint8_t>(payload, static_cast<std::uint8_t>(session.side));
-	Put<std::uint8_t>(payload, static_cast<std::uint8_t>(session.inputDelay));
+	if (session.side) {
+		Put<std::uint8_t>(payload, static_cast<std::uint8_t>(*session.side));
+		Put<std::uint8_t>(payload, static_cast<std::uint8_t>(session.inputDelay));
+	}
 	for (const std::string& name : session.names) PutText(payload, name, kMostNameBytes);
-	return Record(RecordKind::Session, payload);
+	return Record(session.side ? RecordKind::Session : RecordKind::Spectated, payload);
 }
 
 std::string EncodeFrames(int first, std::span<const netplay::FrameRecord> frames)

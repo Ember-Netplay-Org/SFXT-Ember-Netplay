@@ -1,6 +1,7 @@
 // Ember's interface over SFxT's Direct3D 9 frames (SfxtOverlay.hxx).
 #include "ember/SfxtOverlay.hxx"
 
+#include "ember/ReplayVideo.hxx"
 #include "ember/SfxtBackdrop.hxx"
 #include "ember/SfxtPictures.hxx"
 #include "game/D3D9Hooks.hxx"
@@ -201,6 +202,7 @@ void BeforeReset(IDirect3DDevice9* device)
 {
 	if (device == s_device) ImGui_ImplDX9_InvalidateDeviceObjects();
 	sfxt::preview::twobackdrops::DeviceResetting(); // a costume picture's grab holds render targets of its own
+	video::Stop(true); // a video export fails with the device and lets go of its targets before the reset
 	Released();
 }
 

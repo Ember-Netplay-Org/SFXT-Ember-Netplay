@@ -11,7 +11,7 @@
 //   records, each              u8 kind, u32 n, n bytes of payload, u32 CRC-32 of the kind, n and payload
 // The records, in order:
 //   Header       exactly one, first: UTF-8 JSON (ReplayHeader.cxx), written as the launch is armed
-//   Session      at most one, before any frame: this copy's side, its delay, the room's names for both sides
+//   Session or Spectated  at most one, before any frame: the fighter's side and delay (absent if spectated), both names
 //   Frames       u32 first frame, u32 runs, each run u16 frames alike: per machine (P1's, P2's) its two pad words, then
 //                u8 decisions (bit 0 the intro's skip, bits 1-2 the WIN's rematch answer); the first record starts at
 //                frame 0 and each goes on where the one before ended
@@ -53,7 +53,7 @@ constexpr const wchar_t* kExtension = L".sfxtreplay";
 constexpr std::size_t kMostFrames = 2'000'000;
 constexpr std::size_t kMostRecordBytes = 1u << 20;
 
-enum class RecordKind : std::uint8_t { Header = 1, Session = 2, Frames = 3, Checkpoints = 4, Result = 5, End = 6 };
+enum class RecordKind : std::uint8_t { Header = 1, Session = 2, Frames = 3, Checkpoints = 4, Result = 5, End = 6, Spectated = 7 };
 
 // A side's team as Ember's roster numbers it (SfxtRoster: the list's portraits); -1 none.
 struct TeamPicks {
@@ -82,7 +82,7 @@ struct Header {
 };
 
 struct Session {
-	int side = 0;       // this copy's side: 0 P1, 1 P2
+	std::optional<int> side; // 0 P1, 1 P2, absent for a spectator
 	int inputDelay = 0; // the delay this copy played at, for the record
 	std::array<std::string, 2> names; // as the room named each side (UTF-8); empty when it named none
 	bool operator==(const Session&) const = default;

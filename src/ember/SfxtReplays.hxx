@@ -24,6 +24,7 @@ namespace sfxt::game { struct BattleAddresses; }
 namespace sfxte {
 
 ember::game::Replays& SfxtReplaysService();
+void CancelReplayExport();
 // One sample each render tick, on the game thread. True when the menu owns the mouse and keyboard.
 bool DrawReplayLayer(const sf4e::NetplayFacade::RuntimeSnapshot& snapshot, bool shellShown);
 void ObserveReplay(void* system, const sfxt::game::BattleAddresses& addresses);

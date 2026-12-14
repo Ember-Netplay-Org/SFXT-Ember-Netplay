@@ -8,6 +8,8 @@
 #include "ember/ReplayControls.hxx"
 #include "ember/ReplayFolder.hxx"
 #include "ember/ReplayInputs.hxx"
+#include "ember/ReplayRender.hxx"
+#include "platform/ReplaySets.hxx"
 
 #include "common/ProductIdentity.hxx"
 #include "common/ReplayProvenance.hxx"
@@ -76,7 +78,10 @@ TEST_CASE("a replay file's entry: its date, the points, the room's names, and En
 	CHECK(whole->fighters[1] == SampleHeader().teams[1].point);
 	CHECK(whole->names[0] == "player1");
 	CHECK(whole->names[1] == "player2");
-	CHECK(whole->provenance == sf4e::replayfiles::Provenance::Played);
+	CHECK(whole->provenance == sf4e::replayfiles::Provenance::Unknown);
+	REQUIRE(whole->summary);
+	CHECK(whole->summary->score[0] == 2);
+	CHECK(whole->summary->score[1] == 1);
 	CHECK(!whole->endedEarly);
 	CHECK(!whole->kept);
 
@@ -150,6 +155,95 @@ TEST_CASE("Import copies a replay into the folder once, keeps a different file o
 	CHECK(sfxte::replays::Import(to.path, from.Write(L"match.emberreplay", MatchFile(1764961200))) == 0);
 	CHECK(sfxte::replays::Import(to.path, from.path / L"missing.sfxtreplay") == 0);
 	CHECK(sfxte::replays::FolderListing().List(to.path).size() == 2);
+}
+
+TEST_CASE("only a recording bound to local bytes is eligible to share")
+{
+	using namespace sfxte::replays;
+	using sf4e::replayfiles::Provenance;
+	Folder source("original"), target("imported");
+	const auto file = source.Write(L"match.sfxtreplay", MatchFile(10));
+	FolderListing listing;
+	CHECK(listing.List(source.path).at(0).provenance == Provenance::Unknown);
+	MarkRecorded(file);
+	const auto games = listing.List(source.path);
+	REQUIRE(games.at(0).provenance == Provenance::Played);
+	CHECK(sf4e::platform::replays::NextToArchive(games, 0) == nullptr);
+	CHECK(sf4e::platform::replays::NextToArchive(games, 11) == nullptr);
+	CHECK(sf4e::platform::replays::NextToArchive(games, 10) == &games.front());
+	MarkWatched(source.path, file);
+	CHECK(listing.List(source.path).at(0).watched);
+	REQUIRE(Import(target.path, file) == 1);
+	CHECK(FolderListing().List(target.path).at(0).provenance == Provenance::Unknown);
+	MarkSent(source.path, file);
+	CHECK(listing.List(source.path).at(0).sent);
+	source.Write(L"match.sfxtreplay", MatchFile(10001));
+	CHECK(listing.List(source.path).at(0).provenance == Provenance::Unknown);
+}
+
+TEST_CASE("cancelled captures preserve old videos and release a combined batch")
+{
+	Folder folder("cancel");
+	const auto previous = folder.Write(L"match.mp4", "existing");
+	sfxte::ReplayRender render;
+	const auto source = folder.path / L"match.sfxtreplay";
+	render.Begin(source, folder.path, {}, 1);
+	render.Tick(true, false, 1);
+	REQUIRE(render.Recording());
+	render.Cancel();
+	render.Tick(false, true, 1);
+	CHECK_FALSE(render.Busy());
+	CHECK_FALSE(render.Saved());
+	CHECK(fs::file_size(previous) == 8);
+
+	render.Begin(source, folder.path, {42, 0, 2}, 2);
+	render.Tick(true, false, 1);
+	CHECK(render.Recording());
+	render.Tick(true, false, 2);
+	CHECK(render.Recording()); // rematches do not split combined videos
+	render.Cancel();
+	render.Tick(false, true, 2);
+	CHECK_FALSE(render.Busy());
+	for (const auto& item : fs::directory_iterator(folder.path)) CHECK(item.path() == previous);
+	render.Begin(source, folder.path, {42, 1, 2}, 1);
+	CHECK_FALSE(render.Busy()); // no publishing the second clip alone
+	CHECK_FALSE(render.Saved());
+}
+
+TEST_CASE("a per-game export waits at a rematch boundary before advancing")
+{
+	Folder folder("rematch");
+	sfxte::ReplayRender render;
+	render.Begin(folder.path / L"set.sfxtreplay", folder.path, {}, 2);
+	render.Tick(true, false, 1);
+	REQUIRE(render.Recording());
+	CHECK(render.Output().filename() == L"set - Game 1.mp4");
+	render.Tick(true, false, 2);
+	CHECK(render.Hold());
+	render.Tick(true, false, 2); // no frames submitted: failure, not a successful first game
+	CHECK_FALSE(render.Busy());
+	CHECK_FALSE(render.Hold());
+	CHECK_FALSE(render.Saved());
+	CHECK(fs::is_empty(folder.path));
+}
+
+TEST_CASE("watching cache keeps only the selected digest and leaves local files alone")
+{
+	using namespace sfxte::replays;
+	Folder folder("watching");
+	CHECK(WatchPath(folder.path, "../outside").empty());
+	CHECK(WatchPath(folder.path, std::string(64, 'z')).empty());
+	const auto a = WatchPath(folder.path, std::string(64, 'a'));
+	const auto b = WatchPath(folder.path, std::string(64, 'b'));
+	std::ofstream(a) << "a";
+	std::ofstream(b) << "b";
+	const auto local = folder.Write(L"local.sfxtreplay", MatchFile(100));
+	PruneWatching(folder.path, b);
+	CHECK_FALSE(fs::exists(a));
+	CHECK(fs::exists(b));
+	PruneWatching(folder.path, {});
+	CHECK_FALSE(fs::exists(b));
+	CHECK(fs::exists(local));
 }
 
 TEST_CASE("Import replay takes SFxT Ember's replay files")

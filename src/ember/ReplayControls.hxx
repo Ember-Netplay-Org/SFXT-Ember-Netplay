@@ -115,10 +115,12 @@ public:
 		}
 	}
 
+	// A new per-game file must be open before the rematch advances.
+	void HoldForEncoder(bool hold) { encoderHold_ = hold; }
 	int Frames(int cursor, bool fight) override
 	{
 		fight_ = fight;
-		if (menu_) return 0;
+		if (menu_ || encoderHold_) return 0;
 		if (seek_.Reached(cursor)) seek_.Land();
 		if (!clock_.Paused()) {
 			const auto wrap = seek_.Wrap(cursor);
@@ -195,6 +197,7 @@ private:
 	int anchor_ = 0;
 	RestoreKind restoreKind_ = RestoreKind::Seek;
 	bool menu_ = false, fight_ = false, p1FacesLeft_ = false;
+	bool encoderHold_ = false;
 };
 
 } // namespace sfxte

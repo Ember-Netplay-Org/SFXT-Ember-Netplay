@@ -88,8 +88,10 @@
 #include "platform/LinkScheme.hxx"
 #include "platform/MovieFrameService.hxx"
 #include "platform/ReportsDefault.hxx"
+#include "platform/VideoLinkServe.hxx"
 
 #include "Version.hxx"
+#include <memory>
 
 namespace {
 
@@ -660,13 +662,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	GetModuleFileNameW(nullptr, self, MAX_PATH);
 	*(wcsrchr(self, L'\\') + 1) = L'\0';
 	ReadEnvFile(self); // first: it may name the data dir
+	int argc = 0;
+	const std::unique_ptr<wchar_t*, decltype(&LocalFree)> arguments(CommandLineToArgvW(GetCommandLineW(), &argc), LocalFree);
+	auto** argv = arguments.get();
+	if (!argv) return 1;
+	// The encoder process must not rotate the running launcher's log.
+	if (argc == 3 && !wcscmp(argv[1], L"--encode-video")) return sf4e::platform::videolink::Serve(argv[2]);
 	OpenLog();
 
 	std::wstring named, renderPng;
 	std::string renderPage, joinUri;
 	int renderWidth = 940, renderHeight = 720;
-	int argc = 0;
-	wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 	Launch launch{self, g_dataDir};
 	bool rememberGame = false, chooseGame = false;
 	launcherupdates::Request updates;

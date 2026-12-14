@@ -10,6 +10,7 @@
 #include "sfxt/Sfxt.hxx"
 #include "Version.hxx"
 
+#include "sf4e/sf4e__NetplayFacade.hxx"
 #include "sf4e/sf4e__RuntimeSession.hxx"
 
 #include <windows.h>
@@ -27,6 +28,7 @@ namespace sfxte {
 struct ReplayRecording::OpenFile {
 	HANDLE handle = INVALID_HANDLE_VALUE;
 	std::atomic<bool> failed{false};
+	bool played = false;
 };
 
 namespace {
@@ -139,7 +141,7 @@ void ReplayRecording::Begin(const RoomMatch& room, const sfxt::game::BattleLaunc
 	if (file_) { // never expected: every match's end closes its file
 		sfxt::Log("replay: a new match began before %s ended: it is closed as cut", path_.filename().string().c_str());
 		recorder_.Finish({replay::EndKind::Cut, "a new match began before its end"}, {});
-		Close(true);
+		Close(Disposition::KeepLocal);
 	}
 	if (!writer_.Start()) {
 		sfxt::Log("replay: the writer's thread did not start: this match is not recorded");
@@ -157,7 +159,7 @@ void ReplayRecording::Begin(const RoomMatch& room, const sfxt::game::BattleLaunc
 	file_->handle = handle;
 	if (!recorder_.Begin(HeaderFor(room, launch, battleId, now), [this](std::string_view bytes) { return Queue(bytes); })) {
 		sfxt::Log("replay: %s could not be started: this match is not recorded", path_.filename().string().c_str());
-		Close(false);
+		Close(Disposition::Drop);
 		return;
 	}
 	sfxt::Log("replay: recording %s", path_.filename().string().c_str());
@@ -169,19 +171,23 @@ void ReplayRecording::Session(const sfxt::netplay::Seat& seat)
 	if (!file_) return;
 	const auto* fighter = std::get_if<sfxt::netplay::FighterSeat>(&seat);
 	if (!fighter) {
-		sfxt::Log("replay: %s dropped: this copy watches the match", path_.filename().string().c_str());
-		Close(false);
-		return;
-	}
-	if (fighter->machines != sfxt::netplay::kMinMachines) {
+		const auto snapshot = sf4e::NetplayFacade::GetRuntimeSnapshotShared();
+		if (!std::holds_alternative<sfxt::netplay::WatcherSeat>(seat) || !snapshot || !snapshot->preferences.recordWatched) {
+			Close(Disposition::Drop);
+			return;
+		}
+	} else if (fighter->machines != sfxt::netplay::kMinMachines) {
 		sfxt::Log("replay: %s dropped: a replay holds a 1v1's two players, and this is a table of pairs' match",
 			path_.filename().string().c_str());
-		Close(false);
+		Close(Disposition::Drop);
 		return;
 	}
 	replay::Session session;
-	session.side = fighter->Side();
-	session.inputDelay = fighter->inputDelay;
+	if (fighter) {
+		file_->played = true;
+		session.side = fighter->Side();
+		session.inputDelay = fighter->inputDelay;
+	}
 	if (const auto& netplay = ember::RuntimeSession::netplay) {
 		for (std::size_t side = 0; side < 2; ++side) session.names[side] = netplay->matchSeats[side].name;
 	}
@@ -208,12 +214,12 @@ void ReplayRecording::Finish(const sfxt::battle::Ending& ending, const sfxt::bat
 	const std::string name = path_.filename().string();
 	if (recorder_.Frames() == 0) {
 		sfxt::Log("replay: %s dropped: the match ended with no frame played", name.c_str());
-		Close(false);
+		Close(Disposition::Drop);
 		return;
 	}
 	if (!recorder_.Recording()) {
 		sfxt::Log("replay: %s stopped at frame %d: %s", name.c_str(), recorder_.WrittenFrames(), recorder_.Lost().c_str());
-		Close(true);
+		Close(Disposition::KeepLocal);
 		return;
 	}
 	const replay::End end = EndOf(ending, battle.Session());
@@ -224,7 +230,8 @@ void ReplayRecording::Finish(const sfxt::battle::Ending& ending, const sfxt::bat
 		sfxt::Log("replay: %s closed: %d frames, %s%s%s", name.c_str(), recorder_.WrittenFrames(), replay::Name(end.kind),
 			end.why.empty() ? "" : ": ", end.why.c_str());
 	}
-	Close(true);
+	Close(file_->played && end.kind == replay::EndKind::Finished && recorder_.Lost().empty()
+	          ? Disposition::Played : Disposition::KeepLocal);
 }
 
 bool ReplayRecording::Queue(std::string_view bytes)
@@ -237,17 +244,18 @@ bool ReplayRecording::Queue(std::string_view bytes)
 	return true;
 }
 
-void ReplayRecording::Close(bool keep)
+void ReplayRecording::Close(Disposition disposition)
 {
 	if (!file_) return;
 	recorder_.Abandon(); // a no-op after Finish; a dropped file's recording ends here, so the next match records
 	sfxt::crash::RecordingReplay().Clear();
-	writer_.Submit([file = file_, keep]() -> JobThread::Apply {
-		if (!keep) {
+	writer_.Submit([file = file_, disposition, path = path_]() -> JobThread::Apply {
+		if (disposition == Disposition::Drop) {
 			FILE_DISPOSITION_INFO dispose{TRUE};
 			SetFileInformationByHandle(file->handle, FileDispositionInfo, &dispose, sizeof dispose);
 		}
 		CloseHandle(file->handle);
+		if (disposition == Disposition::Played && !file->failed) replays::MarkRecorded(path);
 		return {};
 	});
 	file_.reset();

@@ -64,6 +64,18 @@ Replay Read(std::string_view bytes)
 
 } // namespace
 
+TEST_CASE("a spectator keeps both names without claiming a fighter seat")
+{
+	const Session spectator{std::nullopt, 0, {"player1", "player2"}};
+	const auto start = EncodeStart(SampleHeader()) + EncodeSession(spectator);
+	const auto frames = SampleFrames(120);
+	const auto replay = Read(start + EncodeFrames(0, frames));
+	REQUIRE(replay.session);
+	CHECK(*replay.session == spectator);
+	CHECK(replay.frames == frames);
+	CHECK_FALSE(Read(start + EncodeSession(kSession)).stopped.empty());
+}
+
 TEST_CASE("a whole match round trips")
 {
 	const std::vector<FrameRecord> frames = SampleFrames(1900);

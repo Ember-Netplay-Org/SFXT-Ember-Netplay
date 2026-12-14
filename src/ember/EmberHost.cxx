@@ -2,6 +2,7 @@
 #include "ember/EmberHost.hxx"
 
 #include "ember/PlayerName.hxx"
+#include "ember/ReplayVideo.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtDisplayWindow.hxx"
@@ -284,6 +285,8 @@ void Frame(IDirect3DDevice9* device)
 		overlay::Frame(device);
 	}
 	if (s_layer.frameDrawn) s_layer.frameDrawn(device);
+	// The replay's video export captures the presented frame after the overlay's caption is drawn into it.
+	video::Frame(device);
 }
 
 } // namespace

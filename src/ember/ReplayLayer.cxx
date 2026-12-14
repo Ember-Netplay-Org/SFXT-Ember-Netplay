@@ -4,6 +4,7 @@
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPads.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
+#include "sf4e/sf4e__GameAdapter.hxx"
 
 #include "common/Localization.hxx"
 #include "ui/MenuGlyphs.hxx"
@@ -238,21 +239,32 @@ public:
 		const bool fresh = session_ != view.session || slot_ != slot || !focused_;
 		const unsigned down = !fresh && active ? navigation & ~held_ : 0;
 		if (fresh || !active) pad_.Reset(word);
+		slot_ = slot;
+		focused_ = active;
+		held_ = navigation;
+		const bool exporting = snapshot.replays.exportStage != sf4e::replay::ExportStage::None;
 		if (session_ != view.session) {
 			session_ = view.session;
 			caption_ = {};
-			if (const auto* session = playback.RecordedSession()) {
+			if (exporting || snapshot.replays.captionShown)
+				caption_ = ui::ExportCaptionViewOf(snapshot.replays.caption, snapshot.preferences.matchHudNameOffset);
+			else if (const auto* session = playback.RecordedSession()) {
 				caption_.names[0] = session->names[0];
 				caption_.names[1] = session->names[1];
 			}
+		}
+		if (exporting) {
+			if (active && ((down & pad::View) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) CancelReplayExport();
+			if (snapshot.replays.captionShown) {
+				ui::DrawExportCaption(caption_);
+				if (view.meter) DrawReplayMeter();
+			}
+			return false;
 		}
 		if (!shown && view.armed && snapshot.preferences.showMatchHud && (!caption_.names[0].empty() || !caption_.names[1].empty())) {
 			caption_.nameOffset = snapshot.preferences.matchHudNameOffset;
 			ui::DrawExportCaption(caption_);
 		}
-		slot_ = slot;
-		focused_ = active;
-		held_ = navigation;
 		const bool keys = active && !ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyAlt;
 		const bool back = keys && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_Home, false));
 		const bool open = controls.Menu();

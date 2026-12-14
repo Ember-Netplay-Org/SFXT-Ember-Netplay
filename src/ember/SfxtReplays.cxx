@@ -2,6 +2,8 @@
 #include "ember/SfxtReplays.hxx"
 
 #include "ember/ReplayFolder.hxx"
+#include "ember/ReplayRender.hxx"
+#include "common/Localization.hxx"
 #include "ember/ReplayInputs.hxx"
 #include "common/ReplayInputDetails.hxx"
 #include "ember/RoomBattle.hxx"
@@ -154,33 +156,76 @@ public:
 
 	void Start(const sf4e::replay::Request& request, bool atMainMenu, bool noRoom) override
 	{
-		// Keep and Import are the runtime's (MarkKept, ImportReplayFile); the screen offers Watch alone of the rest.
-		if (request.mode != sf4e::replay::Mode::Watch) {
-			sfxt::Log("replay: request %d is not one SFxT Ember takes", static_cast<int>(request.mode));
-			return;
+		using Mode = sf4e::replay::Mode;
+		if (request.mode == Mode::CancelExport) {
+			if (request.id && render_.Busy() && request.id != activeId_) return;
+			if (request.batch.id && request.batch.id != render_.BatchId()) return;
+			return CancelExport();
 		}
-		if (status_.step != Step::Idle) return Say("A replay is already playing.", true);
-		if (!atMainMenu || !noRoom) return Say("A replay plays from the main menu, out of a room.", true);
-		if (const auto why = RoomBattles().Playback().Play(fs::path(sf4e::platform::Utf8ToWide(request.path.c_str())), {}, request.meter))
-			return Say("This replay cannot be played: " + *why + ".", true);
+		if (request.mode != Mode::Watch && request.mode != Mode::Export) return;
+		const bool exporting = request.mode == Mode::Export;
+		const auto refuse = [&](std::string why) {
+			if (exporting) {
+				status_.exportEnded = request.id;
+				status_.exportSaved = false;
+				if (!render_.Busy()) render_.ResetBatch();
+			} else {
+				status_.watchEnded = request.id;
+				status_.watchOutcome = sf4e::replay::WatchOutcome::Failed;
+			}
+			Say(std::move(why), true);
+		};
+		if (status_.step != Step::Idle) return refuse("A replay is already playing.");
+		if (!atMainMenu || !noRoom) return refuse("A replay plays from the main menu, out of a room.");
+		auto& playback = RoomBattles().Playback();
+		const fs::path path(sf4e::platform::Utf8ToWide(request.path.c_str()));
+		const auto purpose = exporting ? ReplayPlayback::Purpose::Render : ReplayPlayback::Purpose::Watch;
+		if (const auto why = playback.Play(path, {}, request.meter, purpose))
+			return refuse("This replay cannot be played: " + *why + ".");
+		activeId_ = request.id;
+		status_.caption = request.caption;
+		status_.captionShown = !exporting && request.caption.Any();
+		if (exporting) {
+			render_.Begin(path, ArchivePath(), request.batch, playback.Position().games);
+			status_.exportStage = sf4e::replay::ExportStage::Starting;
+			status_.exportTotal = playback.Controls().View().seek.total;
+			status_.exportFrames = 0;
+			status_.exportVideo.clear();
+		} else replays::MarkWatched(ArchivePath(), path);
 		Say({}, false);
 		status_.step = Step::Playing;
 		++status_.logOpens;
+	}
 
+	void CancelExport()
+	{
+		if (status_.step == Step::Idle) render_.ResetBatch();
+		else if (sf4e::replay::ExportCancellable(render_.StageOf())) {
+			cancelled_ = true;
+			render_.Cancel();
+		}
 	}
 
 	void Tick(bool, bool) override
 	{
-		if (status_.step != Step::Playing || RoomBattles().Playback().Playing()) return;
-		status_.step = Step::Idle;
-		++status_.returns;
-
-		if (const auto played = RoomBattles().Playback().TakePlayed()) {
-			if (played->failed) Say("Playback could not continue. Try another replay or reopen this recording.", true);
-			else if (played->apartFrom) Say("Replay verification differed at frame " + std::to_string(*played->apartFrom) +
-			                                ". Older versions may use different checks.", true);
+		if (status_.step != Step::Playing) return;
+		auto& playback = RoomBattles().Playback();
+		if (status_.exportStage != sf4e::replay::ExportStage::None) {
+			if (!TickRender(playback)) return;
+		} else {
+			if (playback.Playing()) return;
+			const auto played = playback.TakePlayed();
+			status_.watchEnded = activeId_;
+			status_.watchOutcome = played ? played->outcome : sf4e::replay::WatchOutcome::Failed;
+			if (status_.watchOutcome == sf4e::replay::WatchOutcome::Failed)
+				Say("Playback could not continue. Try another replay or reopen this recording.", true);
+			else if (played && played->apartFrom)
+				Say("Replay verification differed at frame " + std::to_string(*played->apartFrom) + ". Older versions may use different checks.", true);
 		}
-		WantListing(); // a replay that was playing as it was recorded may have ended since
+		status_.step = Step::Idle;
+		status_.captionShown = false;
+		++status_.returns;
+		WantListing();
 	}
 
 	// The same game-thread playback supplies the menu and developer replay paths.
@@ -196,15 +241,44 @@ public:
 	void StopListing() override { lister_.Stop(); }
 
 	void MarkKept(const fs::path& file, bool kept) override { replays::MarkKept(ArchivePath(), file, kept); }
-	void MarkSent(const fs::path&) override {}
+	void MarkSent(const fs::path& file) override { replays::MarkSent(ArchivePath(), file); }
 	void MarkSetClosed(const fs::path&) override {}
 	fs::path SetPackPath(const std::string&) override { return {}; }
 	std::size_t ImportReplayFile(const fs::path& file) override { return replays::Import(ArchivePath(), file); }
-	fs::path ArchiveWatchPath(const std::string&) override { return {}; }
-	void PruneArchiveWatching(const fs::path&) override {}
-	void ClearArchiveWatching() override {}
+	fs::path ArchiveWatchPath(const std::string& digest) override { return replays::WatchPath(ArchivePath(), digest); }
+	void PruneArchiveWatching(const fs::path& keep) override { replays::PruneWatching(ArchivePath(), keep); }
+	void ClearArchiveWatching() override { PruneArchiveWatching({}); }
 
 private:
+	bool TickRender(ReplayPlayback& playback)
+	{
+		using Stage = sf4e::replay::ExportStage;
+		const auto position = playback.Position();
+		if (position.failed && render_.Busy()) render_.Cancel();
+		if (render_.Busy()) render_.Tick(position.running, position.ended, position.game);
+		playback.Controls().HoldForEncoder(render_.Hold());
+		status_.captionShown = render_.Recording();
+		if (playback.Playing()) {
+			status_.exportFrames = static_cast<std::uint32_t>(playback.Session().Frame());
+			if (!render_.Busy() && !position.ended) playback.Stop();
+		}
+		if (render_.Busy() || playback.Playing()) {
+			status_.exportStage = render_.Busy() ? render_.StageOf() : Stage::Finishing;
+			return false;
+		}
+		playback.TakePlayed();
+		status_.exportEnded = activeId_;
+		status_.exportSaved = render_.Saved();
+		status_.exportStage = Stage::None;
+		if (status_.exportSaved) status_.exportVideo = sf4e::platform::WideToUtf8(render_.Output().wstring());
+		if (!status_.exportSaved || !status_.exportVideo.empty()) {
+			const auto result = sf4e::replay::ExportEndOf(status_.exportSaved, cancelled_);
+			Say(sf4e::loc::T(result.key), result.error);
+		}
+		cancelled_ = false;
+		return true;
+	}
+
 	void Say(std::string notice, bool error)
 	{
 		if (!notice.empty()) sfxt::Log("replay: %s", notice.c_str());
@@ -213,6 +287,9 @@ private:
 	}
 
 	sf4e::replaystore::Status status_;
+	ReplayRender render_;
+	std::uint64_t activeId_ = 0;
+	bool cancelled_ = false;
 	// Never destroyed, as the library's own lister: a process that ends without the runtime's StopListing must not end
 	// on a thread still joinable.
 	Lister& lister_ = *new Lister;
@@ -225,6 +302,11 @@ SfxtReplays s_replays;
 ember::game::Replays& SfxtReplaysService()
 {
 	return s_replays;
+}
+
+void CancelReplayExport()
+{
+	s_replays.CancelExport();
 }
 
 

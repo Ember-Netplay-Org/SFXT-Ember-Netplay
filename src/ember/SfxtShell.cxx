@@ -248,6 +248,11 @@ overlay::OverlayUi::Shown Draw()
 	}
 	const Snapshot& snapshot = *shell.frame->runtime;
 	auto& presentation = shell.presentation;
+	// Only the requested captions and meter belong in a recording, never the shell or its hints.
+	if (snapshot.replays.exportStage != sf4e::replay::ExportStage::None && snapshot.replays.playback.playback) {
+		DrawReplayLayer(snapshot, false);
+		return {};
+	}
 	// Who F10 is for: Ember's menu where it is available, else Training's layer (in a room's Training the lab's way back to
 	// the room), else the game. In the game's editor (the shell away) it is Ember's way back: the editor is left as the
 	// game's Back leaves it.

@@ -15,6 +15,7 @@
 #include "ember/ReplayControls.hxx"
 #include "game/VersusLaunch.hxx"
 #include "common/ReplayInputLane.hxx"
+#include "common/ReplayRequest.hxx"
 
 #include <memory>
 
@@ -33,7 +34,14 @@ public:
 	// Plays the replay at `path` from the main menu: nothing when it starts, else why it cannot (as a player reads it;
 	// logged too). `late`: on time for a player; late for a lab build's rollbacks on the recorded match
 	// (netplay::ReplaySeat::late).
-	std::optional<std::string> Play(const std::filesystem::path& path, sfxt::netplay::LateSide late = {}, bool meter = false);
+	enum class Purpose { Watch, Render };
+	std::optional<std::string> Play(const std::filesystem::path& path, sfxt::netplay::LateSide late = {}, bool meter = false,
+	                                Purpose purpose = Purpose::Watch);
+	struct Progress {
+		std::size_t game = 1, games = 0;
+		bool running = false, ended = false, failed = false;
+	};
+	Progress Position() const;
 	ReplayControls& Controls() { return controls_; }
 	std::shared_ptr<const sf4e::replaylane::Lanes> Lanes() const { return playing_ ? playing_->lanes : nullptr; }
 	const sfxt::netplay::RollbackSession& Session() const { return battle_->Session(); }
@@ -61,7 +69,7 @@ public:
 	struct Played {
 		int frames = 0;
 		std::optional<int> apartFrom;
-		bool failed = false;
+		sf4e::replay::WatchOutcome outcome;
 	};
 	std::optional<Played> TakePlayed();
 
@@ -77,6 +85,7 @@ private:
 		std::optional<int> apartFrom;              // the first checkpoint that differed (logged once)
 		bool started = false;
 		std::size_t games = 0;                     // the game results taken so far (a battle that went on in place has several)
+		std::size_t game = 1;                      // Restart, not a KO or a round reset, starts a new video.
 		std::optional<sfxt::battle::Ending> ended; // the battle ended; over once the main menu is back
 	};
 	std::optional<std::string> Launch(const sfxt::game::BattleLaunch& launch, sfxt::game::BattleUse use);

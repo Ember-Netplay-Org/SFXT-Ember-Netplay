@@ -13,7 +13,23 @@ The work comes in three pieces:
 | 2 | playback of the recorded launch, decisions and inputs | done |
 | 3 | Replays screen, controls, input history, frame meter and takeover | done |
 
-The viewer plays local files. It does not publish them, export video or use the game's native replay list.
+## Watching and rendering
+
+Add matches to **Playlist** in the order you want, even from different sets. Move them up or down, remove them, or
+clear the list. **Play all** continues when a recording ends. Stop watching ends the run. An unavailable recording
+is skipped, not retried forever. The game still returns to its main menu between files; you need not press Next.
+
+Export video plays the recording at normal speed. Choose separate MP4s for individual games (including in-place
+rematches) or one MP4 for the playlist. Videos go in the replay folder. Only the selected captions and frame meter
+belong in the video. Escape or the controller's View button cancels recording. **Keep SFxT in the foreground
+for sound.** Windows process audio capture records only the game, which goes quiet when another window has
+focus. A muted game or a system without process audio capture produces silent video. An incomplete recording
+can be watched locally but not rendered or shared.
+
+The **Archive** tab is the public replay channel, not the game's native Battle Log. When the SFxT service offers an
+archive, Share my replays covers newly recorded, completed games you played, not files you imported, downloaded
+or already had before sharing. A linked Discord account is required to share. The recording sent to the archive
+omits the room names; only your own side's name goes with your submission. Watching does not publish a copy.
 
 ## 1. What a replay is
 
@@ -241,9 +257,9 @@ frames late rolls back and still meets every checkpoint, result and ending. `rep
   it) runs `FolderListing::List`: every `.sfxtreplay` in the folder (no subfolders), newest first. A file is read and
   decoded again only when its size or time changed. `EntryOf` makes each entry: the date of the launch, each side's
   point fighter as the portrait (`header.teams[side].point`: the roster's id, which is the catalog's), the names from
-  the Session record, Played (only a fighter records), and `endedEarly` (`replay::EndedEarly`). Files that are not
-  replays are left out. No summary yet: the library's is SF4's inputs summary (looks, Ultras), which SFxT's teams do
-  not fit; the score and length on the row are a follow-up.
+  the Session record, partners, score, duration and `endedEarly` (`replay::EndedEarly`). Files that are not
+  replays are left out. Only a local writer's matching attribution makes a file Played. An imported file alone
+  is never proof that this PC played a match.
 - The ended-early mark is a field on the library's `platform::replays::ArchivedReplay` (`sfxt/beta17`, "Replays: a
   replay that ended early is marked on its row"): the row's tag "Ended early", and its Show in folder says to send the
   file with a problem report. SF4 and SFV never set it.

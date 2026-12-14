@@ -33,7 +33,7 @@ std::filesystem::path FolderOf(const std::filesystem::path& dataDir);
 std::optional<std::string> ReadFile(const std::filesystem::path& path, std::string* why);
 
 // The Replays screen's entry for the replay file `bytes` read at `path`: its date (the launch's), each side's point
-// fighter, the names the room gave, this PC's own match (a recording is a fighter's), and whether it ended early.
+// fighter, the names the room gave and whether it ended early. Bytes alone never prove this PC played it.
 // Nothing for bytes that are not a replay this build reads. Pure.
 std::optional<ArchivedReplay> EntryOf(const std::filesystem::path& path, std::string_view bytes);
 
@@ -53,6 +53,13 @@ private:
 	};
 	std::unordered_map<std::wstring, Seen> seen_;
 };
+
+// The writer binds a completed local match to the exact bytes it closed. Imported files have no such mark.
+void MarkRecorded(const std::filesystem::path& file);
+void MarkWatched(const std::filesystem::path& folder, const std::filesystem::path& file);
+void MarkSent(const std::filesystem::path& folder, const std::filesystem::path& file);
+std::filesystem::path WatchPath(const std::filesystem::path& folder, const std::string& digest);
+void PruneWatching(const std::filesystem::path& folder, const std::filesystem::path& keep);
 
 // The player's Keep mark on `file` (in `folder`) put on or taken off. Game thread (the runtime's Keep request).
 void MarkKept(const std::filesystem::path& folder, const std::filesystem::path& file, bool kept);

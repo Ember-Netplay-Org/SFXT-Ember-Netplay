@@ -341,6 +341,9 @@ Capabilities SfxtCapabilities()
 	caps.trainingFeatures.classicInputs = true;
 	caps.trainingFeatures.proximityGuard = true;
 	caps.replays = true;
+	caps.replayVideo = true;
+	caps.replayPlaylist = true;
+	caps.archive = true;
 	caps.replayStop = true;
 	caps.replayMeter = true;
 	caps.replayInputs = true;

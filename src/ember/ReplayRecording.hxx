@@ -44,7 +44,7 @@ public:
 	// battle: every game it plays in place is in it, and its result record names each.
 	void Begin(const RoomMatch& room, const sfxt::game::BattleLaunch& launch, std::string_view battleId);
 	// The match's session started on this copy's `seat` (after the runtime noted the match's sides, whose names it
-	// records). A watcher's seat drops the file.
+	// records). A watcher keeps the file only with Save matches you watch enabled.
 	void Session(const sfxt::netplay::Seat& seat);
 	// Each tick: the frames the battle's session made final, and its confirmed checkpoints.
 	void Follow(const sfxt::battle::NetplayBattle& battle);
@@ -56,8 +56,8 @@ private:
 	struct OpenFile; // the file's handle and its writes' failure, shared with the jobs that write it
 	// Hands bytes to the writer: false once a write has failed.
 	bool Queue(std::string_view bytes);
-	// The file closed after what is queued; `keep` false deletes it.
-	void Close(bool keep);
+	enum class Disposition { Drop, KeepLocal, Played };
+	void Close(Disposition disposition);
 
 	std::filesystem::path folder_;
 	std::filesystem::path path_;
