@@ -9,20 +9,18 @@
 #include "battle/ReplayFile.hxx"
 #include "common/ReplayInputLane.hxx"
 #include "common/ReplayInputs.hxx"
+#include "netplay/PadButtons.hxx"
 
 #include <algorithm>
 #include <vector>
 
 namespace sfxte::replays {
 
-// SFxT's pad bits: HP and HK are above the low byte (SfxtTrainingLab.cxx), the rest are directions and LP/MP/LK/MK.
-constexpr std::uint16_t kSfxtHp = 0x200, kSfxtHk = 0x800;
-
 // SFxT's pad word as Ember's replayinputs bits: the low 8 bits as they are, HP and HK remapped, every other bit stripped.
 constexpr std::uint16_t ReplayButtons(std::uint16_t word) {
 	auto bits = static_cast<std::uint16_t>(word & 0xFFu);
-	if (word & kSfxtHp) bits |= sf4e::replayinputs::HP;
-	if (word & kSfxtHk) bits |= sf4e::replayinputs::HK;
+	if (word & sfxt::netplay::kHp) bits |= sf4e::replayinputs::HP;
+	if (word & sfxt::netplay::kHk) bits |= sf4e::replayinputs::HK;
 	return bits;
 }
 

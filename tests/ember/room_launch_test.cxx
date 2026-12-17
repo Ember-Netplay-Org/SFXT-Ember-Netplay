@@ -339,10 +339,104 @@ void ThePairPlayIsTheLineup() {
 	CHECK(std::holds_alternative<Lineup>(scramble) && std::get<Lineup>(scramble) == Lineup::Scramble);
 	CHECK(std::holds_alternative<Lineup>(tag) && std::get<Lineup>(tag) == Lineup::Tag);
 	CHECK(PairPlayOf(Lineup::Tag) == PairPlay::Tag && PairPlayOf(Lineup::Scramble) == PairPlay::Scramble);
+	CHECK(PairPlayOf(Lineup::DuoVsSolo) == PairPlay::DuoVsSolo && PairPlayOf(Lineup::CoopTraining) == PairPlay::CoopTraining);
+	const auto duo = LineupOf(3, PairPlay::DuoVsSolo), coop = LineupOf(2, PairPlay::CoopTraining);
+	CHECK(std::holds_alternative<Lineup>(duo) && std::get<Lineup>(duo) == Lineup::DuoVsSolo);
+	CHECK(std::holds_alternative<Lineup>(coop) && std::get<Lineup>(coop) == Lineup::CoopTraining);
+	for (const PairPlay play : {PairPlay::DuoVsSolo, PairPlay::CoopTraining})
+		for (const int count : {0, 1, 2, 3, 4, 5, 6}) {
+			const bool valid = (play == PairPlay::DuoVsSolo && count == 3) || (play == PairPlay::CoopTraining && count == 2);
+			if (valid) CHECK(std::holds_alternative<Lineup>(LineupOf(count, play)));
+			else CHECK(std::holds_alternative<LaunchRefused>(LineupOf(count, play)));
+		}
+	// A match of the wrong raw count for a new pair play launches nothing.
+	RoomMatch wrong = Match();
+	wrong.fighters = 2;
+	wrong.pairPlay = PairPlay::DuoVsSolo;
+	CHECK(Refusal(wrong) == ember::game::EntryRefusal::UnsupportedMatch);
+	wrong = Match();
+	wrong.fighters = 3;
+	wrong.pairPlay = PairPlay::CoopTraining;
+	CHECK(Refusal(wrong) == ember::game::EntryRefusal::UnsupportedMatch);
+	// Unknown PairPlay values are refused at every fighter count, including 2 seats.
+	for (const int raw : {4, 99, 255}) {
+		const auto bad = static_cast<PairPlay>(raw);
+		for (const int count : {2, 3, 4}) {
+			const auto refused = LineupOf(count, bad);
+			CHECK(std::holds_alternative<LaunchRefused>(refused));
+			if (const auto* why = std::get_if<LaunchRefused>(&refused))
+				CHECK(why->reason == ember::game::EntryRefusal::UnsupportedMatch);
+		}
+		RoomMatch badTwo = Match();
+		badTwo.fighters = 2;
+		badTwo.pairPlay = bad;
+		CHECK(Refusal(badTwo) == ember::game::EntryRefusal::UnsupportedMatch);
+	}
+	CHECK(PairPlayOf(Lineup::Singles) == PairPlay::Scramble);
+	CHECK(PairPlayOf(static_cast<Lineup>(99)) == PairPlay::Scramble);
 	// A room's match of three fighters launches nothing.
 	RoomMatch three = Match();
 	three.fighters = 3;
 	CHECK(Refusal(three) == ember::game::EntryRefusal::UnsupportedMatch);
+}
+
+// DuoVsSolo: three machines in the room's seat order (seat 0 left point, seat 1 right solo's whole team, seat 2 left
+// partner). The left team is seats 0 and 2's points, the right the whole team seat 1 picked; three native player
+// records {0, 1, 2}, not a fan-out.
+void DuoVsSoloLaunchesTheLeftPairAndTheRightSolosWholeTeam() {
+	RoomMatch match = Match();
+	picks::SeatTeam partner0;
+	partner0.team.point = {roster::FighterIdOf("CNL"), 0, static_cast<int>(Colour::Custom2)};
+	partner0.team.partner = {roster::FighterIdOf("RYU"), 0, static_cast<int>(Colour::Own)};
+	partner0.palettes = {kBlueJin, looks::Palette{}};
+	partner0.voices = {sfxt::game::Voice::English, sfxt::game::Voice::Default};
+	match.fighters = 3;
+	match.pairPlay = sf4e::room::PairPlay::DuoVsSolo;
+	match.picks[2] = picks::ToPick(partner0.team);
+	match.payloads[2] = picks::ToPayload(partner0);
+	const sfxt::game::BattleLaunch launch = LaunchOf(BattleLaunchFromRoom(match));
+	CHECK(launch.lineup == sfxt::game::Lineup::DuoVsSolo);
+	CHECK_EQ(Text(launch.teams[0].point.code), std::string("RYU")); // seat 0's point
+	CHECK(launch.teams[0].point.palette == kRedHead);
+	CHECK(launch.teams[0].point.voice == sfxt::game::Voice::Japanese);
+	CHECK_EQ(Text(launch.teams[0].partner.code), std::string("CNL")); // seat 2's point, its own metadata
+	CHECK(launch.teams[0].partner.palette == kBlueJin);
+	CHECK(launch.teams[0].partner.voice == sfxt::game::Voice::English);
+	CHECK_EQ(Text(launch.teams[1].point.code), std::string("KAZ")); // seat 1's whole team
+	CHECK_EQ(Text(launch.teams[1].partner.code), std::string("JIN"));
+	CHECK(launch.teams[1].partner.palette == kBlueJin);
+	CHECK(launch.teams[1].partner.voice == sfxt::game::Voice::Default);
+	const sfxt::game::LaunchShape shape = sfxt::game::ShapeOf(sfxt::game::Lineup::DuoVsSolo);
+	const std::array<int, 4> devices{0, 1, 2, 2};
+	CHECK(shape.devices == devices);
+	CHECK_EQ(shape.players, 3);
+	CHECK_EQ(shape.scramble, 0);
+}
+
+// CoopTraining: two machines; the left pair is seat 0's point and seat 1's point, each with that seat's own metadata,
+// and the deterministic dummy right team is seat 0's valid whole pick for now.
+void CoopTrainingBuildsTheLeftPairAndTheSeatsWholePickAsDummy() {
+	RoomMatch match = Match();
+	match.fighters = 2;
+	match.pairPlay = sf4e::room::PairPlay::CoopTraining;
+	const sfxt::game::BattleLaunch launch = LaunchOf(BattleLaunchFromRoom(match));
+	CHECK(launch.lineup == sfxt::game::Lineup::CoopTraining);
+	CHECK_EQ(Text(launch.teams[0].point.code), std::string("RYU"));
+	CHECK(launch.teams[0].point.palette == kRedHead);
+	CHECK_EQ(Text(launch.teams[0].partner.code), std::string("KAZ")); // seat 1's point, its own costume and colour
+	CHECK_EQ(launch.teams[0].partner.costume, 2);
+	CHECK_EQ(launch.teams[0].partner.colour, 1);
+	CHECK(launch.teams[0].partner.palette == looks::Palette{});
+	CHECK(launch.teams[0].partner.voice == sfxt::game::Voice::English);
+	CHECK_EQ(Text(launch.teams[1].point.code), std::string("RYU")); // seat 0's whole pick
+	CHECK_EQ(Text(launch.teams[1].partner.code), std::string("MGM"));
+	CHECK(launch.teams[1].partner.palette == looks::Palette{});
+	CHECK(launch.teams[1].partner.voice == sfxt::game::Voice::English);
+	const sfxt::game::LaunchShape shape = sfxt::game::ShapeOf(sfxt::game::Lineup::CoopTraining);
+	const std::array<int, 4> devices{0, 1, 2, 2};
+	CHECK(shape.devices == devices);
+	CHECK_EQ(shape.players, 3);
+	CHECK_EQ(shape.scramble, 0);
 }
 
 // All floors (the game's own default): the battle starts on floor 0 and the floor-change gate is set; a fixed floor starts
@@ -376,6 +470,8 @@ int main() {
 	AStandardPickLaunchesTheTournamentSet();
 	APresetPickLaunchesTheCapcomPreset();
 	ATableOfPairsLaunchesEachMembersPoint();
+	DuoVsSoloLaunchesTheLeftPairAndTheRightSolosWholeTeam();
+	CoopTrainingBuildsTheLeftPairAndTheSeatsWholePickAsDummy();
 	ThePairPlayIsTheLineup();
 	std::puts("room_launch_test: ok");
 	return 0;

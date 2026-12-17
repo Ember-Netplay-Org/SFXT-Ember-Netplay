@@ -132,9 +132,17 @@ VTABLE(flow, fightScene, 0xE3E4AC, 0xE3947C, ".?AVFight@Main@Flow@Battle@SFTK@XG
 // The intro demo's "is the skip button pressed" check (game/battle/DemoSkips): thiscall on the demo step, the match
 // director through the step's own getter (Steam 0xB973B0, Community 0xB92790; the corpus, both builds' bodies the same
 // but for addresses). It runs only while the time state's +0x1F4 holds bit 0x10, returns 1 when the time state's +0x20
-// is set, else asks the game's skip query (S 0xB96B60 / C 0xB91F40) with Start (0x4000) — the raw pad manager, which is
-// why Start's mask in MenuFlow keeps the game's own skip from ever firing in an Ember battle.
+// is set, else asks the game's skip query (S 0xB96B60 / C 0xB91F40) with Start (0x4000). A clear menu pad is not a
+// negative answer: both C 0xB91B20 and C 0xB91B90 can still ask the local device list (C 0x7C81A0).
 CODE(flow, introSkip, 0xB973B0, 0xB92790, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 56 57 A1 ??")
+// FloorChangeDemo's Start check, with the same step interface but bit 0x100 at time state +0x1F4. Skip only
+// the cutscene through its own check: the next round still starts on the floor the stage chose.
+CODE(flow, floorSkip, 0xB96FA0, 0xB92380, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 56 57 A1 ??")
+// Result and outro Start checks use the same query. A local fast-forward here would let one copy reset its round
+// before the others. The game still decides when each animation finishes naturally.
+CODE(flow, roundResultSkip, 0xB970B0, 0xB92490, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 56 57 A1 ??")
+CODE(flow, matchResultSkip, 0xB96E90, 0xB92270, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 56 57 A1 ??")
+CODE(flow, outroStart, 0xB972A0, 0xB92680, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 56 57 A1 ??")
 // The outro demo's skip check (game/battle/DemoSkips), the win quote's confirm: the same shape as the intro's, called by
 // OutroDemo's states (S 0xB6D340, 0xB6D610), gated on the time state's +0x1F4 bit 0x80, asking the skip query with LK
 // (0x40, `mov edi, 40h` before the call at S 0xB9722A / C 0xB9260A) where every other demo asks Start. LK stays on the

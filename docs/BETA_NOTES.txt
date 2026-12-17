@@ -1,62 +1,52 @@
-SFxT Ember Netplay Beta 24 (1.0.0-beta.24) - local test
-======================================================
+SFxT Ember Netplay - Beta 26
+============================
 
-Use a separate folder. Beta 24 and Beta 23 rooms do not meet.
+Updating
+--------
+Everyone in a room needs Beta 26. Beta 25 rooms are separate. For a fresh install, extract the whole zip to
+its own folder outside the game and run sfxt-ember-launcher.exe. See README.txt for setup. This Windows
+package needs the community Complete PC Fix v1.2. It does not include the game or support the Steam copy.
 
-New in Beta 24
-- Fighter select: after choosing your partner, adjust your team in the larger pane on the right.
-  Select a fighter's portrait there to change that fighter. Back leaves the board with your changes saved.
-- Replays: View, Start or Esc opens Replay controls. Back returns to the replay. Choose Stop watching to leave.
-  Click the timeline to pause at a frame. Use the menu to step, jump, change speed or practise either side.
-  Beta 17 recordings are readable again. Older recordings can play differently; verification reports the first mismatch.
-  RB / F1 pauses or plays, RT / F2 steps, LB cycles speed (F3 slower, F4 faster). LT / F9 toggles inputs;
-  F5 toggles the frame meter. Watch with meter starts with it on. Recorded names follow Show match HUD.
-- Use Replay controls to step back, jump five seconds, restart, or set a loop. On keyboard use comma,
-  Left / Right, Home and L. Rewinds use saved fight states; earlier rounds may need a fresh launch.
-- In a 1v1 fight, L3 / F6 takes P1 and R3 / F7 takes P2. D-pad Up / F8 changes the other fighter's behaviour.
-  During takeover tap View to retry or hold it to return to the recording (F6 / F7). Start or Esc opens controls.
+Playing online
+--------------
+- At the main menu press F10 or Start. Choose Online play to find a public room or join by invitation.
+- Pick both fighters, their costumes, colours and gems. In a 1v1 match you control both members of your team.
+  For four players, choose Team play and then Tag or Scramble. Only 1v1 matches have spectators and replays.
+- Play at a table, watch a 1v1 or go into Training while you wait. With Instant rematch on, everyone can
+  choose Rematch after a game to play again without returning to the room.
 
-What is in it
-- Rollback netplay: a match is the game's own Versus, both teams, costumes and colours, the stage and its floors,
-  checked frame by frame between the two PCs.
-- Ember's screens over the game (F10, or Start on a pad at the main menu): Online play, public rooms with Quick join,
-  private rooms joined by invitation (code or link) with tables, Arcade and King of the hill floors, your team in
-  Ember's picker (with pictures of every costume), chat in the room and in the fight, your input delay in Settings.
-- Stages with more than one floor play on All floors by default (the next floor after a round won by KO), or on the
-  floor you choose.
-- Training: Home's Training row, the dummy's team, Ember's lab (F6 controls, F7 record, F8 play, F5 hides the meter),
-  and waiting in Training while you sit at a room's table.
-- 2v2 in public and private rooms (Create room, Teams 2v2): four players, two to a team, Tag or Scramble.
-- Rematch in place at a table with Instant rematch on: everyone at the table chooses Rematch over the WIN, and the next
-  game starts in the same battle (same fighters, costumes, colours, gems and stage) with no trip to the main menu. A
-  Rematch with a changed pick (an Ultra changed on the prompt) or a Random pick leaves and loads the next game from the
-  room, as before.
-  The whole battle is one replay file, and its games are listed in it.
+Changes since Beta 25
+---------------------
+- On supporting services you can join public rooms with Steam running and signed in instead of linking
+  Discord. You still need a local Ember ID. You don't need a Steam copy of SFxT.
+- The room list explains when the only open rooms are on a different build.
+- Both fighters now earn FP in qualifying 1v1 games. Your account still earns AP once per game.
+- To change buttons without leaving the room, choose Wait in Training, then Start > Button Configuration.
+  If an opponent is already seated, leave your seat first. F10 returns you to the room.
+- A player can press Start during an introduction or a floor change to skip it for everyone. Holding Start
+  through loading won't skip the scene, and the next scene needs a new press.
+- Fixed a case where a sound played twice when successive rollbacks moved it by a frame.
+- In a private Classic room, choose Team play and set Team mode to Tag 2v1 or Co-op training. In training,
+  you each control one teammate against a stationary pair, with a full Cross Gauge for practising Cross Assault.
+  The round can still end by knockout or time. Use Instant rematch to keep practising.
+- Busy rooms handle Ready replies together. A late copy of an old room update no longer ends a healthy session.
+- Once a 1v1 is underway, a spectator who falls behind has up to eight seconds to start catching up. This does
+  not make the fighters wait longer for spectators before the match.
+- Auto delay accounts for the time the game spends waiting to check the ping. If you tap an attack during a
+  stall, Ember can carry it to the next frame without combining it with a different attack you just pressed.
 
-What we would like you to try
-- Matches between two PCs, near and far; long sets; both teams' tags, Cross Assault, Pandora, supers and throws.
-- The picker, the costume pictures, the room screens at your resolution, and pads of every kind.
-- Training while you wait for an opponent.
-- Gems in rooms, Watch on a busy table, and Home > Replays after a few matches.
-- 2v2 with four PCs in a public room, Tag and Scramble, with Rematch over the WIN, near and far.
-- Making your team (costumes, colours, gems, stage) from the fighter board alone, with a pad and with a mouse.
+Replays
+-------
+- Open Home > Replays for your recordings and the Replay Channel. Matches shared with the channel are public.
+  Recordings you make as a spectator stay local. Browse at https://sfxt-bridge.embernetplay.link/archive/
+- Press View, Start or Esc for replay controls. Pause, step through a sequence, set a loop or take over either
+  side of a 1v1 to practise. Older recordings may play differently. Keep the original if verification fails.
+- Put recordings in a playlist and choose Play all, Render separate MP4s (one per game, including rematches)
+  or Render one MP4. Leave the game running while it renders. Audio comes from SFxT, not the desktop or mic.
 
-Known limits
-- The game: the Community "Complete PC Fix" v1.2 only (see README.txt, INSTALL).
-- Some room matches with gems still desync in round 2 or 3. If it happens to you, send the match's replay from
-  Home > Replays.
-- A watcher's game can still go apart from the match it watches (one report so far, not found yet). Desync reports
-  carry the bytes that differed, so please keep reports on (Settings).
-- 2v1 (one player against a pair) is not in yet.
-- Your name: the first start gives you one, "Player-" and four digits, so two new players can share a room. Change it
-  in Settings (Player).
-- No ranks yet: the Battle Class needs the server side, which is not live for SFxT.
-- Older recordings may show a checkpoint warning even if the winners and scores match. Keep the original file.
-- Windows only in this package.
-
-When something goes wrong
-- Send %APPDATA%\sfxt\sfxt.log (and sfxt.prev.log if the game was started again since) with a line about what
-  happened. A desync or a crash is written there ("crash:", "hang:", the checkpoint that differed). Crash and desync
-  reports are also sent to the Ember team by themselves, with your PC's user name taken out; turn them off in Settings.
-- If the game crashed during a match, send that match's replay too: Replays marks it Ended early, and its Show in
-  folder opens %APPDATA%\sfxt\replays with the file.
+Reporting a problem
+-------------------
+If a match goes out of sync, including a match with gems or one you were watching, keep the replay. Select
+Show in folder under Home > Replays. Include what happened, the round and %APPDATA%\sfxt\sfxt.log
+(sfxt.prev.log if you restarted once). For connection problems, include sf4-net.log from the same folder.
+Automatic crash and desync reports can be turned off in Settings.

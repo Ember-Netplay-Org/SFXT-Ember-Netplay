@@ -31,6 +31,7 @@
 #include "ImpairedLink.hxx"
 #include "battle/NetplayBattle.hxx"
 #include "battle/ReplayRecorder.hxx"
+#include "game/battle/TeamGauge.hxx"
 #include "test_support.hxx"
 
 using namespace sfxt_test;
@@ -42,6 +43,7 @@ using sfxt::netplay::Checkpoint;
 using sfxt::netplay::FighterSeat;
 using sfxt::game::LeaveAnswer;
 using sfxt::game::LeaveReason;
+using sfxt::game::Lineup;
 using sfxt::netplay::testbed::ImpairedLink;
 
 namespace {
@@ -108,7 +110,7 @@ void ArmingBeforeTheBattleExistsHoldsItsFirstFrame() {
 	CHECK(m.netplay.Arm(kSeed));
 	CHECK(!m.netplay.Arm(kSeed)); // one match at a time
 	std::string why;
-	CHECK(!m.netplay.StartSession({}, &why)); // no battle waits for it yet
+	CHECK(!m.netplay.StartSession({}, &why, Lineup::Singles)); // no battle waits for it yet
 	m.Update();                               // another battle (not the launched one): the game's own update
 	CHECK_EQ(m.battle.updates, 1);
 	CHECK(m.netplay.Phase() == BattlePhase::Armed);
@@ -150,7 +152,51 @@ void AMatchDroppedBeforeItsBattleIsNotPlayed() {
 	CHECK_EQ(m.battle.updates, 1);
 }
 
-// A seat whose player is not among its machines, or whose machines are not 2 or 4, is refused before anything indexes
+void TeamPadsAndPracticeMeter() {
+	using sfxt::battle::DirectorSlots;
+	using sfxt::game::kNoSlot;
+	using namespace sfxt::game::gauge;
+	CHECK_EQ(Full(0), 3 * kBar);
+	CHECK_EQ(Full(2 * kBar), 2 * kBar);
+	CHECK_EQ(Full(4 * kBar), 3 * kBar);
+	const auto singles = DirectorSlots::RoomSeats(Lineup::Singles);
+	const auto trio = DirectorSlots::RoomSeats(Lineup::DuoVsSolo);
+	const auto practice = DirectorSlots::RoomSeats(Lineup::CoopTraining);
+	const auto pairs = DirectorSlots::RoomSeats(Lineup::Tag);
+	const auto badLineup = static_cast<Lineup>(99);
+	const auto invalid = DirectorSlots::RoomSeats(badLineup);
+	CHECK((singles.slotOf == std::array<std::uint8_t, 4>{0, 1, kNoSlot, kNoSlot}));
+	CHECK((practice.slotOf == std::array<std::uint8_t, 4>{0, 1, kNoSlot, kNoSlot}));
+	CHECK((trio.slotOf == std::array<std::uint8_t, 4>{0, 2, 1, kNoSlot}));
+	CHECK((pairs.slotOf == std::array<std::uint8_t, 4>{0, 2, 1, 3}));
+	CHECK((invalid.slotOf == std::array<std::uint8_t, 4>{kNoSlot, kNoSlot, kNoSlot, kNoSlot}));
+	CHECK(!trio.Seats(Lineup::DuoVsSolo, 2));
+	CHECK(!practice.Seats(Lineup::CoopTraining, 3));
+	CHECK((!DirectorSlots{{0, 2, kNoSlot, kNoSlot}}.Seats(Lineup::CoopTraining, 2))); // dummy slot 2 cannot be owned
+	CHECK(!singles.Seats(Lineup::DuoVsSolo, 3));
+	CHECK(!trio.Seats(Lineup::Tag, 4));
+	CHECK(!invalid.Seats(badLineup, 2) && !DirectorSlots::Identity().Seats(badLineup, 2));
+	sfxt::netplay::FrameInputs inputs;
+	inputs.machines = 4;
+	inputs.machine[0].pad[0] = 1;
+	inputs.machine[1].pad[0] = 2;
+	inputs.machine[2].pad[0] = 4;
+	inputs.machine[3].pad[0] = 8;
+	const auto four = SlotPadsOf(inputs, pairs);
+	CHECK(four[0] == 1 && four[1] == 4 && four[2] == 2 && four[3] == 8);
+	inputs.machines = 3;
+	const auto vs = SlotPadsOf(inputs, trio);
+	CHECK(vs[0] == 1 && vs[1] == 4 && vs[2] == 2 && vs[3] == 0);
+	inputs.machines = 2; // stale seat 2/3 must never drive the dummy
+	const auto drill = SlotPadsOf(inputs, practice);
+	CHECK(drill[0] == 1 && drill[1] == 2 && drill[2] == 0 && drill[3] == 0);
+	const auto labDrill = SlotPadsOf(inputs, DirectorSlots::Identity());
+	CHECK(labDrill[0] == 1 && labDrill[1] == 2 && labDrill[2] == 0 && labDrill[3] == 0);
+	const auto none = SlotPadsOf(inputs, invalid);
+	CHECK(none[0] == 0 && none[1] == 0 && none[2] == 0 && none[3] == 0);
+}
+
+// A seat whose player is not among its machines, or whose machines are outside 2 to 4, is refused before anything indexes
 // GGPO's players or the pads by it; the battle still waits.
 void APlanWithNoRealSideIsRefused() {
 	Machine m;
@@ -159,12 +205,20 @@ void APlanWithNoRealSideIsRefused() {
 	FighterSeat plan;
 	plan.player = 2;
 	std::string why;
-	CHECK(!m.netplay.StartSession(plan, &why));
+	CHECK(!m.netplay.StartSession(plan, &why, Lineup::Singles));
 	CHECK(why.find("as player 3 of 2") != std::string::npos);
 	plan.player = 0;
+	CHECK(!m.netplay.StartSession(plan, &why, Lineup::DuoVsSolo));
+	CHECK(why.find("launch lineup") != std::string::npos);
 	plan.machines = 3;
-	CHECK(!m.netplay.StartSession(plan, &why));
-	CHECK(why.find("of 3 machines") != std::string::npos);
+	CHECK(!m.netplay.StartSession(plan, &why, Lineup::CoopTraining));
+	CHECK(why.find("launch lineup") != std::string::npos);
+	plan.machines = 5;
+	CHECK(!m.netplay.StartSession(plan, &why, Lineup::Tag));
+	CHECK(why.find("launch lineup") != std::string::npos);
+	plan.machines = 2;
+	CHECK(!m.netplay.StartSession(plan, &why, static_cast<Lineup>(99)));
+	CHECK(why.find("launch lineup") != std::string::npos);
 	CHECK(m.netplay.Phase() == BattlePhase::Loaded);
 	m.netplay.Leave(LeaveReason::Aborted);
 	m.Gone();
@@ -180,7 +234,7 @@ void APeerThatNeverSynchronisesHoldsTheBattleUntilItIsLeft() {
 	plan.localPort = nobody.PeerPort(1);
 	plan.peers[0] = {"127.0.0.1", nobody.PeerPort(0)};
 	std::string why;
-	CHECK(m.netplay.StartSession(plan, &why));
+	CHECK(m.netplay.StartSession(plan, &why, Lineup::Singles));
 	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
 	for (int i = 0; i < 100; ++i) {
 		m.Update();
@@ -233,7 +287,7 @@ void ABattleHeldForAMatchThatIsGoneLeaves() {
 	plan.localPort = nobody.PeerPort(0);
 	plan.peers[1] = {"127.0.0.1", nobody.PeerPort(1)};
 	std::string why;
-	CHECK(m.netplay.StartSession(plan, &why));
+	CHECK(m.netplay.StartSession(plan, &why, Lineup::Singles));
 	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
 	Flow::leaves.clear();
 	m.netplay.MatchGone();
@@ -267,7 +321,7 @@ struct Pair {
 			plan.localPort = link.PeerPort(side);
 			plan.peers[static_cast<std::size_t>(1 - side)] = {"127.0.0.1", link.RelayPort()};
 			std::string why;
-			CHECK(m.netplay.StartSession(plan, &why));
+			CHECK(m.netplay.StartSession(plan, &why, Lineup::Singles));
 		}
 	}
 
@@ -401,7 +455,7 @@ void AWinIsHeldByItsFramesAlone() {
 	std::vector<sfxt::netplay::FrameRecord> frames(4);
 	for (sfxt::netplay::FrameRecord& frame : frames) frame.decisions.rematch = sf4e::rematch::Win::Hold;
 	std::string why;
-	CHECK(replay.netplay.StartSession(sfxt::netplay::ReplaySeat{std::move(frames)}, &why));
+	CHECK(replay.netplay.StartSession(sfxt::netplay::ReplaySeat{std::move(frames)}, &why, Lineup::Singles));
 	replay.Update(); // frame 0: the record's decision is the frame's
 	CHECK(replay.netplay.HoldsWin());
 	replay.netplay.Leave(LeaveReason::ReplayStopped);
@@ -411,7 +465,7 @@ void AWinIsHeldByItsFramesAlone() {
 	Machine room("synctest");
 	CHECK(room.netplay.Arm(kSeed));
 	room.Launch();
-	CHECK(room.netplay.StartSession(sfxt::netplay::SyncTestSeat{1}, &why));
+	CHECK(room.netplay.StartSession(sfxt::netplay::SyncTestSeat{1}, &why, Lineup::Singles));
 	room.Update();
 	CHECK(!room.netplay.HoldsWin()); // no words on the prompt: the WIN is the game's to run
 	room.netplay.Leave(LeaveReason::Aborted);
@@ -482,7 +536,7 @@ Playback PlayBack(const sfxt::replay::Replay& replay, std::optional<int> stopAt 
 	CHECK(m.netplay.Arm(replay.header.launch.seed));
 	m.Launch();
 	std::string why;
-	CHECK(m.netplay.StartSession(sfxt::netplay::ReplaySeat{replay.frames, late}, &why));
+	CHECK(m.netplay.StartSession(sfxt::netplay::ReplaySeat{replay.frames, late}, &why, Lineup::Singles));
 	CHECK(m.netplay.Session().Running());
 	Flow::leaves.clear();
 	Playback played;
@@ -531,7 +585,7 @@ void RewindInBattle(const sfxt::replay::Replay& replay) {
 	CHECK(m.netplay.Arm(replay.header.launch.seed));
 	m.Launch();
 	std::string why;
-	CHECK(m.netplay.StartSession(sfxt::netplay::ReplaySeat{replay.frames}, &why));
+	CHECK(m.netplay.StartSession(sfxt::netplay::ReplaySeat{replay.frames}, &why, Lineup::Singles));
 	const auto& session = m.netplay.Session();
 	Flow::leaves.clear();
 	for (int i = 0; i < 304; ++i) m.Update();
@@ -640,6 +694,7 @@ int main(int argc, char** argv) {
 		ArmingBeforeTheBattleExistsHoldsItsFirstFrame();
 		AMatchDroppedBeforeItsBattleIsNotPlayed();
 		APlanWithNoRealSideIsRefused();
+		TeamPadsAndPracticeMeter();
 		APeerThatNeverSynchronisesHoldsTheBattleUntilItIsLeft();
 		ABattleHeldForAMatchThatIsGoneLeaves();
 		AWinIsHeldByItsFramesAlone();

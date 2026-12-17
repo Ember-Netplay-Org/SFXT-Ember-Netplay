@@ -10,12 +10,12 @@ document is what SFxT Ember gives it and why. The library is unchanged.
 
 1. **The check.** The game's runtime (the library's, already in the sidecar) runs the launch check on Home and fills
    News. It reads the releases of `Ember-Netplay-Org/SFXT-Ember-Netplay` (`SfxtProduct.cxx` `stableRepo`), the repository
-   every SFxT Ember beta is published to (the release kit's `deploy.ps1`). A release's package is its asset named
+   for both Stable and Beta (the release kit's `deploy.ps1`). A release's package is its asset named
    `sfxt-ember-<version>.zip` (`releaseZipPrefix`), and its SHA-256 is the asset's GitHub `digest`; a release without a
    digest is never offered. The repository's rolling `nightly` release has no version tag and is never offered.
 2. **The channel.** A player starts on the channel of the version installed (`ResolveUpdateChannel`): `1.0.0-beta.<n>`
-   is Beta, which reads the repository above and takes its pre-releases (every SFxT Ember release so far is one); a
-   finished `1.0.0` would start Stable, which skips pre-releases. `beta.10` sorts after `beta.9`. There is no Nightly
+   is Beta, which takes both pre-releases and stable releases, so a beta can update to `1.0.0`. A fresh `1.0.0`
+   starts on Stable, which skips pre-releases. `beta.10` sorts after `beta.9`. There is no Nightly
    line: `nightlyRepo` is empty, so that channel asks nothing and offers nothing.
 3. **The prompt.** Update now, Skip and Later are the library's policy (`UpdatePolicy`), stored in SFxT Ember's own
    settings.

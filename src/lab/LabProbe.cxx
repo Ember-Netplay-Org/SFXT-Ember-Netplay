@@ -1,7 +1,5 @@
 #include "lab/LabProbe.hxx"
 
-#include "lab/TeamWatch.hxx"
-
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -209,7 +207,6 @@ void LabProbe::Advance(const netplay::BattleFrame& frame, netplay::FramePass pas
 	if (record_) record_->Fed(frame.inputs);
 	if (effectTrace_) effectTrace_->Update(lastSaved_, liveFrame_);
 	if (arenaWatch_) arenaWatch_->Before(View(), lastSaved_, liveFrame_ ? "play" : "replay");
-	if (gaugeFull_) TeamWatch::FillGauges(View());
 	game_.Advance(frame, pass);
 	if (arenaWatch_) arenaWatch_->After(View());
 	// The orphan audit after the live update that ends a rollback: the state the player sees. (Audited right after the

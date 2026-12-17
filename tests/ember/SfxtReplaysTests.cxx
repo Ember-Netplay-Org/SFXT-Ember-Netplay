@@ -551,7 +551,7 @@ TEST_CASE("RecordedInputs coalesces a replay's frames into runs of the same inpu
 	CHECK(sfxte::replays::RecordedInputs(replay).rounds.empty());
 	for (int frame = 0; frame < 3; ++frame) {
 		sfxt::netplay::FrameRecord& record = replay.frames.emplace_back();
-		record.inputs.machine[0].pad[0] = frame < 2 ? sfxte::replays::kSfxtHp : sfxte::replays::kSfxtHk;
+		record.inputs.machine[0].pad[0] = frame < 2 ? sfxt::netplay::kHp : sfxt::netplay::kHk;
 	}
 	const sf4e::replayinputs::Match match = sfxte::replays::RecordedInputs(replay);
 	REQUIRE(match.rounds.size() == 1);

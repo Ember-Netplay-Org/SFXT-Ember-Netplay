@@ -215,6 +215,10 @@ void ExpectSame(const FakeSetting& a, const FakeSetting& b) {
 void RefusesWhatTheGameDoesNotTake() {
 	CHECK(!CheckLaunch(Launch()));
 	BattleLaunch launch = Launch();
+	launch.lineup = static_cast<Lineup>(99);
+	CHECK(CheckLaunch(launch) == LaunchRefusal::BadLineup);
+	CHECK(std::strcmp(Describe(LaunchRefusal::BadLineup), "?") != 0);
+	launch = Launch();
 	launch.rounds = 2;
 	CHECK(CheckLaunch(launch) == LaunchRefusal::BadRounds);
 	launch = Launch();
@@ -340,7 +344,7 @@ void TheStageGroupCarriesTheFloorAndTheGate() {
 // human of its own device: player record k plays chara k (EMBER_2V2.md section 1). Scramble by the team mode option,
 // Tag by the four devices alone, so only Scramble sets the Setting's Scramble word.
 void TheShapesAreTheGamesOwn() {
-	for (const Lineup players : {Lineup::Singles, Lineup::Scramble, Lineup::Tag}) {
+	for (const Lineup players : {Lineup::Singles, Lineup::Scramble, Lineup::Tag, Lineup::DuoVsSolo, Lineup::CoopTraining}) {
 		const LaunchShape shape = ShapeOf(players);
 		std::vector<std::uint8_t> records;
 		CreatePlayers(records, shape.devices, shape.scramble, 3, 0);
@@ -357,16 +361,84 @@ void TheShapesAreTheGamesOwn() {
 	CHECK_EQ(ShapeOf(Lineup::Singles).scramble, 0);
 	CHECK_EQ(ShapeOf(Lineup::Scramble).scramble, 1);
 	CHECK_EQ(ShapeOf(Lineup::Tag).scramble, 0);
+	const std::array<int, 4> threeRecords{0, 1, 2, 2};
+	for (const Lineup players : {Lineup::DuoVsSolo, Lineup::CoopTraining}) {
+		const LaunchShape shape = ShapeOf(players);
+		CHECK(shape.devices == threeRecords);
+		CHECK_EQ(shape.players, 3);
+		CHECK_EQ(shape.scramble, 0);
+		CHECK_EQ(SlotsOf(players), 3);
+	}
+	CHECK_EQ(SeatsOf(Lineup::Singles), 2);
+	CHECK_EQ(SeatsOf(Lineup::Scramble), 4);
+	CHECK_EQ(SeatsOf(Lineup::Tag), 4);
+	CHECK_EQ(SeatsOf(Lineup::DuoVsSolo), 3);
+	CHECK_EQ(SeatsOf(Lineup::CoopTraining), 2);
 }
 
 // The developer switches' words: Name's word reads back as its lineup, the older words still mean Scramble, and any
 // other word (singles included: the switches choose a pair play) is none.
 void TheWordsAreTheLineups() {
-	for (const Lineup lineup : {Lineup::Scramble, Lineup::Tag}) CHECK(PairLineupOfWord(Name(lineup)) == lineup);
+	for (const Lineup lineup : {Lineup::Scramble, Lineup::Tag, Lineup::DuoVsSolo, Lineup::CoopTraining})
+		CHECK(PairLineupOfWord(Name(lineup)) == lineup);
 	CHECK(PairLineupOfWord("1") == Lineup::Scramble);
 	CHECK(PairLineupOfWord("pairs") == Lineup::Scramble);
 	for (const char* other : {"", "0", "singles", "Tag", "tags", "2"}) CHECK(!PairLineupOfWord(other));
 	CHECK(SidePlayersOf(Lineup::Singles) == SidePlayers::One && SidePlayersOf(Lineup::Tag) == SidePlayers::Two);
+	CHECK(SidePlayersOf(Lineup::DuoVsSolo) == SidePlayers::TwoLeft && SidePlayersOf(Lineup::CoopTraining) == SidePlayers::TwoLeft);
+	CHECK(SeatsOf(Lineup::DuoVsSolo) == 3 && SeatsOf(Lineup::CoopTraining) == 2);
+}
+
+// The one LineupSpec table: invalid enum values fail cleanly, slot topologies match native players vs human seats
+// (including CoopTraining's neutral dummy slot 2), and watch/capture/practice eligibility follows the spec.
+void TheLineupSpecCoversTopologyEligibilityAndInvalidValues() {
+	for (const int raw : {-1, 5, 99}) {
+		const auto bad = static_cast<Lineup>(raw);
+		CHECK(!ValidLineup(bad));
+		CHECK(SpecOf(bad) == nullptr);
+		CHECK(std::strcmp(Name(bad), "?") == 0);
+		CHECK_EQ(SlotsOf(bad), 0);
+		CHECK_EQ(SeatsOf(bad), 0);
+		CHECK_EQ(ShapeOf(bad).players, 0);
+	}
+	const auto badSides = static_cast<SidePlayers>(99);
+	CHECK_EQ(SlotsOf(badSides), 0);
+	CHECK_EQ(LeftSlotsOf(badSides), 0);
+
+	const LineupSpec* singles = SpecOf(Lineup::Singles);
+	const LineupSpec* scramble = SpecOf(Lineup::Scramble);
+	const LineupSpec* tag = SpecOf(Lineup::Tag);
+	const LineupSpec* duo = SpecOf(Lineup::DuoVsSolo);
+	const LineupSpec* coop = SpecOf(Lineup::CoopTraining);
+	CHECK(singles && scramble && tag && duo && coop);
+
+	// Director slot mappings and dummy ownership.
+	CHECK((singles->directorSlot == std::array<std::uint8_t, 4>{0, 1, kNoSlot, kNoSlot}));
+	CHECK((coop->directorSlot == std::array<std::uint8_t, 4>{0, 1, kNoSlot, kNoSlot}));
+	CHECK((duo->directorSlot == std::array<std::uint8_t, 4>{0, 2, 1, kNoSlot}));
+	CHECK((scramble->directorSlot == std::array<std::uint8_t, 4>{0, 2, 1, 3}));
+	CHECK((tag->directorSlot == std::array<std::uint8_t, 4>{0, 2, 1, 3}));
+	CHECK(!singles->HasNeutralDummy() && !duo->HasNeutralDummy() && !tag->HasNeutralDummy());
+	CHECK(coop->HasNeutralDummy());
+	CHECK(coop->OwnsDirectorSlot(0) && coop->OwnsDirectorSlot(1) && !coop->OwnsDirectorSlot(2));
+	CHECK(duo->OwnsDirectorSlot(0) && duo->OwnsDirectorSlot(1) && duo->OwnsDirectorSlot(2) && !duo->OwnsDirectorSlot(3));
+	CHECK_EQ(singles->leftPlayers, 1);
+	CHECK_EQ(duo->leftPlayers, 2);
+	CHECK_EQ(coop->leftPlayers, 2);
+
+	// Capture (recording), watcher, and practice eligibility.
+	CHECK(singles->allowsWatchers && singles->recordable && !singles->practice);
+	CHECK(!scramble->allowsWatchers && !scramble->recordable && !scramble->practice);
+	CHECK(!tag->allowsWatchers && !tag->recordable && !tag->practice);
+	CHECK(!duo->allowsWatchers && !duo->recordable && !duo->practice);
+	CHECK(!coop->allowsWatchers && !coop->recordable && coop->practice);
+
+	// Room grant fit: only Singles allows extra watcher participants beyond human seats.
+	CHECK(singles->GrantFits(2, 2, 0) && singles->GrantFits(2, 3, 2));
+	CHECK(!singles->GrantFits(2, 1, 0) && !singles->GrantFits(2, 2, 2) && !singles->GrantFits(3, 3, 0));
+	CHECK(coop->GrantFits(2, 2, 1) && !coop->GrantFits(2, 3, 0) && !coop->GrantFits(2, 3, 2) && !coop->GrantFits(3, 3, 0));
+	CHECK(duo->GrantFits(3, 3, 2) && !duo->GrantFits(3, 4, 3) && !duo->GrantFits(2, 2, 0));
+	CHECK(tag->GrantFits(4, 4, 3) && !tag->GrantFits(4, 5, 4));
 }
 
 } // namespace
@@ -376,12 +448,17 @@ int main() {
 	WritesEveryForcedField(Lineup::Singles);
 	WritesEveryForcedField(Lineup::Scramble);
 	WritesEveryForcedField(Lineup::Tag);
+	WritesEveryForcedField(Lineup::DuoVsSolo);
+	WritesEveryForcedField(Lineup::CoopTraining);
 	TheStageGroupCarriesTheFloorAndTheGate();
 	TwoMachinesBuildTheSameSetting(Lineup::Singles);
 	TwoMachinesBuildTheSameSetting(Lineup::Scramble);
 	TwoMachinesBuildTheSameSetting(Lineup::Tag);
+	TwoMachinesBuildTheSameSetting(Lineup::DuoVsSolo);
+	TwoMachinesBuildTheSameSetting(Lineup::CoopTraining);
 	TheShapesAreTheGamesOwn();
 	TheWordsAreTheLineups();
+	TheLineupSpecCoversTopologyEligibilityAndInvalidValues();
 	std::puts("versus_launch_test: ok");
 	return 0;
 }

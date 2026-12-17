@@ -86,8 +86,6 @@ public:
 	void SetEffectTrace(EffectTrace* trace) { effectTrace_ = trace; }
 	// SFXT_LAB_TRACE: the Vfx arenas' words each traced update and restore changed (null: none).
 	void SetArenaWatch(ArenaWatch* watch) { arenaWatch_ = watch; }
-	// SFXT_LAB_GAUGE=full: every update, the first play's and the replay's, starts with full gauges (TeamWatch).
-	void SetGaugeFull(bool full) { gaugeFull_ = full; }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override { return game_.BuildId(); }
@@ -97,6 +95,7 @@ public:
 	bool Load(int slot) override;
 	void Advance(const netplay::BattleFrame& frame, netplay::FramePass pass) override;
 	bool InputsIgnored() const override { return game_.InputsIgnored(); }
+	netplay::Scene SkippableScene() const override { return game_.SkippableScene(); }
 	bool Loadable() const override { return game_.Loadable(); }
 	std::uint64_t HashSlot(int slot, netplay::HashScope scope) const override { return game_.HashSlot(slot, scope); }
 	void AfterFrame() override { game_.AfterFrame(); }
@@ -115,7 +114,6 @@ private:
 	FrameRecord* record_ = nullptr;
 	EffectTrace* effectTrace_ = nullptr;
 	ArenaWatch* arenaWatch_ = nullptr;
-	bool gaugeFull_ = false;
 	int lastSaved_ = -1; // the frame of the newest save: the next update starts from it
 	void* system_ = nullptr;
 	const game::BattleAddresses* addresses_ = nullptr;

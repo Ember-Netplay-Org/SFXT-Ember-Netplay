@@ -37,7 +37,8 @@ enum class BgmRule { StageTheme };
 
 // What a launch hands create-request in place of this machine's inputs (EMBER_VERSUS_RE Q1, C 0x9A4A80), and what it
 // makes of them: the device of each of the four select slots (side 1's two, side 2's two: two different devices on one
-// side make two players there), the player records that gives, and Scramble: both the Versus team mode option's index
+// side make two players there; DuoVsSolo and CoopTraining read {0, 1, 2, 2}, three records: left's two human players
+// and right's one folded team), the player records that gives, and Scramble: both the Versus team mode option's index
 // (+0x40 of the options, table S 0xE096F4: index 1 is Scramble, which also makes two players a side) and the Setting's
 // Scramble word (+0x18, rules[6]) the battle reads, 1 putting all four fighters on screen (the PC benchmark's battle,
 // S 0x7D09D0, and the online lobby's Scramble, S 0xA9EA60, set it too).
@@ -47,12 +48,9 @@ struct LaunchShape {
 	int scramble;
 };
 constexpr LaunchShape ShapeOf(Lineup lineup) {
-	switch (lineup) {
-	case Lineup::Singles: return {{0, 0, 1, 1}, SlotsOf(SidePlayers::One), 0};
-	case Lineup::Scramble: return {{0, 1, 2, 3}, SlotsOf(SidePlayers::Two), 1};
-	case Lineup::Tag: return {{0, 1, 2, 3}, SlotsOf(SidePlayers::Two), 0};
-	}
-	return {}; // no lineup: no players, which the battle's start refuses
+	const LineupSpec* spec = SpecOf(lineup);
+	if (!spec) return {}; // no lineup: no players, which CheckLaunch and the battle's start refuse
+	return {spec->devices, spec->nativePlayers, spec->scramble};
 }
 
 struct BattleLaunch {
@@ -71,6 +69,7 @@ struct BattleLaunch {
 enum class LaunchRefusal {
 	NotInstalled,  // the hooks are not in, or a function the launch calls is not the expected code
 	AlreadyArmed,  // a launch waits for its battle
+	BadLineup,     // not a lineup the game knows
 	BadRounds,     // not 1, 3, 5 or 7
 	BadRoundTime,  // not 30, 60 or 99 s
 	BadFighter,    // a code that is not three letters, a costume or colour below 0, a palette id above kMaxPaletteId

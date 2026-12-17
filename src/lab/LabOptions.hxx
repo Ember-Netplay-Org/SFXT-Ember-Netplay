@@ -10,7 +10,7 @@
 //                                            (intros, KOs, round and floor changes) are restored too, which GGPO never does; 0: the reference run, every frame saved and
 //                                            none restored (same bot, same seed: the frames a synctest run must equal)
 //   SFXT_LAB_BOT=<profile>[,<seed>]          LabBot's profile (standard, fireballs, supers, crossarts, pandora, assault,
-//                                            tags, throws, corner, idle, taunt: LabBot.hxx), seed
+//                                            tags, throws, corner, idle, taunt, mirror, motion: LabBot.hxx), seed
 //   SFXT_LAB_SEED=<hex>                      the battle's seed (sim stream, effects and stage streams; the fighters' seed
 //                                            base is the developer launch's, SFXT_FORCE_SEED), default 5EED0000; battle n of
 //                                            a run (MATCHES=n) plays this and the bot's seed moved on by n - 1 steps
@@ -29,11 +29,10 @@
 //                                            part, its inputs and RNG stream to <data dir>rames-<battle>.txt, for
 //                                            tools/refdiff.py; 2 adds every entry's own hash
 //   SFXT_LAB_FRAME_DUMPS=<a>-<b>[,...]       with the record: both scopes' hashed bytes of these frames as state dumps
-//   SFXT_LAB_GAUGE=full                      each team's Cross Gauge at three bars before every update (lab/TeamWatch): the
-//                                            bot's Super Arts, Cross Arts and Cross Assaults happen
-//   SFXT_LAB_INTRO_SKIP=both|p1|p2           the intro-skip asks in the frames whose inputs the battle ignores (the
-//                                            intro's, until the first fight frame): both players ask, or one only (the
-//                                            intro must then play out). The asks are stamped with the first such frame.
+//   SFXT_LAB_GAUGE=full                      each team's Cross Gauge at three bars before every update (battle/GameBattle
+//                                            GaugePolicy::Full): the bot's Super Arts, Cross Arts and Cross Assaults happen
+//   SFXT_LAB_INTRO_SKIP=both|p1|p2           script Start for both sides or one in IntroDemo and FloorChangeDemo. Either
+//                                            side can skip the active scene; unset plays the full intro and floor scenes.
 //   SFXT_LAB_STREAM=<frame>,<count>          with SFXT_GRAB=1: at that battle frame the lab asks the grab for a stream of
 //                                            <count> presented frames (<data dir>\grabs\lab-b<battle>-n<depth>.frames),
 //                                            each tagged with the battle frame it shows, for tools/frame-pair.py (a
@@ -107,7 +106,7 @@ struct LabOptions {
 	DevSwitches dev;                                // the frame record and the sound lines among them
 	std::vector<std::pair<int, int>> trace;         // SFXT_LAB_TRACE: battle frame ranges, inclusive
 	bool gaugeFull = false;                         // SFXT_LAB_GAUGE=full
-	// SFXT_LAB_INTRO_SKIP: which sides' intro-skip asks the frames carry until the first fight frame.
+	// SFXT_LAB_INTRO_SKIP: which sides script Start in skippable scenes (IntroDemo and FloorChangeDemo).
 	struct IntroAsks {
 		bool p1 = false, p2 = false;
 		bool Asks(int side) const { return side == 0 ? p1 : p2; }

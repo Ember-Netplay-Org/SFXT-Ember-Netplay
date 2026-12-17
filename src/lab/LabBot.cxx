@@ -8,8 +8,8 @@ namespace {
 using namespace pad;
 
 constexpr const char* kNames[] = {"standard", "fireballs", "supers", "crossarts", "pandora", "assault",
-                                  "tags",     "throws",    "corner", "idle",      "taunt",   "mirror"};
-static_assert(std::size(kNames) == static_cast<std::size_t>(BotProfile::Mirror) + 1);
+                                  "tags",     "throws",    "corner", "idle",      "taunt",   "mirror", "motion"};
+static_assert(std::size(kNames) == static_cast<std::size_t>(BotProfile::Motion) + 1);
 
 // splitmix32-style finaliser: one seed gives each slot an unrelated, non-zero xorshift state.
 std::uint32_t Mixed(std::uint32_t x) {
@@ -25,6 +25,7 @@ constexpr std::uint64_t kScriptBeat = 120; // Pandora and Cross Assault: every t
 constexpr std::uint64_t kTagBeat = 60;     // tags: every second
 constexpr std::uint64_t kRawTagBeat = 300; // standard: a raw tag every five seconds
 constexpr std::uint64_t kTauntBeat = 60;   // taunt: every second
+constexpr std::uint64_t kMotionBeat = 180; // motion: one grounded special input every three seconds
 
 // The macros (Plan draws one of eight; the profiles bias the draw).
 enum Macro : int { kFireball, kDragonPunch, kHurricane, kSuperArt, kCharge, kThrow, kMash, kMash2, kCrossArt };
@@ -144,6 +145,10 @@ bool LabBot::Scripted(Slot& slot) {
 
 // BotPads' macros, its odds and its timing: each step held two frames, then 0..5 frames of rest.
 void LabBot::Plan(Slot& slot) {
+	if (profile_ == BotProfile::Motion) {
+		PlanMotion(slot);
+		return;
+	}
 	if (Scripted(slot)) return;
 	int macro = static_cast<int>(Draw(slot) % 8);
 	switch (profile_) {
@@ -160,6 +165,33 @@ void LabBot::Plan(Slot& slot) {
 		return Macro(slot, macro);
 	}
 	Macro(slot, macro);
+}
+
+// The motion profile: a fixed five-move cycle derived from frame_ alone (beat 0 at frame 0), no draw and no other
+// action. Each direction and the final button are held two frames; everything between the six-frame motion and the
+// next 180-frame beat is neutral. The forward direction follows the slot's native side (side 0 starts on the left,
+// forward right; side 1 the opposite).
+void LabBot::PlanMotion(Slot& slot) {
+	const std::uint64_t beat = frame_ / kMotionBeat;
+	const int offset = static_cast<int>(frame_ % kMotionBeat);
+	if (offset >= 6) {
+		const int remaining = static_cast<int>(kMotionBeat) - offset;
+		Push(slot, 0, remaining < static_cast<int>(kQueue) ? remaining : static_cast<int>(kQueue));
+		return;
+	}
+	const std::uint16_t f = slot.side == 0 ? kRight : kLeft;
+	const std::uint16_t b = static_cast<std::uint16_t>(f ^ (kLeft | kRight));
+	const std::uint16_t d = kDown;
+	auto steps = [&](std::initializer_list<int> list) {
+		for (const int step : list) Push(slot, static_cast<std::uint16_t>(step), 2);
+	};
+	switch (beat % 5) {
+	case 0: steps({d, d | f, f | kMP}); break; // QCF+MP
+	case 1: steps({f, d, d | f | kMP}); break; // DP+MP
+	case 2: steps({d, d | b, b | kMK}); break; // QCB+MK
+	case 3: steps({d, d | f, f | kMK}); break; // QCF+MK
+	default: steps({d, d | b, b | kMP}); break; // QCB+MP
+	}
 }
 
 std::uint16_t LabBot::Horizontal(Slot& slot, bool meterMove) {

@@ -3,7 +3,9 @@
 
 #include "game/MenuFlow.hxx"
 #include "game/GameString.hxx"
+#include "game/MenuPadHold.hxx"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -181,6 +183,66 @@ void NothingMovesWithoutTheHooks() {
 	for (std::size_t i = 0; i < 4 * 14; ++i) pads[i] = 0x4040;
 	MenuPadsUpdated(pads);
 	for (const std::uint32_t word : pads) CHECK_EQ(word, 0x4040u);
+	CHECK(!TakeStartPress());
+}
+
+// Pure fresh Start edge sampling: requires a connected pad (device >= 0) with Start in the pressed-this-frame word
+// only; ignores disconnected pads, held, released, key-repeat and other buttons.
+void FreshStartEdgeIgnoresDisconnectedHeldReleasedAndRepeat() {
+	CHECK(!FreshStartPressed(nullptr));
+	auto makePads = [] {
+		std::array<std::uint32_t, kMenuPads * kMenuPadEntryWords> buf{};
+		for (int pad = 0; pad < kMenuPads; ++pad)
+			buf[static_cast<std::size_t>(pad) * kMenuPadEntryWords + kMenuPadDeviceWord] = static_cast<std::uint32_t>(-1);
+		return buf;
+	};
+	auto entry = [](auto& buf, int pad) -> std::uint32_t* {
+		return buf.data() + static_cast<std::size_t>(pad) * kMenuPadEntryWords;
+	};
+
+	// Disconnected pads never fire, even with every Start word set.
+	{
+		auto pads = makePads();
+		for (int pad = 0; pad < kMenuPads; ++pad) {
+			entry(pads, pad)[kMenuPadHeldWord] = kMenuPadStartButton;
+			entry(pads, pad)[kMenuPadPressedWord] = kMenuPadStartButton;
+			entry(pads, pad)[kMenuPadReleasedWord] = kMenuPadStartButton;
+			entry(pads, pad)[kMenuPadRepeatWord] = kMenuPadStartButton;
+		}
+		CHECK(!FreshStartPressed(pads.data()));
+	}
+	// Connected pad: held, released, repeat and other pressed buttons do not count as a fresh Start press.
+	{
+		auto pads = makePads();
+		entry(pads, 0)[kMenuPadDeviceWord] = 0u;
+		entry(pads, 0)[kMenuPadHeldWord] = kMenuPadStartButton;
+		CHECK(!FreshStartPressed(pads.data()));
+		entry(pads, 0)[kMenuPadReleasedWord] = kMenuPadStartButton;
+		CHECK(!FreshStartPressed(pads.data()));
+		entry(pads, 0)[kMenuPadRepeatWord] = kMenuPadStartButton;
+		CHECK(!FreshStartPressed(pads.data()));
+		entry(pads, 0)[kMenuPadPressedWord] = ~kMenuPadStartButton;
+		CHECK(!FreshStartPressed(pads.data()));
+	}
+	// Each connected pad slot fires on a fresh Start press in word 2.
+	for (int pad = 0; pad < kMenuPads; ++pad) {
+		auto pads = makePads();
+		entry(pads, pad)[kMenuPadDeviceWord] = static_cast<std::uint32_t>(pad);
+		entry(pads, pad)[kMenuPadPressedWord] = kMenuPadStartButton;
+		CHECK(FreshStartPressed(pads.data()));
+	}
+	// Mixed pads: disconnected pressed + connected held/repeat stays false; adding a connected fresh press flips true.
+	{
+		auto pads = makePads();
+		entry(pads, 0)[kMenuPadPressedWord] = kMenuPadStartButton; // device == -1
+		entry(pads, 1)[kMenuPadDeviceWord] = 0u;
+		entry(pads, 1)[kMenuPadHeldWord] = kMenuPadStartButton;
+		entry(pads, 1)[kMenuPadRepeatWord] = kMenuPadStartButton;
+		CHECK(!FreshStartPressed(pads.data()));
+		entry(pads, 3)[kMenuPadDeviceWord] = 2u;
+		entry(pads, 3)[kMenuPadPressedWord] = 0x40u | kMenuPadStartButton;
+		CHECK(FreshStartPressed(pads.data()));
+	}
 }
 
 } // namespace
@@ -229,6 +291,7 @@ int main() {
 	AMainMenuEndsWhateverWasUnderWay();
 	GameStringsKeepLongNames();
 	NothingMovesWithoutTheHooks();
+	FreshStartEdgeIgnoresDisconnectedHeldReleasedAndRepeat();
 	std::puts("menu_flow_test: ok");
 	return 0;
 }

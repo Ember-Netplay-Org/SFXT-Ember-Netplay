@@ -11,45 +11,43 @@ DemoSkips::~DemoSkips()
 	if (s_owner == this) s_owner = nullptr;
 }
 
+template <DemoSkips::Check which>
+int __fastcall DemoSkips::Detour(void* self, void*)
+{
+	const DemoSkips& owner = *s_owner;
+	const int original = reinterpret_cast<CheckFn>(owner.original_[which])(self);
+	if (!owner.frame_.played) return original;
+	return (which == Intro || which == Floor) && owner.frame_.skipScene;
+}
+
+template <DemoSkips::Check which>
+void DemoSkips::Attach(HookSet& hooks, const void* image, const Code& code, const char* name)
+{
+	if (!code.Present()) return;
+	s_owner = this;
+	original_[which] = Resolve(code.va, image);
+	hooks.Attach(&original_[which], reinterpret_cast<void*>(&Detour<which>), name, code.prologue);
+}
+
 void DemoSkips::InstallInto(HookSet& hooks, const BattleAddresses& a, const void* image)
 {
 	assert(!s_owner && "DemoSkips: one owner per process");
-	if (!a.flow.introSkip.Present() && !a.flow.outroSkip.Present()) return;
-	s_owner = this;
-	if (a.flow.introSkip.Present()) {
-		intro_ = Resolve(a.flow.introSkip.va, image);
-		hooks.Attach(&intro_, reinterpret_cast<void*>(&IntroDetour), "flow.introSkip", a.flow.introSkip.prologue);
-	}
-	if (a.flow.outroSkip.Present()) {
-		outro_ = Resolve(a.flow.outroSkip.va, image);
-		hooks.Attach(&outro_, reinterpret_cast<void*>(&OutroDetour), "flow.outroSkip", a.flow.outroSkip.prologue);
-	}
+	Attach<Intro>(hooks, image, a.flow.introSkip, "flow.introSkip");
+	Attach<Floor>(hooks, image, a.flow.floorSkip, "flow.floorSkip");
+	Attach<RoundResult>(hooks, image, a.flow.roundResultSkip, "flow.roundResultSkip");
+	Attach<MatchResult>(hooks, image, a.flow.matchResultSkip, "flow.matchResultSkip");
+	Attach<Outro>(hooks, image, a.flow.outroSkip, "flow.outroSkip");
+	Attach<OutroStart>(hooks, image, a.flow.outroStart, "flow.outroStart");
 }
 
-DemoSkips::FrameScope::FrameScope(DemoSkips& skips, bool skipIntro) : skips_(skips), outside_(skips.frame_)
+DemoSkips::FrameScope::FrameScope(DemoSkips& skips, bool skipScene) : skips_(skips), outside_(skips.frame_)
 {
-	skips_.frame_ = Frame{true, skipIntro};
+	skips_.frame_ = Frame{true, skipScene};
 }
 
 DemoSkips::FrameScope::~FrameScope()
 {
 	skips_.frame_ = outside_;
-}
-
-// The game's own answer unless the frame's decision skips: a battle nothing decided keeps the game's own Start.
-int __fastcall DemoSkips::IntroDetour(void* self, void*)
-{
-	DemoSkips& owner = *s_owner;
-	const int original = reinterpret_cast<CheckFn>(owner.intro_)(self);
-	return owner.frame_.skipIntro ? 1 : original;
-}
-
-// Never one machine's LK on a frame GGPO plays; the game's own answer outside one.
-int __fastcall DemoSkips::OutroDetour(void* self, void*)
-{
-	DemoSkips& owner = *s_owner;
-	const int original = reinterpret_cast<CheckFn>(owner.outro_)(self);
-	return owner.frame_.played ? 0 : original;
 }
 
 } // namespace sfxt::game

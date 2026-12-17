@@ -2,8 +2,15 @@
 
 #include "WatcherStreams.hxx"
 
+#include "GgpoDisconnectTolerance.hxx"
+
 #include <cstdio>
 #include <map>
+
+// A spectator's link is given no less silence than a fighter's link
+// (GgpoDisconnectTolerance::TimeoutMs; SF4's fSystem checks the same).
+static_assert(sf4e::SpectatorPolicy::BehindToleranceMs >= sf4e::GgpoDisconnectTolerance::TimeoutMs,
+	"a spectator's link is given no less silence than a fighter's link");
 
 namespace sfxt::netplay {
 

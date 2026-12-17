@@ -97,7 +97,6 @@ SyncTestLab::SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLa
 	probe_.emplace(*game_, effects_, clock_, log_, options_.x1);
 	probe_->SetEffectTrace(&*effectTrace_);
 	if (!options_.trace.empty()) probe_->SetArenaWatch(&arenaWatch_);
-	probe_->SetGaugeFull(options_.gaugeFull);
 	game_->SetSignalWatch(&coverage_);
 	if (options_.dev.frameRecord) {
 		record_.emplace(*game_, dataDir_, options_.dev.frameRecord, options_.dev.frameDumps, log_);
@@ -143,10 +142,15 @@ void SyncTestLab::Begin(void* system) {
 	frame_ = fightFrames_ = 0;
 	nextDiscovery_ = 0;
 	winner_.reset();
-	// A bot per input slot: one a side, or two a side when the developer launch has two humans a side (SFXT_FORCE_PAIRS).
+	// Match the launch's lineup and simulation rules (including CoopTraining's practice gauge refill and 2-input
+	// neutral dummy), while keeping identity slot mapping (machine k is native director slot k).
 	const game::BattleLaunch* launch = game::LaunchedBattle();
-	sides_ = launch ? game::SidePlayersOf(launch->lineup) : game::SidePlayers::One;
-	bot_.emplace(options_.bot, BotSeed(), sides_, options_.botSlots);
+	lineup_ = launch && game::ValidLineup(launch->lineup) ? launch->lineup : game::Lineup::Singles;
+	const game::LineupSpec& spec = *game::SpecOf(lineup_);
+	const battle::GaugePolicy gauge =
+		options_.gaugeFull ? battle::GaugePolicy::Full : battle::GameBattle::GaugePolicyOf(lineup_);
+	game_->Configure(battle::DirectorSlots::Identity(), gauge);
+	bot_.emplace(options_.bot, BotSeed(), spec.sidePlayers, options_.botSlots);
 	control_[0] = control_[1] = 0xFFFFFFFFu;
 	WatchControl();
 	if (record_) {
@@ -158,9 +162,9 @@ void SyncTestLab::Begin(void* system) {
 	// Depth 0 is the reference run: every frame played and saved, none restored.
 	tester_.emplace(*probe_, netplay::SyncTester::Config{options_.distance, options_.scheduleSeed, options_.mispredict, 1, false, options_.inputsIgnoredToo});
 	if (tester_->FirstMismatch().verdict != netplay::SyncTester::Verdict::Clean) return Mismatch();
-	netplay::Logf(log_, "lab: battle %u bound (System %p): %s, battle seed %08x, bot seed %u, %d input slots", battles_, system,
+	netplay::Logf(log_, "lab: battle %u bound (System %p): %s, battle seed %08x, bot seed %u, %d input slots (%d seats, %s)", battles_, system,
 	              options_.distance ? "synctest" : "reference run", static_cast<unsigned>(BattleSeed()), static_cast<unsigned>(BotSeed()),
-	              bot_->Slots());
+	              spec.nativePlayers, spec.seats, spec.name);
 }
 
 // The time state (its stage group is {stage +0xA4, floor +0xA8, 0, floor-change gate +0xB0}).
@@ -225,16 +229,18 @@ int SyncTestLab::Frame() {
 	}
 	const auto start = std::chrono::steady_clock::now();
 	const std::int32_t clockBefore = View().SpawnClock();
-	const std::array<std::uint16_t, LabBot::kMaxSlots> pads = bot_->Next(TeamWatch::SlotForwards(View(), sides_));
+	const game::LineupSpec& spec = *game::SpecOf(lineup_);
+	const std::array<std::uint16_t, LabBot::kMaxSlots> pads = bot_->Next(TeamWatch::SlotForwards(View(), spec.sidePlayers));
 	netplay::FrameInputs inputs{};
-	inputs.machines = bot_->Slots(); // the lab's battle: slot k is machine k (DirectorSlots::Identity)
-	for (std::size_t slot = 0; slot < pads.size(); ++slot) inputs.machine[slot].pad[0] = pads[slot];
-	const bool fight = !probe_->InputsIgnored();
-	// SFXT_LAB_INTRO_SKIP: the players' asks, on the ignored frames of the intro (as a Start during a fight's intro would
-	// send them), by each slot's side. The skip lands on the first frame every slot's is in.
+	inputs.machines = spec.seats; // identity map: machine k is director slot k; unowned native slots stay neutral
 	for (int slot = 0; slot < inputs.machines; ++slot)
-		if (!fight && options_.introSkip.Asks(game::SideOfSlot(sides_, slot)))
-			inputs.machine[static_cast<std::size_t>(slot)].prompt |= netplay::kPromptSkipIntro;
+		inputs.machine[static_cast<std::size_t>(slot)].pad[0] = pads[static_cast<std::size_t>(slot)];
+	const bool fight = !probe_->InputsIgnored();
+	// Exercise the same scene handshake as the live match (IntroDemo and FloorChangeDemo), with Start scripted by side.
+	const auto scene = probe_->SkippableScene();
+	for (int slot = 0; slot < inputs.machines; ++slot)
+		inputs.machine[static_cast<std::size_t>(slot)].prompt =
+			netplay::SceneWord(scene, options_.introSkip.Asks(game::SideOfSlot(spec.sidePlayers, slot)));
 	if (!tester_->Step(inputs)) {
 		const int result = game_->LastUpdateResult();
 		Mismatch();

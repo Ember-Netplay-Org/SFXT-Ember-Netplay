@@ -54,12 +54,16 @@ struct SidecarLayer {
 	// After the game's part of each frame's shell view: what the bridge would send, stood in for (SFXT_DEV_CLASSES;
 	// src/ember/DevBridge). Null: the view as the runtime and the game made it.
 	void (*standInView)(sf4e::ui::ShellView& view) = nullptr;
+	// A lab harness can exercise the actual shell navigation without a physical pad.
+	unsigned (*menuPress)() = nullptr;
 };
 
 // DllMain, once: Ember's hooks (ExitProcess, Direct3DCreate9) into the port base's, which DllMain commits. `hookD3D9`
 // false (SFXT_OVERLAY=0) installs nothing of Ember (the game keeps its menu pads and its LIVE Battle item);
-// `presentHook` false (SFXT_PRESENT_HOOK=0) draws at the frame's end (game::D3D9Frames).
-void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook);
+// `presentHook` false (SFXT_PRESENT_HOOK=0) draws at the frame's end (game::D3D9Frames); `dataDir` is the sidecar's
+// data folder where sf4-net.exe writes sf4-net.log.
+void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook,
+                  std::wstring dataDir);
 // DllMain, once, after the hooks InstallEmber attached went in: the helper's process is asked for, on a thread of its
 // own that runs once DllMain returns, while the game boots. Nothing when InstallEmber installed nothing.
 void StartEmberHelper();

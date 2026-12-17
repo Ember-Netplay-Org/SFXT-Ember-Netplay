@@ -115,7 +115,7 @@ public:
 	int ReadPads(std::uint8_t* director) const;
 
 	// The vftables of the fake's classes.
-	Vtable fighter, match, time, inputOuter, inputDetail, sound, cockpit, fightScene, finishScene, system;
+	Vtable fighter, match, time, inputOuter, inputDetail, sound, cockpit, fightScene, finishScene, system, teamActor, teamStatus;
 
 	// The battle driver every update of the process goes to: onUpdate when set (a test's lab or session loop), else the
 	// game's own update.
@@ -185,7 +185,14 @@ public:
 	// The flow asks for the WIN screen, as the game's does once a match is over; and the Restart messages System vf10 has
 	// taken.
 	void AskForTheWin() { Request("MatchResultDemo"); }
+	void AskForTheIntro() { Request("IntroDemo"); }
+	void AskForTheFloorChange() { Request("FloorChangeDemo"); }
 	int RestartPosts() const { return static_cast<int>(system_.system.Get<std::uint32_t>(FakeSystem::kRestarts)); }
+
+	// Opt-in team actors carrying Cross Gauge status components (for gauge-refill tests; absent by default).
+	void AttachTeamGauges(std::int32_t cap);
+	std::int32_t TeamGauge(int team) const;
+	void SetTeamGauge(int team, std::int32_t value);
 
 	// GameBattle's log lines.
 	std::vector<std::string> log;
@@ -245,6 +252,17 @@ private:
 		FakeSfxt* owner = nullptr;
 		int history = 0;
 	} cockpit_;
+	struct TeamActor : FakeObject<0x60> {
+		static int __fastcall Record(TeamActor*, void*, MementoId*) { return 0; }
+		static int __fastcall Restore(TeamActor*, void*, MementoId*) { return 0; }
+	} teamActor_[2];
+	struct ComponentRef {
+		void* component = nullptr;
+		void* control = nullptr;
+	};
+	static_assert(sizeof(ComponentRef) == 8, "MSVC shared_ptr<Component> entry");
+	std::array<ComponentRef, 1> teamComponents_[2]{};
+	FakeObject<0x40> teamStatus_[2];
 
 	FakeEngine engine_;
 	SilentSound sound_;

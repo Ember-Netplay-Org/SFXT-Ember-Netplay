@@ -13,6 +13,7 @@
 #include "ember/SfxtRoomBuild.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtShell.hxx"
+#include "ember/SfxtSteam.hxx"
 #include "ember/SfxtTraining.hxx"
 #include "game/BattleAddresses.hxx"
 #include "game/MenuFlow.hxx"
@@ -301,13 +302,15 @@ public:
 	std::string Error() override { return settings::Error(); }
 };
 
-// No Steam (the community build has none), no custom content, no self-test.
+// Steam's local client account is only an optional continuity hint for public
+// rooms: not a verified identity or ownership, and never logged or sent raw.
 class SfxtServices final : public Services {
 public:
 	sf4e::SteamId LocalSteamId() override { return {}; }
 	bool SteamOverlayAvailable() override { return false; }
 	bool OpenSteamProfile(const sf4e::SteamId&) override { return false; }
 	std::vector<std::uint8_t> SteamSessionTicket() override { return {}; }
+	std::string SteamRoomKey(const std::string& bridgeId) override { return steam::CurrentRoomKey(bridgeId); }
 	void AnnounceAway(bool sound, int volumePercent, const char* what) override { sf4e::platform::AnnounceAway(overlay::GameWindow(), sound, volumePercent, what); }
 	sf4e::selection::InstalledContentPtr InstalledContent() override
 	{
@@ -336,6 +339,9 @@ Capabilities SfxtCapabilities()
 	// SFxT keeps the game's own resolution in a window over its monitor, where SF4 draws at the monitor's 16:9 size).
 	caps.settingsFeatures.borderless = true;
 	caps.spectators = true;
+	// A deciding game reports the result at the KO. Its WIN and outro can
+	// still occupy more than 1,500 confirmed frames of the spectator stream.
+	caps.spectatorOutroMs = 30000;
 	caps.training = true;
 	caps.trainingFeatures.inputHistory = true;
 	caps.trainingFeatures.classicInputs = true;

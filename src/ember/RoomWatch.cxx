@@ -40,7 +40,7 @@ std::optional<sfxt::netplay::Seat> FighterSeatFor(const Endpoints& endpoints, co
 	};
 	const auto& match = client._matchData;
 	const std::size_t slot = endpoints.localSlot;
-	const std::size_t fighters = match.Fighters(); // 2, or 4 at a table of pairs
+	const std::size_t fighters = match.Fighters();
 	bool ports = endpoints.participantCount >= fighters;
 	for (std::size_t p = 0; ports && p < fighters; ++p) ports = p == slot || endpoints.remotePorts[p];
 	if (!ports) {
@@ -70,13 +70,18 @@ std::optional<sfxt::netplay::Seat> FighterSeatFor(const Endpoints& endpoints, co
 
 } // namespace
 
-std::optional<sfxt::netplay::Seat> SeatFor(const Endpoints& endpoints, std::string* why) {
+std::optional<sfxt::netplay::Seat> SeatFor(const Endpoints& endpoints, sfxt::game::Lineup lineup, std::string* why) {
 	const auto& netplay = ember::RuntimeSession::netplay;
 	if (!netplay) {
 		*why = "no session client";
 		return std::nullopt;
 	}
 	const sf4e::SessionClient& client = netplay->client;
+	const sfxt::game::LineupSpec* spec = sfxt::game::SpecOf(lineup);
+	if (!spec || !spec->GrantFits(client._matchData.Fighters(), endpoints.participantCount, endpoints.localSlot)) {
+		*why = "the match grant does not fit the launch lineup";
+		return std::nullopt;
+	}
 	return endpoints.localSlot >= client._matchData.Fighters() ? WatcherSeatFor(endpoints, client, why) : FighterSeatFor(endpoints, client, why);
 }
 

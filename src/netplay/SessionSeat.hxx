@@ -39,9 +39,9 @@ struct GgpoLink {
 
 struct FighterSeat {
 	// This machine's GGPO player, in the room's seat order (the library's TableSeats): 0 P1 and 1 P2, then at a table of
-	// pairs 2 P1's partner and 3 P2's partner. Its side is player % 2.
+	// pairs 2 P1's partner and 3 P2's partner. The lineup determines the side, not the transport.
 	int player = 0;
-	int machines = kMinMachines; // the playing machines: 2, or 4 at a table of pairs
+	int machines = kMinMachines; // the playing machines: two to four
 	int inputDelay = 2;          // frames, 0 .. sf4e::InputDelayWireCeiling
 	std::uint16_t localPort = 0;
 	// Each other playing machine's endpoint, by GGPO player; this machine's and those from `machines` on unused.
@@ -51,9 +51,8 @@ struct FighterSeat {
 	std::vector<WatcherStreams::Watcher> watchers;
 	std::uint64_t watcherSyncDeadlineMs = sf4e::SpectatorPolicy::SyncDeadlineMs;
 
-	int Side() const { return player % 2; }
-	// The player across: the other side's player in this one's place (the leads face each other, so do the partners).
-	int Across() const { return player ^ 1; }
+	// A representative transport peer. In 2v1 the left partner faces the solo player too.
+	int Across() const { return (player ^ 1) < machines ? (player ^ 1) : 1; }
 };
 
 struct WatcherSeat {

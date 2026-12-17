@@ -41,13 +41,14 @@ int Holding(const std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>>& pad
 
 constexpr BotProfile kAll[] = {BotProfile::Standard, BotProfile::Fireballs, BotProfile::Supers, BotProfile::CrossArts,
                                BotProfile::Pandora,  BotProfile::Assault,   BotProfile::Tags,   BotProfile::Throws,
-                               BotProfile::Corner,   BotProfile::Idle,      BotProfile::Taunt,  BotProfile::Mirror};
+                               BotProfile::Corner,   BotProfile::Idle,      BotProfile::Taunt,  BotProfile::Mirror,
+                               BotProfile::Motion};
 
 void TheSameSeedPlaysTheSameBattle() {
 	for (const BotProfile profile : kAll) {
 		if (profile == BotProfile::Idle) continue;
 		CHECK(Play(profile, 7) == Play(profile, 7));
-		CHECK(Play(profile, 7) != Play(profile, 8));
+		if (profile != BotProfile::Motion) CHECK(Play(profile, 7) != Play(profile, 8));
 	}
 }
 
@@ -128,6 +129,50 @@ void FourSlotsPlayTwoASide() {
 	}
 	const auto corner = Play(BotProfile::Corner, 4, 6000, kPairs);
 	CHECK(Holding(corner, 2, pad::kRight) == 6000 && Holding(corner, 3, pad::kRight) == 6000);
+}
+
+std::uint16_t Turned(std::uint16_t word) {
+	const std::uint16_t sides = pad::kLeft | pad::kRight;
+	const std::uint16_t turned = word & sides;
+	return static_cast<std::uint16_t>((word & ~sides) |
+		(turned == pad::kLeft ? pad::kRight : turned == pad::kRight ? pad::kLeft : turned));
+}
+
+// The motion profile: a fixed five-move grounded cycle on a 180-frame beat, only the motion's directions and final
+// button held two frames each, otherwise neutral. Slot 0 faces right (side 0), slot 1 left (side 1); four-slot bots
+// have slots 0/1 identical and 2/3 the horizontal mirror. No draw, so the seed does not change it.
+void MotionPlaysTheGroundedMovesInCycle() {
+	constexpr int kBeat = 180;
+	const std::array<std::array<std::uint16_t, 3>, 5> moves{{
+		{pad::kDown, static_cast<std::uint16_t>(pad::kDown | pad::kRight), static_cast<std::uint16_t>(pad::kRight | pad::kMP)},
+		{pad::kRight, pad::kDown, static_cast<std::uint16_t>(pad::kDown | pad::kRight | pad::kMP)},
+		{pad::kDown, static_cast<std::uint16_t>(pad::kDown | pad::kLeft), static_cast<std::uint16_t>(pad::kLeft | pad::kMK)},
+		{pad::kDown, static_cast<std::uint16_t>(pad::kDown | pad::kRight), static_cast<std::uint16_t>(pad::kRight | pad::kMK)},
+		{pad::kDown, static_cast<std::uint16_t>(pad::kDown | pad::kLeft), static_cast<std::uint16_t>(pad::kLeft | pad::kMP)},
+	}};
+	auto expected = [&](int frame) -> std::uint16_t {
+		const int beat = frame % kBeat;
+		if (beat >= 6) return 0;
+		return moves[static_cast<std::size_t>((frame / kBeat) % 5)][static_cast<std::size_t>(beat / 2)];
+	};
+	constexpr int kFrames = 2 * 5 * kBeat; // two full cycles
+	const auto two = Play(BotProfile::Motion, 901, kFrames);
+	for (int f = 0; f < kFrames; ++f) {
+		const auto& p = two[static_cast<std::size_t>(f)];
+		CHECK_EQ(p[0], expected(f));
+		CHECK_EQ(p[1], Turned(expected(f)));
+		CHECK_EQ(p[2], std::uint16_t{0});
+		CHECK_EQ(p[3], std::uint16_t{0});
+	}
+	CHECK(Play(BotProfile::Motion, 901, kFrames) == Play(BotProfile::Motion, 902, kFrames));
+	const auto four = Play(BotProfile::Motion, 901, 5 * kBeat, kPairs);
+	for (const auto& p : four) {
+		CHECK_EQ(p[1], p[0]);
+		CHECK_EQ(p[3], p[2]);
+		CHECK_EQ(p[2], Turned(p[0]));
+		for (const std::uint16_t word : p)
+			CHECK((word & ~(pad::kDown | pad::kLeft | pad::kRight | pad::kMP | pad::kMK)) == 0);
+	}
 }
 
 void IdlePlaysNothing() {
@@ -257,6 +302,8 @@ void TheDevSwitchesReadAsDocumented() {
 	CHECK(d.presentProbe == 2 && d.soundLines);
 	CHECK(d.fault && d.fault->fault == sfxt::lab::DevFault::PureCall && d.fault->seconds == 5);
 	CHECK(d.desyncFrom == 600 && d.desyncPart.empty());
+	const sfxt::lab::DevSwitches motion = sfxt::lab::ReadDevSwitches(Env({{"SFXT_NETPLAY_BOT", "motion,901"}}), &why);
+	CHECK(motion.netplayBot && motion.netplayBot->profile == BotProfile::Motion && motion.netplayBot->seed == 901u);
 	const sfxt::lab::DevSwitches part = sfxt::lab::ReadDevSwitches(Env({{"SFXT_DEV_DESYNC", "900:E12 camera"}}), &why);
 	CHECK(why.empty() && part.desyncFrom == 900 && part.desyncPart == "E12 camera");
 	const sfxt::lab::DevSwitches noPart = sfxt::lab::ReadDevSwitches(Env({{"SFXT_DEV_DESYNC", "900:"}}), &why);
@@ -325,6 +372,7 @@ int main() {
 	IdlePlaysNothing();
 	MirrorPlaysTheTurnedPad();
 	FourSlotsPlayTwoASide();
+	MotionPlaysTheGroundedMovesInCycle();
 	EveryPadIsAButtonWord();
 	EachProfilePlaysWhatItIsFor();
 	OnlyPandoraAndCrossArtsPressThePairAfterADown();

@@ -97,7 +97,7 @@ void ReplayPlayback::Poll()
 	if (battle.Phase() == BattlePhase::Loaded && !current.started) {
 		current.started = true;
 		std::string why;
-		if (!battle.StartSession(current.seat, &why)) {
+		if (!battle.StartSession(current.seat, &why, sfxt::game::Lineup::Singles)) {
 			sfxt::Log("replay: %s: the session did not start: %s", current.name.c_str(), why.c_str());
 			battle.Leave(sfxt::game::LeaveReason::Aborted);
 		}

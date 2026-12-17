@@ -46,8 +46,16 @@ namespace facade = sf4e::NetplayFacade;
 namespace input = sf4e::input;
 using Snapshot = facade::RuntimeSnapshot;
 
-// SidecarLayer::standInView (UseStandInView): set once in DllMain, read by the game thread's frames.
+// Set once in DllMain, read by the game thread's frames. Both null in a player build.
 void (*s_standInView)(sf4e::ui::ShellView& view) = nullptr;
+unsigned (*s_menuPress)() = nullptr;
+
+constexpr unsigned kValidMenuPressMask =
+	sf4e::ui::MenuInput::Up | sf4e::ui::MenuInput::Down | sf4e::ui::MenuInput::Left | sf4e::ui::MenuInput::Right |
+	sf4e::ui::MenuInput::Select | sf4e::ui::MenuInput::Back | sf4e::ui::MenuInput::Start | sf4e::ui::MenuInput::Fighter |
+	sf4e::ui::MenuInput::Options | sf4e::ui::MenuInput::Chat | sf4e::ui::MenuInput::Leave | sf4e::ui::MenuInput::PrevTab |
+	sf4e::ui::MenuInput::NextTab | sf4e::ui::MenuInput::Describe;
+static_assert(kValidMenuPressMask == 0x3FFFu, "MenuInput::Button bits must stay in sync with DevLaunch::kMenuPressMask");
 
 // The pads between the game thread's pad update, which asks for opens and says where the game is, and the frame, which
 // answers them (OverlayPresentation.hxx). Both are the game thread here; the class keeps the order all the same.
@@ -263,7 +271,8 @@ overlay::OverlayUi::Shown Draw()
 		if (costumes::PlayerInEditor()) costumes::LeaveEditor();
 		else if (f10 != sf4e::ui::F10Owner::RoomTraining) presentation.Toggle("F10");
 	}
-	sf4e::ui::SetMenuInput({shell.navigation.Buttons(), ImGui::GetTime()});
+	const unsigned press = (presentation.Visible() && s_menuPress) ? (s_menuPress() & kValidMenuPressMask) : 0;
+	sf4e::ui::SetMenuInput({shell.navigation.Buttons() | press, ImGui::GetTime()});
 	// The runtime fills the sample only while the pad can drive the menu; a frame it did not fill leaves the prompts.
 	if (snapshot.menuController.deviceType >= 0)
 		sf4e::ui::SetMenuGlyphs(snapshot.menuController.deviceType, snapshot.menuController.menu, snapshot.promptBrand);
@@ -384,9 +393,10 @@ void AddShellPick(sf4e::commands::Ready& ready)
 	TheShell().game.AddPick(ready);
 }
 
-void UseStandInView(void (*change)(sf4e::ui::ShellView& view))
+void UseShellDevelopment(const SidecarLayer& layer)
 {
-	s_standInView = change;
+	s_standInView = layer.standInView;
+	s_menuPress = layer.menuPress;
 }
 
 overlay::OverlayUi ShellUi()

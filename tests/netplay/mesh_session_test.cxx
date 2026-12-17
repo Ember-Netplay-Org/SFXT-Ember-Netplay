@@ -1,17 +1,19 @@
 // RollbackSession between four machines in one process: a 2v2 of four humans (docs/design/EMBER_2V2.md stage 2). Each
 // case is one CTest test (tests/netplay/netplay.cmake), named by its argument:
 //
-//   config         a fighter's seat is two or four machines, each other player with an address, and no watchers at four.
+//   config         two to four machines, each other player with an address, and no watchers above two.
 //   delay0, delay2 2,100 frames through a full mesh of bad links (25 ms each way, 10 ms jitter, 1 datagram in 17 lost),
 //                  every machine at that delay: every confirmed checkpoint equal on all four, rollbacks on every
 //                  machine, none deeper than GGPO's window, no failure, no input handed to a frame that ignores it, and
 //                  the pacer's rift (the mean over the three others) read on each.
 //   disconnect     one machine cut off at frame 400: the other three warn, then fail as PeerLeft within 8.5 s.
 //   stagger        P2 cut off, P3 3 s later, P2 back at 5 s: P1's countdown then runs to P3's drop, not P2's.
+//   stalltap        P1's local HP tap refused at a four-machine prediction stall reaches all four histories once.
 
 #include "MeshLink.hxx"
 #include "MockBattle.hxx"
 #include "SessionPair.hxx"
+#include "netplay/PadButtons.hxx"
 
 #include <array>
 #include <cstdlib>
@@ -111,7 +113,12 @@ struct SessionMesh {
 		for (int i = 0; i < machines; ++i) {
 			const int p = (i + ticks) % machines;
 			RollbackSession& session = Session(p);
-			if (session.Frame() < frames) session.Step(ScriptedInput(p, session.Frame()));
+			if (session.Frame() < frames) {
+				auto input = ScriptedInput(p, session.Frame());
+				if (session.Frame() < MockBattle::kIntroFrames)
+					input.prompt |= SceneWord(Scene::Intro, p == machines - 1 && session.Frame() >= 5);
+				session.Step(input);
+			}
 			else session.Poll();
 		}
 		Poll();
@@ -153,27 +160,40 @@ struct SessionMesh {
 	}
 };
 
-void TakesTwoOrFourMachines()
+void TakesTwoToFourMachines()
 {
 	MockBattle game;
 	RollbackSession session(game);
 	FighterSeat seat;
 	std::string why;
-	for (const int machines : {1, 3, 5}) {
+	for (const int machines : {1, 5}) {
 		seat.machines = machines;
 		CHECK(!session.Start({seat, {}}, &why));
-		CHECK(why.find("(2, or 4 at a table of pairs)") != std::string::npos);
+		CHECK(why.find("(expected 2 to 4)") != std::string::npos);
 	}
 	seat.machines = 4;
 	seat.peers[1] = {"127.0.0.1", 7001};
 	CHECK(!session.Start({seat, {}}, &why)); // player 3 has no address
 	CHECK(why.find("player 3") != std::string::npos);
 	seat.peers[2] = {"127.0.0.1", 7002};
+	seat.machines = 3;
+	CHECK(!Refusal(seat));
+	seat.peers[0] = {"127.0.0.1", 7000};
+	for (int player = 0; player < 3; ++player) {
+		seat.player = player;
+		const auto link = LinkOf(seat);
+		CHECK(link && link->remote.port == (player == 1 ? 7000 : 7001));
+	}
+	seat.player = 0;
+	seat.machines = 4;
 	seat.peers[3] = {"127.0.0.1", 7003};
 	seat.watchers.push_back({1, "127.0.0.1", 7004});
 	CHECK(!session.Start({seat, {}}, &why));
 	CHECK(why.find("no watchers") != std::string::npos);
-	std::printf("config: a fighter's seat of two or four machines, no watchers at a table of pairs\n");
+	seat.machines = 3;
+	CHECK(!session.Start({seat, {}}, &why));
+	CHECK(why.find("no watchers") != std::string::npos);
+	std::printf("config: two to four machines, no watchers at a table of pairs\n");
 }
 
 // Four machines agree on every confirmed checkpoint through a mesh of bad links.
@@ -190,6 +210,7 @@ void PlaysInStep(int delay, int machines = kMachines, const Mesh::Shape& shape =
 	CHECK_EQ(reference.back().frame, kFrames);
 	for (int p = 0; p < machines; ++p) {
 		RollbackSession& session = mesh.Session(p);
+		CHECK_EQ(mesh.games[static_cast<std::size_t>(p)].IntroSkips().first, (mock & kInputsNeverIgnored) ? -1 : kPromptGateFrames);
 		const RollbackSession::Stats& s = session.GetStats();
 		const std::vector<Checkpoint>& mine = mesh.checkpoints[static_cast<std::size_t>(p)];
 		if (mine != reference) {
@@ -232,13 +253,14 @@ void PlaysInStep(int delay, int machines = kMachines, const Mesh::Shape& shape =
 		SecondsSince(started));
 }
 
-// One machine cut off: every other one warns, then fails as PeerLeft (a 2v2 ends for all four: EMBER_2V2.md 2.4).
-void LosesAPeer()
+// The last partner drops: all remaining machines fail as PeerLeft in both 2v2 and 2v1.
+void LosesAPeer(int machines)
 {
-	SessionMesh mesh(kBadLinks, 0);
+	SessionMesh mesh(kBadLinks, 0, machines);
 	mesh.Synchronize();
 	CHECK(mesh.RunTo(400, std::chrono::seconds(30)));
-	mesh.link.CutOff(3);
+	const int dropped = machines - 1;
+	mesh.link.CutOff(dropped);
 	const auto cut = Clock::now();
 	std::array<double, kMachines> failedAfter{-1, -1, -1, -1};
 	bool warned = false;
@@ -246,7 +268,7 @@ void LosesAPeer()
 		mesh.Tick(std::numeric_limits<int>::max());
 		warned = warned || mesh.Session(0).LinkState().warning;
 		bool allFailed = true;
-		for (int p = 0; p < 3; ++p) {
+		for (int p = 0; p < dropped; ++p) {
 			if (failedAfter[static_cast<std::size_t>(p)] < 0 && mesh.Session(p).Failed()) failedAfter[static_cast<std::size_t>(p)] = SecondsSince(cut);
 			allFailed = allFailed && failedAfter[static_cast<std::size_t>(p)] >= 0;
 		}
@@ -254,10 +276,10 @@ void LosesAPeer()
 		std::this_thread::sleep_for(kTickMs);
 	}
 	CHECK(warned);
-	for (int p = 0; p < 3; ++p) {
+	for (int p = 0; p < dropped; ++p) {
 		CHECK(failedAfter[static_cast<std::size_t>(p)] > 0 && failedAfter[static_cast<std::size_t>(p)] <= 8.5);
 		CHECK_EQ(mesh.Session(p).GetFailure(), Failure::PeerLeft);
-		std::printf("disconnect: P%d failed %.2f s after P4 was cut off (%.*s)\n", p + 1, failedAfter[static_cast<std::size_t>(p)],
+		std::printf("disconnect: P%d failed %.2f s after P%d was cut off (%.*s)\n", p + 1, failedAfter[static_cast<std::size_t>(p)], machines,
 			static_cast<int>(mesh.Session(p).FailureReason().size()), mesh.Session(p).FailureReason().data());
 	}
 }
@@ -292,6 +314,38 @@ void CountsToTheFirstDrop()
 	std::printf("stagger: P1's countdown %d ms at 6.5 s, P3 cut at 3 s\n", link.disconnectCountdownMs);
 }
 
+// Four-seat prediction stall: P1 reaches the real barrier while P2..P4 are held; a local HP tap refused at the barrier
+// is accepted once, with the same frame in all four InputHistories, the next frame stays the scripted input, and all
+// four checkpoints agree. The successful call after the stall submits neutral, so the HP can only be the latched tap.
+void TapDuringStallFourMachines()
+{
+	using Step = RollbackSession::StepResult;
+	SessionMesh mesh({0, 0, 0}, 0);
+	mesh.Synchronize();
+	CHECK(mesh.RunTo(60, std::chrono::seconds(10)) && mesh.Settle(60));
+	RollbackSession& p1 = mesh.Session(0);
+	while (p1.Step({}) == Step::Advanced) CHECK(p1.Frame() < 80);
+	const int stalled = p1.Frame();
+	CHECK(!mesh.games[0].InputsIgnored());
+	CHECK(p1.Step(SfxtInput{{kHp, 0}, 0}) == Step::PredictionStall);
+	CHECK(p1.Step({}) == Step::PredictionStall && p1.Frame() == stalled);
+	CHECK(mesh.RunTo(stalled, std::chrono::seconds(10)));
+	CHECK(mesh.Settle(stalled));
+	CHECK(p1.Step(SfxtInput{{0, 0}, 0}) == Step::Advanced); // neutral here: the HP must be the latched tap
+	CHECK(mesh.RunTo(stalled + 30, std::chrono::seconds(10)));
+	CHECK(mesh.Settle(stalled + 30));
+	for (int p = 0; p < kMachines; ++p) {
+		const InputHistory& history = mesh.Session(p).Inputs();
+		const FrameRecord* at = history.At(stalled);
+		CHECK(at != nullptr);
+		if (at) CHECK_EQ(at->inputs.machine[0].pad[0], kHp);
+		const FrameRecord* next = history.At(stalled + 1);
+		CHECK(next != nullptr);
+		if (next) CHECK_EQ(next->inputs.machine[0].pad[0], ScriptedInput(0, stalled + 1).pad[0]);
+		CHECK(mesh.checkpoints[static_cast<std::size_t>(p)] == mesh.checkpoints[0]);
+	}
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -302,13 +356,17 @@ int main(int argc, char** argv)
 	timeBeginPeriod(1);
 	ggpo_set_assert_handler(OnGgpoAssertion);
 	const char* which = argc == 2 ? argv[1] : "config";
-	if (!std::strcmp(which, "config")) TakesTwoOrFourMachines();
+	if (!std::strcmp(which, "config")) TakesTwoToFourMachines();
+	else if (!std::strcmp(which, "trio-delay0")) PlaysInStep(0, 3);
+	else if (!std::strcmp(which, "trio-delay2")) PlaysInStep(2, 3);
 	else if (!std::strcmp(which, "delay0")) PlaysInStep(0);
 	else if (!std::strcmp(which, "delay2")) PlaysInStep(2);
 	else if (!std::strcmp(which, "pair-delay0")) PlaysInStep(0, 2);            // a 1v1 through the same mesh
 	else if (!std::strcmp(which, "clean-delay0")) PlaysInStep(0, kMachines, {}); // four machines, no impairment
 	else if (!std::strcmp(which, "noignore-delay0")) PlaysInStep(0, kMachines, kBadLinks, kInputsNeverIgnored); // GGPO's ignored inputs unused
-	else if (!std::strcmp(which, "disconnect")) LosesAPeer();
+	else if (!std::strcmp(which, "disconnect")) LosesAPeer(kMachines);
+	else if (!std::strcmp(which, "trio-disconnect")) LosesAPeer(3);
+	else if (!std::strcmp(which, "stalltap")) TapDuringStallFourMachines();
 	else if (!std::strcmp(which, "stagger")) CountsToTheFirstDrop();
 	else CHECK(!"unknown case");
 	timeEndPeriod(1);

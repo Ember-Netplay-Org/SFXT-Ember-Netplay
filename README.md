@@ -1,22 +1,22 @@
 # SFxT Ember Netplay
 
-Rollback netplay for **Street Fighter X Tekken** (PC, 32-bit) on the Ember library, the library SF4 Ember and SFV Ember
-use. Current version: Beta 16 (1.0.0-beta.16). It carries on the numbering of the 1.0.0-beta builds before it (Beta 15
-and older) and replaces them; their rooms and this one's do not meet. A match is the game's own offline Versus started by the injected sidecar from
-the room's picks, with Ember's own GGPO rollback over the game's mementos; the game's native online mode is not used.
-Players use Ember's screens over the game (F10, or Start on a pad at the main menu): Online play, private rooms joined
-by invitation with tables, Arcade and King of the hill floors, Ember's picker with a picture of every costume, room
-and fight chat, Training with Ember's lab.
+Rollback netplay for **Street Fighter X Tekken** on Windows. This branch is for **Beta 26** testing.
+You need the community **Complete PC Fix v1.2**, not the Steam version. The game is not included.
 
-- **Supported game**: the community "Complete PC Fix" v1.2 only (not the Steam copy). Both peers run the same build.
-- **Crashes** are logged to `%APPDATA%\sfxt\sfxt.log` (access violations, pure virtual calls, a stuck game thread);
-  nothing is uploaded.
-- **Developer switches**: [docs/guides/DEV_SWITCHES.md](docs/guides/DEV_SWITCHES.md).
+[Download SFxT Ember](https://github.com/Ember-Netplay-Org/SFXT-Ember-Netplay/releases) and extract the zip
+to its own folder outside the game. Run `sfxt-ember-launcher.exe`. Everyone in a room needs the same version;
+older betas use separate rooms. Press F10 or Start at the main menu to open Ember.
 
-Beta builds come from this repository's Releases: extract the zip into its own folder and start
-`sfxt-ember-launcher.exe`. Player notes:
-[docs/PLAYER_README.txt](docs/PLAYER_README.txt) and [docs/BETA_NOTES.txt](docs/BETA_NOTES.txt). The older 1.0.0-beta
-builds are at [FRaccie/SFXT-Ember](https://github.com/FRaccie/SFXT-Ember).
+- Join a [public room](https://embernetplay.link/rooms?game=sfxt) or invite friends to a private one. Play 1v1,
+  team up for 2v2 Tag or Scramble, watch a 1v1 or train while you wait. Private Classic tables also offer
+  Tag 2v1 and co-op training against a stationary team.
+- Open **Home > Replays** to review a match, practise either side of a 1v1, build a playlist or export MP4s.
+  Matches shared on the [Replay Channel](https://sfxt-bridge.embernetplay.link/archive/) are public.
+- See the [player guide](docs/PLAYER_README.txt) and [release notes](docs/BETA_NOTES.txt) for setup and support.
+  Logs are in `%APPDATA%\sfxt`. You can turn off automatic crash and desync reports in Settings.
+
+Ember runs the game's offline Versus with GGPO rollback over the game's mementos, not the native online mode.
+See [developer switches](docs/guides/DEV_SWITCHES.md) for diagnostics.
 
 ## Layout
 
@@ -32,7 +32,7 @@ builds are at [FRaccie/SFXT-Ember](https://github.com/FRaccie/SFXT-Ember).
 | `cmake/`, `tests/` | Build modules and tests |
 | `scripts/` | `build.ps1`, `package.ps1`, the drop-in installer, the Linux installer, the patch tools |
 | `tools/` | Rollback and determinism test tools (see `tools/README.md`) |
-| `installer/` | Inno Setup script (not compiled for this beta) |
+| `installer/` | Inno Setup script (not part of the player zip) |
 
 ## Build
 
@@ -42,12 +42,11 @@ triplet, and builds for x86 only. Windows needs Visual Studio 2022+ (C++ workloa
 cross-compiles with clang-cl and runs the tests through Wine
 ([docs/guides/LAPTOP_BUILD.md](docs/guides/LAPTOP_BUILD.md)).
 
-The library is branch `sfxt/lib` of [Ember-Netplay-Org/SF4-Ember-Netplay](https://github.com/Ember-Netplay-Org/SF4-Ember-Netplay);
-Beta 16 is built against library commit `bff2daa63` (tag `sfxt-lib-0.1.0-beta.2`):
+Use the matching Ember library (`sfxt/lib`). Released betas pair `v1.0.0-beta.N` with `sfxt-lib-1.0.0-beta.N`.
+For an unreleased build, use the corresponding development checkout instead of a release tag.
 
 ```powershell
-git clone -b sfxt/lib https://github.com/Ember-Netplay-Org/SF4-Ember-Netplay ember-library
-git -C ember-library checkout sfxt-lib-0.1.0-beta.2
+git clone -b sfxt/lib https://github.com/Confetti3/SF4-Ember-Netplay ember-library
 scripts\build.ps1 -EmberRoot C:\path\to\ember-library -Vcpkg C:\path\to\vcpkg   # out\sfxt\SfxtLauncher.exe, SfxtSidecar.dll, SfxtPatch.exe, xlive.dll; then ctest
 ```
 
@@ -60,7 +59,7 @@ in `CMakeLists.txt`.
 An option next to the launcher for a portable folder: `SFTK.exe` started by itself starts Ember, as XLiveLessNess did.
 Ember's `xlive.dll` replaces XLiveLessNess's in the game folder, an `ember.ini` beside it names the Ember folder
 (`EmberDir=..\SFxT Ember`), and its `DllMain` points the exe's entry point at a stub that loads the sidecar before any
-game code (`src/xlive/dll/DropIn.hxx`). `Install-DropIn.ps1` (in the zip; `scripts/portable/`) checks the game exe, the
+game code (`src/xlive/dll/DropIn.hxx`). `scripts/portable/Install-DropIn.ps1` checks the game exe, the
 release and the patch data, then sets it up or removes it. Guide: [docs/guides/PORTABLE.md](docs/guides/PORTABLE.md).
 
 ## Credits

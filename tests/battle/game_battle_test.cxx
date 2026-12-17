@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "FakeSfxt.hxx"
+#include "game/battle/TeamGauge.hxx"
 #include "netplay/ConfirmedPrompts.hxx"
 #include "netplay/SyncTester.hxx"
 #include "test_support.hxx"
@@ -186,6 +187,25 @@ void AFrameSavedOutsideFightIsNeverLoaded() {
 }
 
 // R33/R34: inputs count only in a running round of Fight; a bound battle answers from the state it holds.
+void SkipOnlyTheRequestedDemo() {
+	using sfxt::netplay::Scene;
+	FakeSfxt b;
+	GameBattle& game = b.Game();
+	CHECK(game.SkippableScene() == Scene::None);
+	Bind(b);
+	CHECK(game.SkippableScene() == Scene::None); // Fight with no running round isn't itself an intro
+	b.AskForTheIntro();
+	Play(game, 0);
+	CHECK(game.SkippableScene() == Scene::Intro);
+	b.AskForTheFloorChange();
+	Play(game, 1);
+	CHECK(game.SkippableScene() == Scene::Floor);
+	b.AskForTheWin();
+	Play(game, 2);
+	CHECK(game.SkippableScene() == Scene::None);
+	game.Unbind();
+}
+
 void InputsAreIgnoredOutsideARunningRoundOfFight() {
 	FakeSfxt b;
 	GameBattle& game = b.Game();
@@ -459,6 +479,87 @@ void ANewBattleStartsWithNoPromptAndNoRestart() {
 	game.Unbind();
 }
 
+// CoopTraining and explicit full-gauge (SFXT_LAB_GAUGE=full) share GameBattle's gauge policy and refill Cross Gauge
+// only on playable (readsInputs) frames; identity mapping with 2 inputs keeps native slot 2 neutral.
+void CoopAndExplicitFullGaugeRefillOnlyOnPlayableFrames() {
+	using sfxt::battle::DirectorSlots;
+	using sfxt::battle::GaugePolicy;
+	using sfxt::game::Lineup;
+	using namespace sfxt::game::gauge;
+
+	CHECK(GameBattle::GaugePolicyOf(Lineup::CoopTraining) == GaugePolicy::Full);
+	for (const Lineup other : {Lineup::Singles, Lineup::Scramble, Lineup::Tag, Lineup::DuoVsSolo, static_cast<Lineup>(99)})
+		CHECK(GameBattle::GaugePolicyOf(other) == GaugePolicy::Standard);
+
+	{
+		FakeSfxt b;
+		b.AttachTeamGauges(3 * kBar);
+		GameBattle& game = b.Game();
+		Bind(b);
+		game.ConfigureLineup(Lineup::CoopTraining);
+		int frame = 0;
+		while (!b.RoundRunning()) {
+			CHECK(game.InputsIgnored());
+			Play(game, frame++);
+			CHECK_EQ(b.TeamGauge(0), 0);
+			CHECK_EQ(b.TeamGauge(1), 0);
+		}
+		CHECK(!game.InputsIgnored());
+		Play(game, frame++);
+		CHECK_EQ(b.TeamGauge(0), 3 * kBar);
+		CHECK_EQ(b.TeamGauge(1), 3 * kBar);
+		b.SetTeamGauge(0, 0);
+		b.SetTeamGauge(1, kBar);
+		Play(game, frame++);
+		CHECK_EQ(b.TeamGauge(0), 3 * kBar);
+		CHECK_EQ(b.TeamGauge(1), 3 * kBar);
+		while (b.RoundRunning()) Play(game, frame++);
+		CHECK(game.InputsIgnored());
+		b.SetTeamGauge(0, 0);
+		b.SetTeamGauge(1, 0);
+		Play(game, frame++);
+		CHECK_EQ(b.TeamGauge(0), 0);
+		CHECK_EQ(b.TeamGauge(1), 0);
+		game.Unbind();
+	}
+	{
+		FakeSfxt b;
+		b.AttachTeamGauges(3 * kBar);
+		GameBattle& game = b.Game();
+		Bind(b);
+		game.ConfigureLineup(Lineup::Singles);
+		int frame = 0;
+		while (!b.RoundRunning()) Play(game, frame++);
+		Play(game, frame++);
+		CHECK_EQ(b.TeamGauge(0), 0);
+		CHECK_EQ(b.TeamGauge(1), 0);
+		game.Unbind();
+	}
+	{
+		FakeSfxt b;
+		b.AttachTeamGauges(2 * kBar);
+		GameBattle& game = b.Game();
+		Bind(b);
+		game.Configure(DirectorSlots::Identity(), GaugePolicy::Full);
+		FrameInputs inputs;
+		inputs.machines = 2;
+		inputs.machine[0].pad[0] = 0x11;
+		inputs.machine[1].pad[0] = 0x22;
+		inputs.machine[2].pad[0] = 0x44; // stale slot 2 stays neutral dummy
+		const sfxt::game::SlotPads pads = game.PadsFor(inputs);
+		CHECK((pads.pad == std::array<std::uint16_t, 4>{0x11, 0x22, 0, 0}));
+		int frame = 0;
+		while (!b.RoundRunning()) {
+			Play(game, frame++);
+			CHECK_EQ(b.TeamGauge(0), 0);
+		}
+		Play(game, frame++);
+		CHECK_EQ(b.TeamGauge(0), 2 * kBar);
+		CHECK_EQ(b.TeamGauge(1), 2 * kBar);
+		game.Unbind();
+	}
+}
+
 } // namespace
 
 int main() {
@@ -466,6 +567,7 @@ int main() {
 	SparseReplayRewindsRespectHudHistory();
 	AFailedStepLatchesAndTheGameIsNeverCalledAgain();
 	AFrameSavedOutsideFightIsNeverLoaded();
+	SkipOnlyTheRequestedDemo();
 	InputsAreIgnoredOutsideARunningRoundOfFight();
 	TheResultIsTakenOnlyFromAConfirmedFrame();
 	TheSyncTestFindsNothingAtEveryDistance();
@@ -475,6 +577,7 @@ int main() {
 	TheRestartIsPostedFromTheWinOnce();
 	EachGameOfABattlePostsItsOwnRestart();
 	ANewBattleStartsWithNoPromptAndNoRestart();
+	CoopAndExplicitFullGaugeRefillOnlyOnPlayableFrames();
 	std::puts("game_battle_test: ok");
 	return 0;
 }

@@ -385,12 +385,11 @@ public:
 				keep(i, stub);
 				continue;
 			}
-			// A rollback brought back a stub that had been pushed out: its released sound is still that sound. Or a
-			// rollback took the stub away and a later one brought it back (the other side's input changed twice): the
-			// parked real sound is still that sound, so it goes on instead of starting again late.
-			auto back = FindPlayingOut(PlayingOut::Why::Released, [&](const Sound& r) { return Follows(r, stub); });
-			if (back == playingOut_.end())
-				back = FindPlayingOut(PlayingOut::Why::Parked, [&](const Sound& r) { return Follows(r, stub) && r.frame == stub.frame; });
+			// A rollback can bring back a pushed-out stub, or two corrections can erase a play then move it a
+			// frame later. The same serial and arguments identify the sound while it is still playing out; the
+			// corrected frame is not part of its identity. A stopped or expired sound is no longer in this list.
+			auto back = std::find_if(playingOut_.begin(), playingOut_.end(),
+			                         [&](const PlayingOut& p) { return Follows(p.sound, stub); });
 			if (back != playingOut_.end()) {
 				real_sounds_.push_back(back->sound);
 				playingOut_.erase(back);
@@ -509,9 +508,6 @@ public:
 	const std::vector<PlayingOut>& PlayingOutSounds() const { return playingOut_; }
 
 private:
-	template <class Match> std::vector<PlayingOut>::iterator FindPlayingOut(PlayingOut::Why why, Match match) {
-		return std::find_if(playingOut_.begin(), playingOut_.end(), [&](const PlayingOut& p) { return p.why == why && match(p.sound); });
-	}
 	// Stops every real sound that matches, wherever it is: started, parked or released. Every one: a rollback can leave a
 	// sound of a timeline it took back under the same stub handle as the live one.
 	template <class Match> void StopFollower(Match match) {

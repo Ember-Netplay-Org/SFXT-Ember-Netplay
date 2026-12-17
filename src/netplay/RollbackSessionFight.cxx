@@ -5,8 +5,10 @@
 // (predicted where another's has not come), and let GGPO's advance save the frame and roll back.
 
 #include "RollbackSession.hxx"
+#include "PadButtons.hxx"
 
 #include "GgpoDisconnectTolerance.hxx"
+#include "StallPresses.hxx"
 #include "WatcherStreams.hxx"
 #include "sf4e__RollbackDiagnostics.hxx"
 
@@ -111,6 +113,25 @@ protected:
 class RollbackSession::FighterRole final : public GgpoPlayRole {
 public:
 	FighterRole(RollbackSession& session, const FighterSeat& seat) : GgpoPlayRole(session), seat_(seat) {}
+
+	// Only a refused local submission can lose a tap. A prompt waiting for
+	// confirmed inputs already submitted its frame; it never comes here twice.
+	std::optional<StepResult> Begin(const SfxtInput& local) override
+	{
+		if (s_.game_.InputsIgnored()) {
+			presses_.Reset();
+			return GgpoPlayRole::Begin(local);
+		}
+		const std::uint32_t sampled = local.pad[0];
+		const std::uint32_t sent = presses_.Send(sampled);
+		SfxtInput input = local;
+		input.pad[0] = static_cast<std::uint16_t>(sent);
+		const auto stopped = GgpoPlayRole::Begin(input);
+		if (!stopped) presses_.Accepted(sampled, sent);
+		else if (*stopped == StepResult::PredictionStall) presses_.Refused(sampled);
+		else presses_.Reset();
+		return stopped;
+	}
 
 	const char* Open(GGPOSessionCallbacks& callbacks) override
 	{
@@ -282,6 +303,8 @@ private:
 	}
 
 	const FighterSeat seat_;
+	using Presses = sf4e::StallPressesFor<kAttackButtons>;
+	Presses presses_;
 	WatcherStreams watchers_; // P1's
 	int appliedDelay_ = -1;
 	// A fighter's link interrupted and not resumed: since when, and GGPO's time until it drops it.

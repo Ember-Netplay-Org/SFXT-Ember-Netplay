@@ -15,6 +15,7 @@
 // only ever holds a pointer to the session's SavePool entry for it.
 
 #include "CheckpointParts.hxx"
+#include "IntroSkipPrompt.hxx"
 #include "SfxtInput.hxx"
 
 #include <cstdint>
@@ -77,6 +78,8 @@ public:
 	// frame's prompts (the rematch decision) and intro-skip decision
 	// (IntroSkipPrompt.hxx).
 	virtual void Advance(const BattleFrame& frame, FramePass pass) = 0;
+	// The scene in the simulated state, also sampled after a rollback load.
+	virtual Scene SkippableScene() const { return Scene::None; }
 
 	// Whether the next frame ignores the players' inputs, read from the state
 	// it starts from (SFxT: every frame but a running round of Fight). GGPO is

@@ -4,8 +4,11 @@
 //
 //   watch   3,000 frames at delay 2 over the bad link: the watcher plays every frame P1 streamed, never loads, saves
 //           every frame, and its checkpoints are P1's, every one; its state at the end is the fighters'.
-//   drop    the watcher goes silent at frame 300: P1 drops it (its slot handed over once) and the fight goes on to frame
-//           3,000 in step, never held by it.
+//   drop    at a 60 Hz fight cadence the watcher goes silent at frame 300: P1 keeps it for SpectatorPolicy's 8 s of
+//           samples without gain, then drops it (its slot handed over once) and the fight goes on to frame 900 in
+//           step, never held by it.
+//   outage  the watcher goes silent for 150 frames (under 3 s) after frame 300 and returns to a stream P1 kept:
+//           nothing is dropped, it plays every frame, and its checkpoints are P1's.
 //   late    a watcher P1 adds never comes: P1 runs once the watchers' sync deadline (1 s here) is past, and drops it.
 //   keep    at frame 900 P1 keeps its session for the watcher and P2 leaves: P1 never fails (past GGPO's disconnect
 //           tolerance), its game is not called again, and the watcher plays to P1's last confirmed frame.
@@ -26,6 +29,9 @@ namespace {
 
 const ImpairedLink::Shape kBadLink = {25, 10, 17};
 constexpr std::size_t kWatcherSlot = 2;
+// A 60 Hz cadence for a real-time stream: GGPO's 1,023-frame pending-output window and SpectatorPolicy's 8 s of
+// samples assume the fight runs at about 60 frames a second.
+constexpr std::chrono::milliseconds kFightFrameMs{16};
 
 void __cdecl OnGgpoAssertion(const char* message)
 {
@@ -90,10 +96,11 @@ void SynchronizeAll(SessionPair& pair, Watcher& watcher)
 	pair.link.Arm();
 }
 
-// Ticks the fighters to `frames` every kTickMs, the watcher stepping beside them; `atFrame` runs once each tick with P1's
-// frame. False on a fighter's failure or past the deadline.
+// Ticks the fighters to `frames` every `frameMs` (kTickMs by default), the watcher stepping beside them; `atFrame` runs
+// once each tick with P1's frame. False on a fighter's failure or past the deadline.
 template <class AtFrame>
-bool RunAll(SessionPair& pair, Watcher& watcher, int frames, std::chrono::seconds limit, AtFrame atFrame)
+bool RunAll(SessionPair& pair, Watcher& watcher, int frames, std::chrono::seconds limit, AtFrame atFrame,
+            std::chrono::milliseconds frameMs = kTickMs)
 {
 	const auto deadline = Clock::now() + limit;
 	auto next = Clock::now();
@@ -103,7 +110,7 @@ bool RunAll(SessionPair& pair, Watcher& watcher, int frames, std::chrono::second
 			pair.link.Pump();
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
-		next += kTickMs;
+		next += frameMs;
 		pair.Tick(frames);
 		watcher.Tick();
 		atFrame(pair.sessions[0].Frame());
@@ -171,7 +178,9 @@ void WatchesInStep()
 
 void DropsASilentWatcher()
 {
-	constexpr int kFrames = 3000, kSilentFrom = 300;
+	// At kTickMs the fight runs four times faster than its stream, so GGPO's own 1,023-frame pending-output window
+	// would fill before SpectatorPolicy's 8 s of slow samples elapsed. Play at a 60 Hz cadence instead.
+	constexpr int kFrames = 900, kSilentFrom = 300;
 	Watcher watcher;
 	SessionPair pair(kBadLink, 2, 2, {watcher.AsP1Sees()});
 	watcher.Start(pair.link.PeerPort(0));
@@ -188,7 +197,7 @@ void DropsASilentWatcher()
 			dropped.push_back(slot);
 			droppedAfter = SecondsSince(silentAt);
 		}
-	}));
+	}, kFightFrameMs));
 	CHECK(pair.Settle(kFrames));
 	CHECK_EQ(dropped.size(), std::size_t{1});
 	CHECK_EQ(dropped.front(), kWatcherSlot);
@@ -196,8 +205,48 @@ void DropsASilentWatcher()
 	CHECK(!pair.sessions[0].Failed() && !pair.sessions[1].Failed());
 	CHECK(pair.checkpoints[0] == pair.checkpoints[1]);
 	CHECK_EQ(pair.checkpoints[0].size(), static_cast<std::size_t>(kFrames / sf4e::statehash::CheckpointInterval));
+	// The policy's samples count from RUNNING with SyncDeadlineMs of grace, so the watcher is kept through 8 s of
+	// silence without a gain; its first slow sample waits for the backlog to pass SlowFrames, and a drop is taken
+	// on the next tick.
+	CHECK(droppedAfter >= 8.0 && droppedAfter <= 10.0);
 	std::printf("drop: the silent watcher was dropped %.2f s after it went quiet; the fight played %d frames in step\n", droppedAfter,
 		pair.sessions[0].Frame());
+}
+
+void SurvivesABriefOutage()
+{
+	constexpr int kFrames = 900, kSilentFrom = 300, kSilentFrames = 150;
+	Watcher watcher;
+	SessionPair pair(kBadLink, 2, 2, {watcher.AsP1Sees()});
+	watcher.Start(pair.link.PeerPort(0));
+	SynchronizeAll(pair, watcher);
+	bool wentSilent = false;
+	std::vector<std::size_t> dropped;
+	CHECK(RunAll(pair, watcher, kFrames, std::chrono::seconds(45), [&](int frame) {
+		if (!wentSilent && frame >= kSilentFrom) {
+			wentSilent = true;
+			watcher.silent = true;
+		}
+		if (wentSilent && frame >= kSilentFrom + kSilentFrames) watcher.silent = false;
+		for (const std::size_t slot : pair.sessions[0].TakeDroppedWatchers()) dropped.push_back(slot);
+	}, kFightFrameMs));
+	CHECK(pair.Settle(kFrames));
+	CHECK(dropped.empty());
+	CHECK(!pair.sessions[0].Failed() && !pair.sessions[1].Failed());
+	CHECK_EQ(pair.sessions[0].ServedWatchers(), std::size_t{1});
+	CHECK(WatchTo(pair, watcher, kFrames));
+	CHECK(pair.sessions[0].TakeDroppedWatchers().empty());
+	const RollbackSession& w = watcher.session;
+	CHECK(!w.Failed());
+	CHECK_EQ(w.Frame(), kFrames);
+	CHECK_EQ(w.LastConfirmedFrame(), kFrames - 1);
+	CHECK_EQ(watcher.game.CallCount().loads, 0);
+	CHECK_EQ(watcher.game.CallCount().saves, kFrames + 1);
+	CHECK_EQ(watcher.game.CallCount().advances, kFrames);
+	CHECK_EQ(watcher.game.InputViolations(), 0);
+	CHECK_EQ(watcher.checkpoints.size(), static_cast<std::size_t>(kFrames / sf4e::statehash::CheckpointInterval));
+	CHECK(watcher.checkpoints == pair.checkpoints[0]);
+	Report("outage", watcher);
 }
 
 void RunsWithoutALateWatcher()
@@ -260,6 +309,7 @@ int main(int argc, char** argv)
 	const char* which = argc == 2 ? argv[1] : "watch";
 	if (!std::strcmp(which, "watch")) WatchesInStep();
 	else if (!std::strcmp(which, "drop")) DropsASilentWatcher();
+	else if (!std::strcmp(which, "outage")) SurvivesABriefOutage();
 	else if (!std::strcmp(which, "late")) RunsWithoutALateWatcher();
 	else if (!std::strcmp(which, "keep")) KeepsTheSessionForTheWatcher();
 	else CHECK(!"unknown case");

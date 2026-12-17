@@ -25,16 +25,17 @@
 //              Defense-set repro), with the fight's hits around it
 //   mirror     standard on side 0; each slot of side 1 plays its side 0 counterpart's pad with left and right swapped, so a mirror match (the same
 //              team on both sides) stays symmetric: trades, double KOs and drawn time-outs
+//   motion     only five grounded motions in a fixed cycle every 180 frames: QCF+MP, DP+MP, QCB+MK, QCF+MK, QCB+MP;
+//              each direction and the final button held two frames, otherwise neutral; forward follows the native slot
+//              side (side 0 starts on the left, forward right; side 1 the opposite), no draw and no other action
 // Every profile but `pandora` and `crossarts` presses MP+MK (the tag button pair, Pandora's buttons) only when the
 // last kNeutralBeforePair frames hold at most one press of down (neutral frames are queued first when needed), so the
 // game's command reader never sees down, down + MP+MK; Cross Assault's quarter circle back is one press of down.
 // The pad bits are the battle's (as BotPads): 1 up, 2 down, 4 and 8 the two horizontals (which one is forward depends on
 // the side: side 0 starts on the left; a caller that reads the game passes each side's forward to Next, and the meter
 // moves (Super Art, Cross Art, Cross Assault) then use it: a Cross Art input backwards is qcb qcb + MP+MK, a Cross
-// Assault; without it they take a random direction, as every other macro does), 0x10 / 0x20 / 0x400 light, medium, heavy punch, 0x40 / 0x80 / 0x800 light,
-// medium, heavy kick.
-//
-// Includes: the standard library and game/SidePlayers.hxx (a header of constants; no game access: unit-tested on its own).
+// Assault; without it they take a random direction, as every other macro does). Unlike the training editor, this bot
+// feeds the native pads directly, so the six attacks use the battle's bit assignments.
 
 #include <array>
 #include <cstddef>
@@ -43,10 +44,11 @@
 #include <string_view>
 
 #include "game/SidePlayers.hxx"
+#include "netplay/PadButtons.hxx"
 
 namespace sfxt::lab {
 
-enum class BotProfile : std::uint8_t { Standard, Fireballs, Supers, CrossArts, Pandora, Assault, Tags, Throws, Corner, Idle, Taunt, Mirror };
+enum class BotProfile : std::uint8_t { Standard, Fireballs, Supers, CrossArts, Pandora, Assault, Tags, Throws, Corner, Idle, Taunt, Mirror, Motion };
 // A bot as a switch names it: its profile and seed (SFXT_NETPLAY_BOT, lab/LabOptions).
 struct BotChoice {
 	BotProfile profile = BotProfile::Standard;
@@ -60,7 +62,8 @@ enum class Forward : std::uint8_t { Unknown, Right, Left };
 
 namespace pad {
 constexpr std::uint16_t kUp = 0x1, kDown = 0x2, kLeft = 0x4, kRight = 0x8;
-constexpr std::uint16_t kLP = 0x10, kMP = 0x20, kHP = 0x400, kLK = 0x40, kMK = 0x80, kHK = 0x800;
+constexpr auto kLP = netplay::kLp, kMP = netplay::kMp, kHP = netplay::kHp;
+constexpr auto kLK = netplay::kLk, kMK = netplay::kMk, kHK = netplay::kHk;
 constexpr std::uint16_t kTag = kMP | kMK;
 } // namespace pad
 
@@ -99,6 +102,7 @@ private:
 	static std::uint32_t Draw(Slot& slot); // xorshift32
 	std::uint16_t Step(Slot& slot);
 	void Plan(Slot& slot);
+	void PlanMotion(Slot& slot);
 	void Macro(Slot& slot, int macro);
 	// A random horizontal, or for a meter move the side's forward when known (the draw is made either way, so the
 	// stream of choices does not depend on what the caller knows).

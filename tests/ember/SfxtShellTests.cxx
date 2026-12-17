@@ -4,7 +4,9 @@
 // it fits) and the player's name as the rooms and the game's own screens get it.
 #include <doctest/doctest.h>
 
+#include "ember/EmberHost.hxx"
 #include "ember/PlayerName.hxx"
+#include "sfxt/DevLaunch.hxx"
 #include "ember/SfxtSettings.hxx"
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtPick.hxx"
@@ -410,4 +412,44 @@ TEST_CASE("xlive.dll reads the player's name as the sidecar's export copies it, 
 	CHECK(CopyPlayerName(shortName, sizeof shortName) == 3);
 	CHECK(std::string(shortName) == "pla");
 	CHECK(CopyPlayerName(nullptr, 0) == 0);
+}
+
+TEST_CASE("lab menu press flag requires SFXT_PRESS=1, validates MenuInput masks and defaults disabled")
+{
+	using sf4e::ui::MenuInput;
+	namespace dev = sfxt::devlaunch;
+
+	CHECK(SidecarLayer{}.menuPress == nullptr);
+	CHECK(dev::PressSwitchEnabled("1"));
+	CHECK_FALSE(dev::PressSwitchEnabled(nullptr));
+	CHECK_FALSE(dev::PressSwitchEnabled(""));
+	CHECK_FALSE(dev::PressSwitchEnabled("0"));
+	CHECK_FALSE(dev::PressSwitchEnabled("2"));
+	CHECK_FALSE(dev::PressSwitchEnabled("true"));
+
+	constexpr unsigned kAllMenuBits = MenuInput::Up | MenuInput::Down | MenuInput::Left | MenuInput::Right |
+		MenuInput::Select | MenuInput::Back | MenuInput::Start | MenuInput::Fighter | MenuInput::Options |
+		MenuInput::Chat | MenuInput::Leave | MenuInput::PrevTab | MenuInput::NextTab | MenuInput::Describe;
+	CHECK(dev::kMenuPressMask == kAllMenuBits);
+
+	CHECK(dev::ParseMenuPressMask("8") == static_cast<unsigned>(MenuInput::Right));
+	CHECK(dev::ParseMenuPressMask("10") == static_cast<unsigned>(MenuInput::Select));
+	CHECK(dev::ParseMenuPressMask("20") == static_cast<unsigned>(MenuInput::Back));
+	CHECK(dev::ParseMenuPressMask("  0x20\r\n") == static_cast<unsigned>(MenuInput::Back));
+	CHECK(dev::ParseMenuPressMask("0X18") == static_cast<unsigned>(MenuInput::Right | MenuInput::Select));
+	CHECK(dev::ParseMenuPressMask("3fff") == dev::kMenuPressMask);
+
+	CHECK_FALSE(dev::ParseMenuPressMask("").has_value());
+	CHECK_FALSE(dev::ParseMenuPressMask("   ").has_value());
+	CHECK_FALSE(dev::ParseMenuPressMask("0").has_value());
+	CHECK_FALSE(dev::ParseMenuPressMask("0x").has_value());
+	CHECK_FALSE(dev::ParseMenuPressMask("-10").has_value());
+	CHECK_FALSE(dev::ParseMenuPressMask("10xyz").has_value());
+	CHECK_FALSE(dev::ParseMenuPressMask("4000").has_value());
+	CHECK_FALSE(dev::ParseMenuPressMask("10000").has_value());
+	CHECK_FALSE(dev::ParseMenuPressMask("100000000").has_value());
+
+	CHECK(dev::ParseHexMask("0") == 0u);
+	CHECK(dev::ParseHexMask("0x4000\n") == 0x4000u);
+	CHECK_FALSE(dev::ParseHexMask("4000 junk").has_value());
 }

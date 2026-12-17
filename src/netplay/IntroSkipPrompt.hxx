@@ -1,16 +1,8 @@
 #pragma once
 
-// The intro's skip as netplay carries and decides it (game/battle/DemoSkips answers the game's own intro skip check
-// from the frame's decision; docs/design/EMBER_ROLLBACK_CORE.md section 4.6). Ember's battles mask Start on every pad
-// (a pause on one machine alone desynchronises netplay), so this machine's player's ask travels in its frame input's
-// prompt word instead of the pad, and the intro skips only when every player asked.
-//
-// The ask is sticky: from the frame the player pressed Start until the first fight frame, every prompt carries
-// kPromptSkipIntro. The intro's frames are ones the battle ignores, where a prompt word may be a stale guess of GGPO's;
-// the decision is still the same on every machine because it needs every machine's ask, is made on gate frames only, and a
-// gate carrying this machine's ask plays on confirmed inputs only (netplay/ConfirmedPrompts.hxx).
-//
-// The ask, bit 0 of the prompt word, stays clear of the library's rematch prompt bits (0x20000000, 0x40000000).
+// The local Start edge is a request, never a local jump. Everyone sends which
+// scene they can skip, so even a player who never presses waits for the real
+// words on the deciding frame (ConfirmedPrompts.hxx). No votes during play.
 
 #include "SfxtInput.hxx"
 
@@ -18,14 +10,44 @@
 
 namespace sfxt::netplay {
 
-constexpr std::uint32_t kPromptSkipIntro = 1u << 0;
+enum class Scene : std::uint32_t { None = 0, Intro = 1u << 1, Floor = 1u << 2 };
+constexpr std::uint32_t kSceneBits = static_cast<std::uint32_t>(Scene::Intro) | static_cast<std::uint32_t>(Scene::Floor);
+constexpr std::uint32_t kStartRequest = 1u;
 
-// Whether every playing machine's player asked for the intro's skip: the decision the frame plays with.
-constexpr bool IntroSkipDecision(const FrameInputs& inputs)
+constexpr std::uint32_t SceneWord(Scene scene, bool pressed)
 {
-	for (const SfxtInput& machine : Playing(inputs))
-		if (!(machine.prompt & kPromptSkipIntro)) return false;
-	return true;
+	return scene == Scene::None ? 0u : static_cast<std::uint32_t>(scene) | (pressed ? kStartRequest : 0u);
+}
+
+// Keep a short tap through stalls and input delay. Leaving the scene (including
+// going back to the fight) retires it, even if Start is still held.
+class SceneRequest {
+public:
+	Scene Current() const { return scene_; }
+	std::uint32_t Sample(Scene scene, bool pressed) {
+		if (scene != scene_) requested_ = false;
+		scene_ = scene;
+		requested_ = scene != Scene::None && (requested_ || pressed);
+		return SceneWord(scene, requested_);
+	}
+private:
+	Scene scene_ = Scene::None;
+	bool requested_ = false;
+};
+
+// A single player can skip. All machines must be in the same scene, not all
+// pressing Start. With any scene word missing, even a stale positive guess
+// for the other players cannot decide a skip on that machine.
+constexpr Scene RequestedSkip(const FrameInputs& inputs)
+{
+	const auto scene = static_cast<Scene>(inputs.machine[0].prompt & kSceneBits);
+	if (scene != Scene::Intro && scene != Scene::Floor) return Scene::None;
+	bool pressed = false;
+	for (const auto& machine : Playing(inputs)) {
+		if ((machine.prompt & kSceneBits) != static_cast<std::uint32_t>(scene)) return Scene::None;
+		pressed |= (machine.prompt & kStartRequest) != 0;
+	}
+	return pressed ? scene : Scene::None;
 }
 
 } // namespace sfxt::netplay

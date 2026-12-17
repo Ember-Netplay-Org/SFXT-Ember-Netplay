@@ -415,11 +415,11 @@ Proof (laptop, Proton, 2026-12-11; RYU/GUL v KEN/DSM on UWZ in the lab):
   RoomDefaultsTeams, CreateTeams/CreateTeamsOn, SettingsStore, PlayerPreferencesLoad, Localization pass; PrivateGames
   fails as it did before this branch (KB, Beta 20).
 
-**2v1 (Stealphie's question): not built.** The game makes it with create-request team mode 0 and devices {0,0,1,2}
-(three player records: one human plays side 0's whole team, two humans side 1's one fighter each). Ember would need a
-third lineup and launch shape, a table seating three (one partner seat empty) with its own Ready and pair rule, a
-three-machine GGPO session and director map (the core takes 2 to 4), the solo picking a whole team while the pair picks
-one fighter each, and the table card and words for it.
+**Private Classic layouts (Beta 26 testing).** The native three-record shape first measured with the solo on the left
+is mirrored: devices `{0,1,2,2}` let the right player drive both fighters. Tag 2v1 maps room seats 0,1,2 to director
+slots 0,2,1. Co-op training maps both peers to slots 0,1 on the left, leaving slot 2 neutral without adding a GGPO
+peer. The drill refills the gauge on live and replayed input frames but retains Versus time limits and knockouts.
+The shared table rules keep these layouts private and unranked. Neither records a replay or accepts spectators.
 
 ## 10. Not done (end of this pass)
 

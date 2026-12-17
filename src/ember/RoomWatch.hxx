@@ -27,7 +27,7 @@ using Endpoints = sf4e::NetplayFacade::RuntimeMatchEndpoints;
 // sitting this game out rather than holding the fighters, as SF4's StartRuntimeGgpo has it), or a watcher's (P1's stream,
 // and the fighters' delay for its HUD). Each link reaches its far end through the room's. Nothing, *why saying why, when
 // this copy cannot take its seat; a watcher P1 left out (its link did not come up before the start) watches the next game.
-std::optional<sfxt::netplay::Seat> SeatFor(const Endpoints& endpoints, std::string* why);
+std::optional<sfxt::netplay::Seat> SeatFor(const Endpoints& endpoints, sfxt::game::Lineup lineup, std::string* why);
 
 // Each tick on P1, while its session lives: the links of the watchers it dropped or lost are ended, so each one's copy
 // gives up at once (SF4's EndRuntimeSpectatorStream).

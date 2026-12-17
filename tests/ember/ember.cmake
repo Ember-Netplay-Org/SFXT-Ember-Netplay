@@ -8,7 +8,7 @@ sfxt_add_unit_test(NAME SfxtPick LABELS unit SOURCES SfxtPickTests.cxx SfxtGemsT
 # shell's library (the runtime's own seams with it) and the sidecar's log stand-in (log_stub.cxx), but runs no game.
 sfxt_add_unit_test(NAME SfxtShell LABELS unit
     SOURCES SfxtShellTests.cxx SfxtGemTextTests.cxx SfxtGameTextTests.cxx SfxtBackdropTests.cxx SfxtDesyncReportTests.cxx
-        SfxtReplaysTests.cxx doctest_main.cxx
+        SfxtReplaysTests.cxx SfxtSteamTests.cxx doctest_main.cxx
         "${SFXT_TESTS_DIR}/sidecar/log_stub.cxx"
     LIBS sfxt_ember doctest::doctest STD 20 TIMEOUT 30)
 # The account service the build names (cmake/sfxt_70_ember_shell.cmake), which the identity test expects.

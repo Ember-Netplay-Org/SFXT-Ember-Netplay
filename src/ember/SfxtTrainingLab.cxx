@@ -3,6 +3,7 @@
 
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtTraining.hxx"
+#include "netplay/PadButtons.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include "training/LabCore.hxx"
@@ -24,11 +25,11 @@ using training::Mode;
 // SFxT's pad word and the lab's: the same bits (directions 1 to 8, LP 0x10, MP 0x20, LK 0x40, MK 0x80, HK 0x800) but
 // HP, which is SFxT's 0x200 and the lab's 0x400 (training::FightButtons): the two swapped, every other bit kept, so no
 // bit is lost either way (SFV's word is laid out alike: SfvLabInput.hxx).
-constexpr unsigned kSfxtHp = 0x200, kLabHp = 0x400;
+constexpr unsigned kLabHp = 0x400;
 constexpr unsigned SwapHp(unsigned word) {
-	return (word & ~(kSfxtHp | kLabHp)) | ((word & kSfxtHp) ? kLabHp : 0) | ((word & kLabHp) ? kSfxtHp : 0);
+	return (word & ~(sfxt::netplay::kHp | kLabHp)) | ((word & sfxt::netplay::kHp) ? kLabHp : 0) | ((word & kLabHp) ? sfxt::netplay::kHp : 0);
 }
-static_assert(SwapHp(SwapHp(0xFFFF)) == 0xFFFF && SwapHp(0x200) == 0x400, "HP's bit swaps both ways");
+static_assert(SwapHp(SwapHp(0xFFFF)) == 0xFFFF && SwapHp(sfxt::netplay::kHp) == kLabHp, "HP's bit swaps both ways");
 // The player's Start and Select stay theirs while the lab writes their word: the pause menu, Training's own reset.
 constexpr unsigned kMenuButtons = 0x4000 | 0x8000;
 

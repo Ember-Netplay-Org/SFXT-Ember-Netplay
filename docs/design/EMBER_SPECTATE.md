@@ -84,9 +84,10 @@ table (`RoomWatch::NoteStreamLoss` tells the runtime, which leaves the game); af
 `caps.spectators = true`; the library gates them on it (`ShellView::canWatch`, `RoomControls`, and the room's Watch/Queue
 actions). Without it the room offers neither, and a game this PC would only watch is sat out at once (`SitOutUnwatchableGame`).
 
-The dev harness (`src/ember/DevRoom.cxx`, `SFXT_DEV_ROOM=watcher`, `docs/guides/DEV_SWITCHES.md`) joins as a third copy: once
-table 1 plays a game it sends Queue (seat -1), or Watch with `SFXT_DEV_WATCH=watch`, until the room shows it in that place,
-then waits for the rotation to seat it.
+The dev harness (`src/ember/DevRoom.cxx`, `SFXT_DEV_ROOM=watcher`, `docs/guides/DEV_SWITCHES.md`) joins as a third copy.
+It queues at table 1 during play (seat -1). With `SFXT_DEV_WATCH=watch` it asks to watch as soon as both seats are taken
+instead. A late Watch reserves the next game: the harness waits for that game to start before tracking its end, then
+queues for the rotation.
 
 ## Drain after the result
 
@@ -96,6 +97,12 @@ control plane is intact, sets the drain (`SetDrainingSpectators(true)`, with a 1
 session draining (`RollbackSession::DrainWatchers`, the session's `Draining` life: its game is no longer called, its
 callbacks touch nothing, and the other fighter leaving is expected). With no watcher left the session closes at once (`ReleaseWatchers`). A watcher plays out its
 backlog after P1's link closes.
+
+The room can commit a deciding game's result at the knockout, while all three copies are still playing out the
+WIN and outro. This has taken over 1,500 frames at 60 Hz. `SfxtCapabilities` reserves up to 30 seconds for these
+scenes on top of the spectator's 15-second close bound. The deadline is set once per finished generation, not
+renewed by incoming frames. A closed and drained stream still retires immediately. This does not change P1's
+10-second hold after the battle, initial synchronization, or when the fighters can leave.
 
 ## Retiring a kept session
 

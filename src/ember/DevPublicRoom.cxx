@@ -49,38 +49,50 @@ DevPublicRoom::Step DevPublicRoom::Tick(const sf4e::NetplayFacade::RuntimeSnapsh
 	const auto& identity = now.identity;
 	const auto next = [this](Phase phase) {
 		phase_ = phase;
+		ticket_ = 0;
 		timer_.Restart();
 	};
 	const unsigned limit = phase_ == Phase::Ask && goal_ == Goal::Find ? kListedSeconds : kStepSeconds;
 	if (timer_.Late(limit))
 		return Stop("nothing in " + std::to_string(limit) + " s (" +
 			(!now.identityRefusal.empty() ? now.identityRefusal : !identity.failure.empty() ? identity.failure : now.publicRooms.failure) + ")");
-	const bool answered = ticket_ && now.identityTicket == ticket_;
+	const bool answered = ticket_ && now.identityTicket == ticket_ && now.identityRequest && identity.requestId == now.identityRequest;
+	if (answered && !identity.ok) return Stop(identity.op + " failed: " + identity.failure);
 	switch (phase_) {
 	case Phase::EmberId:
 		if (identity.state == "ready" && !identity.emberId.empty()) {
-			sfxt::Log("dev public room: Ember ID %s", identity.emberId.c_str());
-			next(sf4e::netplay::OwnService(identity) ? Phase::Ask : Phase::Inspect);
+			sfxt::Log("dev public room: Ember ID ready");
+			next(Phase::Services);
 		} else if (timer_.Every(5)) {
 			AskIdentity(identity.state == "disabled" ? IdentityOp::Enable : IdentityOp::Status, {});
 		}
 		break;
+	case Phase::Services:
+		// Only bridge_list refreshes the snapshot's trusted services, including after an approval.
+		if (!answered) {
+			if (timer_.Every(10)) AskIdentity(IdentityOp::BridgeList, {});
+		} else if (sf4e::netplay::OwnService(identity)) {
+			sfxt::Log("dev public room: own service trusted");
+			next(Phase::Ask);
+		} else if (bridge_.empty()) {
+			next(Phase::Inspect);
+		} else {
+			return Stop("the approved service is absent from the trusted list");
+		}
+		break;
 	case Phase::Inspect:
-		if (answered && identity.inspected.origin == sf4e::netplay::OwnServiceOrigin && !identity.inspected.id.empty()) {
+		if (answered) {
+			if (identity.inspected.origin != sf4e::netplay::OwnServiceOrigin || identity.inspected.id.empty())
+				return Stop("the service did not identify itself at the requested origin");
 			bridge_ = identity.inspected.id;
 			next(Phase::Approve);
-		} else if (answered && !identity.ok) {
-			return Stop("the service " + std::string(sf4e::netplay::OwnServiceOrigin) + " was not found: " + identity.failure);
 		} else if (timer_.Every(10)) {
 			AskIdentity(IdentityOp::BridgeInspect, {});
 		}
 		break;
 	case Phase::Approve:
-		if (const auto* own = sf4e::netplay::OwnService(identity)) {
-			sfxt::Log("dev public room: trusted %s (%s)", own->origin.c_str(), own->id.c_str());
-			next(Phase::Ask);
-		} else if (answered && !identity.ok) {
-			return Stop("the service was not trusted: " + identity.failure);
+		if (answered) {
+			next(Phase::Services);
 		} else if (timer_.Every(10)) {
 			AskIdentity(IdentityOp::BridgeApprove, bridge_);
 		}
@@ -97,6 +109,7 @@ DevPublicRoom::Step DevPublicRoom::Tick(const sf4e::NetplayFacade::RuntimeSnapsh
 			request.op = Command::Op::RoomCreate;
 			request.roomName = "SFxT dev room";
 			request.capacity = 8;
+			request.ownDelay = now.preferences.roomDelayPolicy == sf4e::room::DelayPolicy::Own;
 		} else {
 			const auto& rooms = now.publicRooms;
 			if (rooms.bridge != bridge_ || rooms.rooms.empty()) {

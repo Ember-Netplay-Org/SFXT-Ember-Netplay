@@ -44,6 +44,12 @@ msgstr "The host's game does not match yours. Both players need the same SFxT Em
 msgid "home.offline_detail"
 msgstr "Versus, Arcade and the game's other offline modes."
 
+msgid "room.training.detail"
+msgstr "Practise without leaving the room. Press Start in Training for Button Configuration. F10 returns to the room."
+
+msgid "room.training.unavailable"
+msgstr "To practise or change buttons, leave your seat or wait at an empty table before you ready up."
+
 msgid "selection.ultra_combo"
 msgstr "Partner"
 
@@ -94,6 +100,24 @@ msgstr "Save partner"
 
 msgid "points.account_label"
 msgstr "AP"
+
+msgid "identity.state.disabled_detail"
+msgstr "Your player name and team are your profile. Create an Ember ID on this PC to use public rooms, or restore your existing ID from a backup."
+
+msgid "public.setup_detail"
+msgstr "Create a local Ember ID if needed and trust SFxT Ember's room service (sfxt-bridge.embernetplay.link). If you already have a backup, restore it under Ember ID first."
+
+msgid "public.setup_body"
+msgstr "Set up your Ember ID to see rooms. Join with Steam running and signed in, or with Discord linked."
+
+msgid "public.other_builds"
+msgstr "Rooms are open, but none match your setup. Check the host's Ember version, Community Fix v1.2 files and voice language."
+
+msgid "public.failure.steam_required"
+msgstr "Open Steam, make sure you’re signed in, then try again. You don’t need to own SFxT on Steam."
+
+msgid "public.failure.account_required"
+msgstr "Open Steam and make sure you’re signed in, or connect Discord in Settings > Online > Discord. You don’t need to own SFxT on Steam."
 
 msgid "launcher.update_failed"
 msgstr "The update could not be installed. Close the game and the launcher before retrying. See %TEMP%\\sfxt-ember-update.log; the replaced files are kept in .ember-update-backups."

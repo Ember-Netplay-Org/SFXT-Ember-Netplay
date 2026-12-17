@@ -1,5 +1,8 @@
 #include "FakeSfxt.hxx"
 
+#include "game/battle/ActorComponents.hxx"
+#include "game/battle/TeamGauge.hxx"
+
 #include <algorithm>
 #include <cstdlib>
 
@@ -87,6 +90,10 @@ FakeProcess::FakeProcess() : driver_(std::make_unique<Driver>()) {
 	// The fake System's vftable: vf9 finished and vf10 the SystemMessage post, the two slots the game side calls.
 	system = vtables_.Add({nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
 	                       reinterpret_cast<const void*>(&FakeSystem::Finished), reinterpret_cast<const void*>(&FakeSystem::Post)});
+	teamActor = vtables_.Add({nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+	                          reinterpret_cast<const void*>(&FakeSfxt::TeamActor::Record),
+	                          reinterpret_cast<const void*>(&FakeSfxt::TeamActor::Restore)});
+	teamStatus = vtables_.Add({nullptr});
 	a_.input.director = inputOuter;
 	a_.input.detailDirector = inputDetail;
 	a_.objects.charaActor = fighter;
@@ -95,6 +102,8 @@ FakeProcess::FakeProcess() : driver_(std::make_unique<Driver>()) {
 	a_.objects.soundActor = sound;
 	a_.objects.hudCockpit = cockpit;
 	a_.objects.systemMessage = system;
+	a_.objects.teamActor = teamActor;
+	a_.objects.teamStatus = teamStatus;
 	a_.flow.fightScene = fightScene;
 	a_.rng.emRandom = vtables_.Add({nullptr});
 	a_.rng.emRandomSingleton = Global{vtables_.Add({nullptr}).va}; // a word of the fake image: the singleton's seed
@@ -207,6 +216,30 @@ FakeSfxt::~FakeSfxt() {
 
 bool FakeSfxt::InFight() const {
 	return machine_.Get<const void*>(kScene) == fightScene_.bytes.data();
+}
+
+void FakeSfxt::AttachTeamGauges(std::int32_t cap) {
+	FakeProcess& process = FakeProcess::Get();
+	const void* image = process.VtableImage();
+	for (int t = 0; t < 2; ++t) {
+		teamStatus_[t].Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.teamStatus.va, image)));
+		teamStatus_[t].Set<std::int32_t>(sfxt::game::gauge::kCurrent, 0);
+		teamStatus_[t].Set<std::int32_t>(sfxt::game::gauge::kCap, cap);
+		teamComponents_[t][0] = {teamStatus_[t].Ptr(), nullptr};
+		teamActor_[t].Set(0, reinterpret_cast<std::uintptr_t>(Resolve(process.teamActor.va, image)));
+		teamActor_[t].Set<void*>(sfxt::game::actor_components::kVector, teamComponents_[t].data());
+		teamActor_[t].Set<void*>(sfxt::game::actor_components::kVector + 4, teamComponents_[t].data() + 1);
+		teamActor_[t].Set<void*>(sfxt::game::actor_components::kVector + 8, teamComponents_[t].data() + 1);
+	}
+	system_.actors.Set({fighter_[0].Ptr(), fighter_[1].Ptr(), soundActor_.Ptr(), cockpit_.Ptr(), teamActor_[0].Ptr(), teamActor_[1].Ptr()});
+}
+
+std::int32_t FakeSfxt::TeamGauge(int team) const {
+	return teamStatus_[team].Get<std::int32_t>(sfxt::game::gauge::kCurrent);
+}
+
+void FakeSfxt::SetTeamGauge(int team, std::int32_t value) {
+	teamStatus_[team].Set<std::int32_t>(sfxt::game::gauge::kCurrent, value);
 }
 
 void FakeSfxt::Request(const char* scene) {

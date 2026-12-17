@@ -16,6 +16,25 @@ namespace sfxt::game {
 constexpr int kMenuPads = 4;
 constexpr std::size_t kMenuPadEntryBytes = 56;
 constexpr std::size_t kMenuPadEntryWords = kMenuPadEntryBytes / 4;
+constexpr std::size_t kMenuPadDeviceWord = 0;
+constexpr std::size_t kMenuPadHeldWord = 1;
+constexpr std::size_t kMenuPadPressedWord = 2;
+constexpr std::size_t kMenuPadReleasedWord = 3;
+constexpr std::size_t kMenuPadRepeatWord = 4;
+// The menu pads' Start bit (pause in a battle; the pad log).
+constexpr std::uint32_t kMenuPadStartButton = 0x4000;
+
+// True when any connected menu pad (device >= 0) carries a fresh Start press this frame (word 2 only: ignores
+// disconnected pads, held word 1, released word 3 and key-repeat word 4). Pure.
+constexpr bool FreshStartPressed(const std::uint32_t* entries) {
+	if (!entries) return false;
+	for (int pad = 0; pad < kMenuPads; ++pad) {
+		const std::uint32_t* entry = entries + static_cast<std::size_t>(pad) * kMenuPadEntryWords;
+		if (static_cast<std::int32_t>(entry[kMenuPadDeviceWord]) >= 0 && (entry[kMenuPadPressedWord] & kMenuPadStartButton))
+			return true;
+	}
+	return false;
+}
 
 // Asked once per pad update, after the pad manager's and before any menu reads the entries: true holds the pads.
 using MenuPadOwner = bool (*)();

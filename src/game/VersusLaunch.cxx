@@ -19,7 +19,7 @@
 //   +0x74 side records +0x2F0      the word before its second vector, never        0                            (the F9 pair's dumps, 2026-12-03)
 //                                  written
 //   +0x74 side records +0x300      heap, never written                             0                            heap bytes differ per machine
-//   +0x84 player records: count    device-per-slot list + team mode option         the shape's (2 or 4): the    one player per side, or two
+//   +0x84 player records: count    device-per-slot list + team mode option         the shape's (2, 3 or 4): the one player per side, or two
 //                                                                                  list and option read the
 //                                                                                  launch's ShapeOf while
 //                                                                                  create-request runs
@@ -56,6 +56,7 @@ const char* Describe(LaunchRefusal refusal) {
 	switch (refusal) {
 	case LaunchRefusal::NotInstalled: return "Versus launches are not installed in this build";
 	case LaunchRefusal::AlreadyArmed: return "a launch is already armed";
+	case LaunchRefusal::BadLineup: return "the lineup is not one the game plays";
 	case LaunchRefusal::BadRounds: return "rounds are not 1, 3, 5 or 7";
 	case LaunchRefusal::BadRoundTime: return "the round time is not 30, 60 or 99 s";
 	case LaunchRefusal::BadFighter: return "a fighter is not one the game names";
@@ -84,6 +85,7 @@ void ClearEmptyName(std::uint8_t* record) {
 } // namespace
 
 std::optional<LaunchRefusal> CheckLaunch(const BattleLaunch& launch) {
+	if (!SpecOf(launch.lineup)) return LaunchRefusal::BadLineup;
 	if (launch.rounds != 1 && launch.rounds != 3 && launch.rounds != 5 && launch.rounds != 7) return LaunchRefusal::BadRounds;
 	if (launch.roundSeconds != 30 && launch.roundSeconds != 60 && launch.roundSeconds != 99) return LaunchRefusal::BadRoundTime;
 	return CheckCast<LaunchRefusal>(launch.teams, launch.stage, launch.floors);
@@ -251,14 +253,16 @@ void __fastcall StartedDetour(void* mode, void*, void* message) {
 		std::uint8_t* data = fill::SettingOf(mode);
 		ApplyLaunch(data, *s_launcher.armed);
 		for (const std::string& line : DescribeSetting(data)) GameLog("setting: %s", line.c_str());
+		const LineupSpec* spec = SpecOf(s_launcher.armed->launch.lineup);
 		const int players = PlayerRecords(data);
-		const int expected = ShapeOf(s_launcher.armed->launch.lineup).players;
+		const int expected = spec ? spec->nativePlayers : 0;
 		s_launcher.battle = s_launcher.armed->launch;
 		s_launcher.armed.reset();
 		s_launcher.filled = false;
 		s_launcher.startedPending = true;
 		LaunchedBattleStarting();
-		GameLog("match: players per side %d/%d", players / 2, players - players / 2);
+		const int left = spec ? spec->leftPlayers : 0;
+		GameLog("match: players per side %d/%d", left, players - left);
 		if (players != expected) {
 			GameLog("match: %d player records, not %d: the battle leaves", players, expected);
 			RequestLeaveBattle(LeaveReason::LaunchFault);

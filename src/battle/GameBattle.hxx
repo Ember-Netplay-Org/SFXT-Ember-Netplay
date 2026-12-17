@@ -79,6 +79,9 @@ enum class GameFailure : std::uint8_t {
 };
 const char* Describe(GameFailure failure);
 
+// Whether Cross Gauge refills to full on every playable (readsInputs) simulation frame.
+enum class GaugePolicy : std::uint8_t { Standard, Full };
+
 // The process's hook-holding modules, installed by the composition root and lent to every battle.
 struct GameModules {
 	game::EngineCalls& engine;
@@ -112,8 +115,20 @@ public:
 
 	// This machine's pad for director slot `slot`, read before the frame (PadIo::ReadLocal). 0 unbound.
 	std::uint16_t ReadLocalPad(int slot);
-	// Where each playing machine's pad goes (DirectorSlots): Identity from each Bind, the session's map once it starts.
-	void SetDirectorSlots(const DirectorSlots& slots) { directorSlots_ = slots; }
+	// The gauge policy implied by a battle lineup (practice lineups refill Cross Gauge on playable frames).
+	static constexpr GaugePolicy GaugePolicyOf(game::Lineup lineup) {
+		const game::LineupSpec* spec = game::SpecOf(lineup);
+		return spec && spec->practice ? GaugePolicy::Full : GaugePolicy::Standard;
+	}
+	// The agreed launch controls both pad routing and practice gauge refill.
+	void ConfigureLineup(game::Lineup lineup) {
+		Configure(DirectorSlots::RoomSeats(lineup), GaugePolicyOf(lineup));
+	}
+	// Explicit pad routing and gauge policy (e.g. synctest lab identity mapping or SFXT_LAB_GAUGE=full).
+	void Configure(DirectorSlots slots, GaugePolicy gauge) {
+		directorSlots_ = slots;
+		gaugePolicy_ = gauge;
+	}
 	void WatchReplay(std::span<const netplay::FrameRecord> frames);
 	// The battle's pads for a frame's inputs, through the map.
 	game::SlotPads PadsFor(const netplay::FrameInputs& inputs) const;
@@ -172,6 +187,7 @@ public:
 	void BetweenReplayFrames() override { sim_.AdvanceAnnouncement(); }
 	void Advance(const netplay::BattleFrame& frame, netplay::FramePass pass) override;
 	bool InputsIgnored() const override;
+	netplay::Scene SkippableScene() const override;
 	bool Loadable() const override;
 	std::uint64_t HashSlot(int slot, netplay::HashScope scope) const override;
 	netplay::CheckpointHash HashCheckpoint(int slot) const override;
@@ -235,7 +251,8 @@ private:
 			due = frame + 120;
 		}
 	} anchors_;
-	DirectorSlots directorSlots_;  // where each machine's pad goes (SetDirectorSlots)
+	DirectorSlots directorSlots_;                  // where each machine's pad goes (Configure / ConfigureLineup)
+	GaugePolicy gaugePolicy_ = GaugePolicy::Standard;
 	int held_ = 0;                 // the GGPO frame whose state the battle holds
 	int lastRestorable_ = 0;       // the newest frame played that reads the players' inputs (a load may target it)
 	bool fought_ = false;          // a frame with the players' inputs has run (the sounds' frame numbering)

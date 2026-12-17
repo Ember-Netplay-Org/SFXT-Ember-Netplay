@@ -34,21 +34,22 @@ constexpr rematch::Win RematchDecision(const FrameInputs& inputs)
 class RematchPrompt {
 public:
 	// One frame: its decision (made from its words, or carried by a replay; a hold that let go already decides Run there,
-	// PromptGates) and the fighters who chose Rematch in its words. Run once the game refused a Restart (Refuse).
+	// PromptGates) and the fighters who chose Rematch in its words. Run once the game refused a Restart (Refuse); Run
+	// always clears choices so unconfirmed or refused states never leave stale UI pips.
 	rematch::Win Frame(rematch::Win decided, unsigned choices)
 	{
 		decision_ = refused_ ? rematch::Win::Run : decided;
-		choices_ = choices;
+		choices_ = decision_ == rematch::Win::Run ? 0u : choices;
 		return decision_;
 	}
 
 	// The fighters who chose Rematch in a frame's synchronised prompt words: bit m machine m. What the
 	// WIN shows; nothing decides on it.
-	static unsigned ChoicesIn(const FramePrompts& prompts)
+	static constexpr unsigned ChoicesIn(const FrameInputs& inputs)
 	{
 		unsigned choices = 0;
-		for (std::size_t machine = 0; machine < prompts.machine.size(); ++machine)
-			if (prompts.machine[machine] & rematch::ChoiceBit) choices |= 1u << machine;
+		for (int machine = 0; machine < inputs.machines; ++machine)
+			if (inputs.machine[static_cast<std::size_t>(machine)].prompt & rematch::ChoiceBit) choices |= 1u << machine;
 		return choices;
 	}
 
@@ -59,9 +60,14 @@ public:
 	// The prompt holds the WIN: its last wait does not run out and the battle does not leave.
 	bool Holding() const { return decision_ != rematch::Win::Run; }
 
-	// The game refused the Restart (its message table is absent): a hold could never end, so the prompt decides Run for
-	// the rest of the battle, on every machine alike (the same exe refuses on the same frame).
-	void Refuse() { refused_ = true; }
+	// The game refused the Restart (its message table is absent): a hold could never end, so the prompt decides Run and
+	// clears choices immediately and for the rest of the battle, on every machine alike.
+	void Refuse()
+	{
+		refused_ = true;
+		decision_ = rematch::Win::Run;
+		choices_ = 0;
+	}
 
 private:
 	rematch::Win decision_ = rematch::Win::Run;

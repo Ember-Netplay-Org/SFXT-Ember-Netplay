@@ -38,10 +38,7 @@
 // machine (VersusLaunch ShapeOf), and GGPO then hands it to the slot this machine plays (GameBattle::PadsFor, through the
 // seat's DirectorSlots: GGPO players in the room's seat order, the leads then each side's partner).
 //
-// This machine's prompt word rides beside that pad (LocalPrompt, the one place it is made): the intro's skip ask (a Start
-// press the menu pads' update saw, from then until the fight begins; netplay/IntroSkipPrompt.hxx) and the fighter's
-// rematch bits (SetPromptSource; netplay/RematchPrompt.hxx). The session carries the word as it is given; both asks
-// follow netplay/ConfirmedPrompts.hxx there.
+// Scene requests and rematch answers ride beside the pad (LocalPrompt). Start never reaches local pause.
 
 #include <array>
 #include <cstdint>
@@ -121,7 +118,7 @@ public:
 	// Every member's battle has loaded: the session starts on this machine's seat in the match (netplay/SessionSeat: a
 	// fighter or a watcher, as the room grants it). False (the reason in *why) when no battle waits for it, or the seat
 	// or GGPO refused; the caller then leaves the match.
-	bool StartSession(const netplay::Seat& seat, std::string* why);
+	bool StartSession(const netplay::Seat& seat, std::string* why, game::Lineup lineup);
 	enum class Restore { Missing, Loaded, Failed };
 	Restore RestoreReplay(int target);
 	// The room or the player ends the match: the session closes and the battle leaves for the main menu (an outro after
@@ -142,7 +139,7 @@ public:
 	// This fighter's Rematch prompt bits for one frame (the library's LocalRematchPromptBits; null: none), for the prompt
 	// word (LocalPrompt), which the game never reads.
 	using PromptSource = unsigned (*)();
-	void SetPromptSource(PromptSource source) { promptSource_ = source; }
+	PromptSource SetPromptSource(PromptSource source) { return std::exchange(promptSource_, source); }
 	// The frame's prompt decision, as game/GameBattle keeps it.
 	const netplay::RematchPrompt& Prompt() const { return game_.Prompt(); }
 	// The battle's game events, once each and in order, on the update they were taken (GameBattle::TakeConfirmedEvent:
@@ -224,6 +221,7 @@ private:
 	netplay::FramePacer pacer_;
 	PadSource* padSource_ = nullptr;
 	PromptSource promptSource_ = nullptr;
+	netplay::SceneRequest sceneRequest_;
 	LocalHold localHold_ = nullptr;
 
 	BattlePhase phase_ = BattlePhase::Idle;
@@ -234,9 +232,7 @@ private:
 	bool sessionStarted_ = false;
 	std::string localSeat_;
 	int localSlot_ = 0;         // the director slot this machine's pad drives
-	bool localFighter_ = false; // this machine has a fighter in the match (a watcher or a replay has none)
 	bool fought_ = false;                    // a frame that reads the players' inputs has been played (X4's line)
-	bool introSkipAsked_ = false;            // this fighter pressed Start since the match was armed
 	int stalledAfterResult_ = 0;             // updates in a row GGPO held after the result
 	std::deque<GameEvent> events_;           // taken from the game, not yet handed over
 	std::optional<Ending> ending_;           // not yet handed over

@@ -42,7 +42,7 @@ std::optional<RoomMatch> RoomMatchNow() {
 	const auto& lobby = netplay->client._lobbyData;
 	const auto& match = netplay->client._matchData;
 	RoomMatch room;
-	room.fighters = static_cast<int>(match.Fighters()); // four at a table of pairs, in its pair play
+	room.fighters = static_cast<int>(match.Fighters()); // one per human, in seat order
 	room.pairPlay = lobby.pairPlay;
 	for (std::size_t slot = 0; slot < match.Fighters(); ++slot) {
 		room.picks[slot] = sf4e::selection::FromNative(match.CharaOf(slot));
@@ -175,7 +175,7 @@ void RoomBattle::OnSessionSynced() {
 	};
 	if (!facade::GetRuntimeMatchEndpoints(endpoints_)) return leave("the runtime has no endpoints for it");
 	std::string refused;
-	seat_ = roomwatch::SeatFor(endpoints_, &refused);
+	seat_ = roomwatch::SeatFor(endpoints_, launched_->lineup, &refused);
 	if (!seat_) return leave(refused.c_str());
 	// The lab's route moves one link; a table of pairs' fighter has three and goes direct.
 	if (routeSession_ && !sfxt::netplay::ChangeOneLink(*seat_, routeSession_))
@@ -186,7 +186,7 @@ void RoomBattle::OnSessionSynced() {
 	// The room's match session holds the local port until GGPO takes it.
 	facade::ReleaseRuntimePortToGgpo();
 	std::string why;
-	if (!netplay_->StartSession(*seat_, &why)) {
+	if (!netplay_->StartSession(*seat_, &why, launched_->lineup)) {
 		facade::PushAlert(sf4e::loc::T("runtime.authorized_connection_unavailable"));
 		sfxt::Log("netplay: the session did not start: %s", why.c_str());
 		netplay_->Leave(LeaveReason::Aborted);

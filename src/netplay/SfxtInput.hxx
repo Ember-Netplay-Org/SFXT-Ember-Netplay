@@ -65,52 +65,50 @@ constexpr PlayingMachines Playing(const FrameInputs& inputs)
 	return {inputs.machine.data(), inputs.machine.data() + inputs.machines};
 }
 
-// Everyone's prompt word on one frame, as GGPO synchronized them, kept beside the frame's pads for the choices the
-// room's WIN shows (netplay/RematchPrompt.hxx). They are not part of what the game gets.
-struct FramePrompts {
-	std::array<std::uint32_t, kMaxMachines> machine{};
-	bool operator==(const FramePrompts&) const = default;
-};
-
-// The decisions a frame plays with, made from its synchronised prompt words: whether every player asked for the intro's
-// skip (netplay/IntroSkipPrompt.hxx) and what the WIN's rematch prompt answered (netplay/RematchPrompt.hxx). They are the
-// whole of what the words decide; a word itself may be GGPO's guess on a frame the battle ignores.
+// The simulation decisions a frame plays with and a replay records: skip the current cutscene (intro or floor) and
+// the WIN's synchronised rematch answer. Pure simulation state; no live UI fields.
 struct FrameDecisions {
 	bool introSkip = false;
 	sf4e::rematch::Win rematch = sf4e::rematch::Win::Run;
 	bool operator==(const FrameDecisions&) const = default;
 };
 
-// What a frame gives the battle: the pads the game sees, the frame's synchronised prompt words (the room's WIN shows
-// them), and its decisions. The prompt bits never reach the pads; on a frame whose inputs the battle ignores
-// (BattleGame::InputsIgnored) neither do the pads, so whatever the machines happened to send there, or GGPO guessed,
-// cannot change the simulation. Every pass (live, rollback, synctest) builds its frame here, so a frame plays alike on
-// each.
-struct BattleFrame {
-	FrameInputs inputs;
-	FramePrompts prompts;
+// A gate's confirmed answer for one live frame: the simulation decisions beside the confirmed rematch-choice bitmask
+// shown only on the live WIN UI (never serialized into FrameRecord).
+struct ConfirmedPrompt {
 	FrameDecisions decisions;
-	bool practice = false; // local takeover only; never serialized into a recording
+	unsigned rematchChoices = 0;
+	bool operator==(const ConfirmedPrompt&) const = default;
 };
 
-constexpr BattleFrame BattleInputs(FrameInputs synced, bool inputsIgnored, FrameDecisions decisions)
+// What a frame gives the battle: the pads, simulation decisions and live-only UI/practice context. Prompt bits never
+// reach the pads; on a frame the battle ignores (BattleGame::InputsIgnored) neither do the pads, so whatever the
+// machines happened to send there, or GGPO guessed, cannot change the simulation. Every pass (live, rollback, synctest)
+// builds its frame here, so a frame plays alike on each.
+struct BattleFrame {
+	FrameInputs inputs;
+	FrameDecisions decisions;
+	unsigned rematchChoices = 0; // live WIN UI only (confirmed on gate); never serialized into a recording
+	bool practice = false;       // local takeover only; never serialized into a recording
+};
+
+constexpr BattleFrame BattleInputs(FrameInputs synced, bool inputsIgnored, ConfirmedPrompt prompt)
 {
 	BattleFrame frame;
-	frame.prompts = {};
-	for (int machine = 0; machine < kMaxMachines; ++machine) frame.prompts.machine[machine] = synced.machine[machine].prompt;
 	for (SfxtInput& input : synced.machine) {
 		input.prompt = 0;
 		if (inputsIgnored) input.pad[0] = input.pad[1] = 0;
 	}
 	frame.inputs = synced;
-	frame.decisions = decisions;
+	frame.decisions = prompt.decisions;
+	frame.rematchChoices = prompt.rematchChoices;
 	return frame;
 }
 
 // One frame as it was played, the way a replay needs it and the way every machine agrees on it: the pads the game got and
-// the frame's decisions. The prompt words are not kept. A frame whose inputs the battle ignores is never rolled back
-// (ggpo_set_inputs_ignored), so the word one machine holds there can be GGPO's guess of the other's input, while the
-// decisions the frame played are the same on every machine.
+// the frame's simulation decisions. The prompt words and live UI choices are not kept. A frame whose inputs the battle
+// ignores is never rolled back (ggpo_set_inputs_ignored), so the word one machine holds there can be GGPO's guess of
+// the other's input, while the decisions the frame played are the same on every machine.
 struct FrameRecord {
 	FrameInputs inputs;
 	FrameDecisions decisions;

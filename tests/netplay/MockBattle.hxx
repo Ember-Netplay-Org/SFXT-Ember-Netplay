@@ -81,6 +81,10 @@ public:
 	bool InputsIgnored() const override {
 		return !(bugs_ & kInputsNeverIgnored) && (world_.frame < world_.fightFrom || world_.koAt >= 0);
 	}
+	Scene openingScene = Scene::Intro;
+	Scene SkippableScene() const override {
+		return InputsIgnored() && world_.frame < world_.fightFrom ? openingScene : Scene::None;
+	}
 	std::uint64_t HashSlot(int slot, HashScope scope) const override;
 	void AfterFrame() override { ++calls_.afterFrames; }
 	const char* StateFailure() const override { return stateFailure_; }

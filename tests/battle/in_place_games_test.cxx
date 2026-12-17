@@ -132,12 +132,15 @@ TEST_CASE("each game of a battle posts its own Restart from its own WIN; a refus
 	games.Saved(400, Counters(2));
 	games.Played(500, true);
 	CHECK(games.RestartDue(500, rematch::Win::End, 3)); // game 2's own WIN
-	CHECK_FALSE(games.RestartDue(501, rematch::Win::Hold, 1));
+	CHECK_FALSE(games.RestartDue(510, rematch::Win::Hold, 1));
 	CHECK(games.Prompt().Holding());
 	CHECK_EQ(games.Prompt().Choices(), 1u);
 	games.RestartRefused();
-	CHECK_FALSE(games.RestartDue(502, rematch::Win::End, 3));
 	CHECK_FALSE(games.Prompt().Holding());
+	CHECK_EQ(games.Prompt().Choices(), 0u);
+	CHECK_FALSE(games.RestartDue(540, rematch::Win::End, 3));
+	CHECK_FALSE(games.Prompt().Holding());
+	CHECK_EQ(games.Prompt().Choices(), 0u);
 }
 
 TEST_CASE("the WIN screen is up from the frame it is asked for until the next game, and a load before it takes it back")
@@ -190,10 +193,13 @@ TEST_CASE("the next game's first frames do not play the decision that restarted 
 	games.Restarted(301, Counters(1));
 	CHECK_FALSE(games.RestartDue(302, rematch::Win::End, 3));
 	CHECK_FALSE(games.Prompt().Holding()); // the rest of gate 300 plays Run in the next game
+	CHECK_EQ(games.Prompt().Choices(), 0u);
 	CHECK_FALSE(games.RestartDue(329, rematch::Win::End, 3));
 	CHECK_FALSE(games.Prompt().Holding());
 	CHECK_FALSE(games.RestartDue(330, rematch::Win::Hold, 1)); // the next gate's own decision counts again
 	CHECK(games.Prompt().Holding());
+	CHECK_FALSE(games.RestartDue(331, rematch::Win::Hold, 1)); // still the same gate's answer
+	CHECK_EQ(games.Prompt().Choices(), 1u);
 	games.Loaded(301); // a load back to the posting frame takes the Restart back: gate 300's End is the WIN's again
 	CHECK(games.RestartDue(301, rematch::Win::End, 3));
 }

@@ -57,7 +57,9 @@ build id says `versus-setting/none`.
    checked (a different count leaves the battle: `LaunchFault`), the Setting logged (`setting:` lines), MenuFlow told
    (`BattleLoading`). The battle copies the Setting; its fighters are seeded from the launch's seed (+0x70).
 8. **It runs.** The BattleEvent's UPDATE task ticks: `BattleRunning`. Start is masked on the menu pads (held, pressed,
-   repeat) for as long as the battle is Ember's; a pause item chosen anyway is a Leave. NetplayBattle binds the battle
+   repeat) for as long as the battle is Ember's; a pause item chosen anyway is a Leave. Before the mask, a new press
+   during IntroDemo or FloorChangeDemo requests a skip for everyone. Without a press the scene plays normally, also
+   after an in-place rematch. NetplayBattle binds the battle
    and holds it at its first frame; RoomBattle tells the runtime it has loaded (`NotifyRuntimeBattleLoaded`); once every
    member's has (`OnSessionSynced`) the rollback session starts on the runtime's endpoints and the battle steps.
 9. **The result.** The battle's `vf9` reports its end after the win pose. On that UPDATE tick, before the game's own
@@ -188,7 +190,7 @@ as before.
    words: `End` when every fighter's carries `ChoiceBit`, `Hold` when every one carries a prompt bit, else `Run`. The
    words decide on gate frames only (every 30th frame; the frames between play their gate's decision), and a gate this
    machine's own word carries a prompt bit on plays only once every other machine's input for it has come
-   (`netplay/ConfirmedPrompts.hxx`, the intro skip's rule; EMBER_ROLLBACK_CORE.md 4.6). A `Hold` that goes `Run` (a
+   (`netplay/ConfirmedPrompts.hxx`; EMBER_ROLLBACK_CORE.md 4.6). A `Hold` that goes `Run` (a
    fighter off the prompt) is over (`PromptGates::Over`): that gate and every later one decides `Run`, and no machine
    sends its bits again (`NetplayBattle::LocalPrompt`). Over is kept in each gate's entry, read from the gate before it,
    so a rollback's replay of a gate decides it as its words do; only `End` restarts in place, so it lasts for the rest

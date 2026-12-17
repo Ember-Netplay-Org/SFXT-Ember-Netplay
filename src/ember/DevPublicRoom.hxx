@@ -41,9 +41,9 @@ public:
 	Step Tick(const sf4e::NetplayFacade::RuntimeSnapshot& now);
 
 private:
-	enum class Phase { EmberId, Inspect, Approve, Ask, Answer };
+	enum class Phase { EmberId, Services, Inspect, Approve, Ask, Answer };
 
-	// An identity request to the own service; its ticket is the one the snapshot's identityTicket names when answered.
+	// The ticket identifies our dispatch; the helper's request id identifies the actual reply.
 	void AskIdentity(sf4e::netplay::IdentityOp op, const std::string& bridge);
 	Step Stop(const std::string& why);
 

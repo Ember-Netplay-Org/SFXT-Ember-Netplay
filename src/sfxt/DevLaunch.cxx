@@ -125,30 +125,71 @@ void Frame() {
 
 namespace {
 
+std::string CleanForLog(std::string_view text) {
+	const auto isSpace = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+	while (!text.empty() && isSpace(text.front())) text.remove_prefix(1);
+	while (!text.empty() && isSpace(text.back())) text.remove_suffix(1);
+	constexpr std::size_t kMaxLogChars = 64;
+	std::string out;
+	out.reserve(text.size() < kMaxLogChars ? text.size() : kMaxLogChars);
+	for (const char c : text) {
+		if (out.size() >= kMaxLogChars) break;
+		const unsigned char u = static_cast<unsigned char>(c);
+		out.push_back(u >= 0x20 && u < 0x7F ? c : ' ');
+	}
+	return out;
+}
+
 // SFXT_PRESS=1 (unattended tests): <data dir>\press.txt holds a hex button mask (each e2e instance has its own
 // SFXT_DATA_DIR). No window focus needed.
 bool TakeTestPress(DWORD& mask) {
-	static PolledFile* const file = getenv("SFXT_PRESS") ? new PolledFile(L"press.txt") : nullptr;
+	static PolledFile* const file = PressEnabled() ? new PolledFile(L"press.txt") : nullptr;
 	if (!file) return false;
 	const std::optional<std::string> text = file->Take();
 	if (!text) return false;
-	const bool ok = sscanf_s(text->c_str(), "%lx", &mask) == 1;
-	Log(ok ? "match: test press %08lx" : "match: test press file unreadable (%lx)", mask);
-	return ok;
+	const std::optional<std::uint32_t> parsed = ParseHexMask(*text);
+	if (!parsed) {
+		Log("match: test press ignored (malformed: \"%s\")", CleanForLog(*text).c_str());
+		return false;
+	}
+	mask = static_cast<DWORD>(*parsed);
+	Log("match: test press %08lx", mask);
+	return true;
 }
 
 } // namespace
 
+bool PressEnabled() {
+	static const bool enabled = PressSwitchEnabled(getenv("SFXT_PRESS"));
+	return enabled;
+}
+
 void PadFrame(DWORD* entries) {
 	// A test press is held on pad 0 for 6 frames, pressed (and repeated) on the first.
-	static DWORD pressMask, pressFrames;
-	if (!pressFrames && TakeTestPress(pressMask)) pressFrames = 6;
-	if (pressFrames) {
-		entries[1] |= pressMask;
-		if (pressFrames == 6) entries[2] |= pressMask, entries[4] |= pressMask;
-		--pressFrames;
+	static DWORD pressMask = 0, pressFrames = 0;
+	if (PressEnabled()) {
+		if (!pressFrames && TakeTestPress(pressMask)) pressFrames = 6;
+		if (pressFrames) {
+			entries[1] |= pressMask;
+			if (pressFrames == 6) entries[2] |= pressMask, entries[4] |= pressMask;
+			--pressFrames;
+		}
 	}
 	Frame();
+}
+
+unsigned MenuPress() {
+	static PolledFile* const file = PressEnabled() ? new PolledFile(L"menu.txt") : nullptr;
+	if (!file) return 0;
+	const std::optional<std::string> text = file->Take();
+	if (!text) return 0;
+	const std::optional<unsigned> mask = ParseMenuPressMask(*text);
+	if (!mask) {
+		Log("shell: menu press ignored (malformed: \"%s\")", CleanForLog(*text).c_str());
+		return 0;
+	}
+	Log("shell: test press %08x", *mask);
+	return *mask;
 }
 
 } // namespace sfxt::devlaunch

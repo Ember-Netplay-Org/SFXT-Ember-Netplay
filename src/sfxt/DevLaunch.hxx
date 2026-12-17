@@ -12,7 +12,56 @@
 // or the harness asks for it, is that match. <data dir>\command.txt (written by a harness, taken within a quarter
 // second): "versus" enters Versus from the main menu with no pad press, "leave" leaves the battle for the main menu.
 
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
 namespace sfxt::devlaunch {
+
+// SFXT_PRESS=1 enables unattended press.txt and menu.txt polling (exact "1", not mere presence).
+constexpr bool PressSwitchEnabled(std::string_view value) {
+	return value == "1";
+}
+inline bool PressSwitchEnabled(const char* env) {
+	return env && PressSwitchEnabled(std::string_view(env));
+}
+// Shared process-wide check for SFXT_PRESS=1.
+bool PressEnabled();
+
+// Valid sf4e::ui::MenuInput::Button bits: Up 1, Down 2, Left 4, Right 8, Select (confirm) 0x10,
+// Back (MK on pad) 0x20, Start 0x40, Fighter 0x80, Options 0x100, Chat 0x200, Leave 0x400,
+// PrevTab 0x800, NextTab 0x1000, Describe 0x2000.
+inline constexpr unsigned kMenuPressMask = 0x3FFFu;
+
+// Parses a trimmed hex button mask from press.txt or menu.txt (optional 0x prefix). Rejects empty text,
+// signs, trailing garbage, overflow, zero (unless allowZero), and any bit outside allowedMask.
+constexpr std::optional<std::uint32_t> ParseHexMask(std::string_view text, std::uint32_t allowedMask = 0xFFFFFFFFu,
+                                                    bool allowZero = true) {
+	const auto isSpace = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+	while (!text.empty() && isSpace(text.front())) text.remove_prefix(1);
+	while (!text.empty() && isSpace(text.back())) text.remove_suffix(1);
+	if (text.size() >= 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) text.remove_prefix(2);
+	if (text.empty()) return std::nullopt;
+	std::uint32_t value = 0;
+	for (const char c : text) {
+		std::uint32_t digit = 0;
+		if (c >= '0' && c <= '9') digit = static_cast<std::uint32_t>(c - '0');
+		else if (c >= 'a' && c <= 'f') digit = static_cast<std::uint32_t>(c - 'a' + 10);
+		else if (c >= 'A' && c <= 'F') digit = static_cast<std::uint32_t>(c - 'A' + 10);
+		else return std::nullopt;
+		if (value > (0xFFFFFFFFu >> 4)) return std::nullopt;
+		value = (value << 4) | digit;
+	}
+	if (!allowZero && value == 0) return std::nullopt;
+	if ((value & ~allowedMask) != 0) return std::nullopt;
+	return value;
+}
+
+constexpr std::optional<unsigned> ParseMenuPressMask(std::string_view text) {
+	const std::optional<std::uint32_t> mask = ParseHexMask(text, kMenuPressMask, false);
+	if (!mask) return std::nullopt;
+	return static_cast<unsigned>(*mask);
+}
 
 // Reads the switches, once (DllMain): true when SFXT_FORCE_PICKS names a match.
 bool Configure();
@@ -23,5 +72,8 @@ void Frame();
 // The menu pads' update (Match's SetMenuPadDevelopment, a lab build's): SFXT_PRESS=1's press (a hex button mask written
 // to <data dir>\press.txt, held on pad 0 for 6 frames), then Frame. `entries`: the 4 menu pad entries of 14 words.
 void PadFrame(unsigned long* entries);
+
+// A menu.txt press for Ember's menu alone (MenuInput::Button bits, one frame), active only when SFXT_PRESS=1.
+unsigned MenuPress();
 
 } // namespace sfxt::devlaunch

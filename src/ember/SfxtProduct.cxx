@@ -5,10 +5,8 @@
 // SFxT uses red focus over neutral charcoal, including the launcher. Amber is a pending status, not an
 // interaction colour. The mark comes from assets/brand/sfxt-ember-mark.rgba.
 //
-// Its releases are the pre-releases of its own repository, which the library's updater reads (docs/design/SFXT_UPDATER.md).
-// No outbound link, no Discord companion and no Steam game (the game is delisted; most play the community build, which
-// has no Steam). Its bridge is SFxT's own (EMBER_SERVICE, cmake); friends live on the account service every Ember game
-// shares (below).
+// The updater reads stable and beta releases from the product's own repository (docs/design/SFXT_UPDATER.md).
+// Its bridge is SFxT's own (EMBER_SERVICE, cmake); friends live on the shared account service.
 
 #include "common/ProductIdentity.hxx"
 #include "ember/SfxtRanks.hxx"
@@ -80,12 +78,13 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 		.battleHud = &kBattleHud,
 		// A seat shows a fighter only where its player shared a pick: SFxT Ember has no profile main yet.
 		.roomFacesArePicks = true,
-		// Another fighter's Rematch over the WIN shows once the room has their Ready, as in SF4 Ember.
-		.answersFromInput = false,
+		// Each machine is its seat: show who chose Rematch before the room receives the Readies.
+		.answersFromInput = true,
 		// The bands as the game's own Battle Classes, D to Grand Master, with its emblems (SfxtRanks.hxx).
 		.rankingClasses = sfxte::ranks::kBattleClasses,
 		.rankingClassName = nullptr,
-		.rematchOnResults = false,
+		// A short or skipped WIN must still offer a rematch. An explicit Back stays final.
+		.rematchOnResults = true,
 		.leaveGuardSeconds = 0,
 		.mainStartsUnset = true,
 		.pictures = &kPictures,
@@ -108,10 +107,9 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 	// The site's /x page opens SFxT Ember, as /j opens SF4 Ember and /v SFV Ember (the library's server/ember-short). It must be
 	// deployed before a build with this prefix ships.
 	"https://embernetplay.link/x#",
-	// SFxT Ember's betas are pre-releases v1.0.0-beta.<n> of its public repository, each with sfxt-ember-<version>.zip, whose
-	// GitHub digest the updater checks (docs/design/SFXT_UPDATER.md). Its version is a beta, so the update channel it starts
-	// on is Beta, which reads this repository and takes pre-releases. No Nightly line: that channel has no repository, and
-	// its check offers nothing and makes no request.
+	// Stable and Beta share the public repository and sfxt-ember-<version>.zip assets. Beta also accepts finished
+	// releases. The library defaults to the installed version's channel unless the player saved a choice.
+	// No Nightly repository: its check makes no request.
 	"Ember-Netplay-Org/SFXT-Ember-Netplay",
 	"",
 	"sfxt-ember-",

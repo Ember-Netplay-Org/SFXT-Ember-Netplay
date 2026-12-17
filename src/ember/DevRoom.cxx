@@ -76,9 +76,9 @@ struct Plan {
 	// SFXT_DEV_ROOM's third number: the seat this copy takes at table 0 (the library's TableSeats) in place of its role's;
 	// 2 and 3 are a room of pairs' partners.
 	std::optional<int> seat;
-	// SFXT_DEV_TEAMS=scramble|tag (game::PairLineupOfWord; "pairs" is Scramble): the room's owner makes the room one of
-	// pairs (two players a side) before it sits, then sets its table's pair play. None: a room of singles.
+	// SFXT_DEV_TEAMS=scramble|tag|duo-vs-solo|coop-training: the owner enables teams and sets the table's lineup.
 	std::optional<sfxt::game::Lineup> pairPlay;
+	sf4e::room::Teams Teams() const { return pairPlay ? sf4e::room::Teams::Pairs : sf4e::room::Teams::Singles; }
 	std::wstring inviteFile;
 	std::optional<int> fixedDelay = 2; // empty: the library's Auto (the delay from the measured ping)
 	int rounds = 1, roundSeconds = 30;
@@ -104,7 +104,7 @@ struct Plan {
 	// SFXT_DEV_SET=<games>: the host's table plays sets of first to that many games, so its rotation seats the queue;
 	// unset, the room's own default (no set length: the same pair stays seated).
 	std::optional<sf4e::room::SetFormat> setFormat;
-	// SFXT_DEV_WATCH=watch: the watcher chooses Watch at the busy table, then Join queue once the watched game is over;
+	// SFXT_DEV_WATCH=watch: the watcher chooses Watch before the start, then Join queue once the watched game is over;
 	// unset or queue, it joins the queue at once (and watches the game it waits out).
 	bool watchFirst = false;
 };
@@ -172,6 +172,10 @@ std::optional<Plan> ReadPlan() {
 		if (!std::strcmp(type, "arcade")) plan.type = sf4e::room::RoomType::Arcade;
 		else if (!std::strcmp(type, "king")) plan.type = sf4e::room::RoomType::King;
 		else if (std::strcmp(type, "classic")) sfxt::Log("dev room: SFXT_DEV_ROOM_TYPE=%s is not classic|arcade|king: Classic", type);
+	}
+	if (plan.pairPlay && role->ThroughService() && sf4e::room::PrivatePairPlay(PairPlayOf(*plan.pairPlay))) {
+		sfxt::Log("dev room: refused: this team mode needs a private room");
+		return std::nullopt;
 	}
 	const char* training = std::getenv("SFXT_DEV_TRAINING");
 	plan.waitInTraining = training && std::strcmp(training, "room") == 0;
@@ -269,7 +273,12 @@ private:
 		if (plan_.fixedDelay) preferences.inputDelay = *plan_.fixedDelay;
 		preferences.tableRules.roundCount = static_cast<std::uint8_t>(plan_.rounds);
 		preferences.tableRules.roundTime = static_cast<std::uint16_t>(plan_.roundSeconds);
-		if (plan_.pairPlay) preferences.tableRules.pairPlay = PairPlayOf(*plan_.pairPlay);
+		// Select Teams before Team mode, as Create does. A private lineup is not
+		// valid in the saved defaults of a singles room, even before it opens.
+		if (plan_.role.owner) {
+			preferences = sf4e::netplay::WithRoomTeams(std::move(preferences), plan_.Teams());
+			if (plan_.pairPlay) preferences.tableRules.pairPlay = PairPlayOf(*plan_.pairPlay);
+		}
 		preferences.lobby.roundCount = plan_.rounds;
 		preferences.lobby.roundTime = plan_.roundSeconds;
 		if (plan_.setFormat) preferences.tableRules.format = *plan_.setFormat;
@@ -294,9 +303,11 @@ private:
 			host.generation = now.session.generation;
 			host.preferences = Preferences(now);
 			host.charter.type = plan_.type;
+			host.charter.delayPolicy = host.preferences.roomDelayPolicy;
+			host.charter.teams = host.preferences.roomTeams;
 			// The runtime drops a host whose preferences do not hold without a word: say which part.
 			const std::string invalid = host.preferences.InvalidPart();
-			if (!invalid.empty()) sfxt::Log("dev room: this copy's preferences do not hold (%s): no room opens", invalid.c_str());
+			if (!invalid.empty()) return Stop("room preferences", invalid);
 			if (!facade::SubmitRuntimeCommand(std::move(host))) sfxt::Log("dev room: the runtime refused the command to open a room");
 			sfxt::Log("dev room: opening a private room");
 			Enter(Stage::Opening);
@@ -321,6 +332,7 @@ private:
 			return false;
 		}
 		if (step.join) {
+			if (step.join->createdRules) step.join->charter.teams = plan_.Teams();
 			facade::SubmitRuntimeCommand(std::move(*step.join));
 			sfxt::Log("dev room: joining the public room");
 			Enter(Stage::Opening);
@@ -394,26 +406,24 @@ private:
 		return GetTickCount64() - otherTrainingMs_ >= static_cast<ULONGLONG>(plan_.sitAfterSeconds) * 1000;
 	}
 
-	// The watcher (docs/design/EMBER_SPECTATE.md, "The room: watchers and the seat queue"): once table 1 plays a game, Join queue (seat -1) or, with SFXT_DEV_WATCH=
-	// watch, Watch, sent every 3 s until the room shows it in that place.
+	// Queue at a busy table, but Watch before play: a late Watch reserves the next
+	// game. Don't repeat an accepted reservation or count it as a game watched.
 	void Busy(const Snapshot& now) {
 		const auto& room = now.Room();
 		const auto& table = room.tables[0];
-		if (table.phase != sf4e::room::TablePhase::Playing) {
-			if (timer_.Late(300)) Stop("busy", "table 1 played no game");
-			return;
-		}
+		const bool playing = table.phase == sf4e::room::TablePhase::Playing;
+		const bool queued = sf4e::room::PlaceOf(room, room.localMember).kind == sf4e::room::Place::Kind::Queue;
 		const bool watching = std::find(table.spectators.begin(), table.spectators.end(), room.localMember) != table.spectators.end();
-		const sf4e::room::Place place = sf4e::room::PlaceOf(room, room.localMember);
-		if (place.kind == sf4e::room::Place::Kind::Queue || (plan_.watchFirst && watching)) {
+		if (playing && (queued || (plan_.watchFirst && watching))) {
 			watchedGeneration_ = table.matchGeneration;
-			sfxt::Log("dev room: %s at the busy table (game %llu)", place.kind == sf4e::room::Place::Kind::Queue ? "queued" : "watching",
+			sfxt::Log("dev room: %s at the busy table (game %llu)", queued ? "queued" : "watching",
 			          static_cast<unsigned long long>(watchedGeneration_));
 			Enter(Stage::Seat);
 			return;
 		}
-		if (timer_.Every(3)) SendTableAction(now, plan_.watchFirst ? sf4e::room::ActionKind::Watch : sf4e::room::ActionKind::Queue, -1);
-		if (timer_.Late(60)) Stop("busy", now.helperError.empty() ? "the room never took the watcher's place" : now.helperError);
+		const bool canAsk = plan_.watchFirst ? table.p1 && table.p2 && !sf4e::room::WatchesByChoice(table, room.localMember) : playing;
+		if (canAsk && timer_.Every(3)) SendTableAction(now, plan_.watchFirst ? sf4e::room::ActionKind::Watch : sf4e::room::ActionKind::Queue, -1);
+		if (timer_.Late(300)) Stop("busy", now.helperError.empty() ? "no game for the watcher" : now.helperError);
 	}
 
 	void SendTableAction(const Snapshot& now, sf4e::room::ActionKind kind, int seat) {
@@ -450,29 +460,14 @@ private:
 			return;
 		}
 		const auto& room = now.Room();
-		// SFXT_DEV_TEAMS: the owner's room of pairs first, so the partners' seats exist when the guests ask, then its
-		// table's pair play: a room that becomes one of pairs starts its tables at Tag (room::RulesSwitchedTo).
-		if (plan_.role.owner && plan_.pairPlay && room.teams != sf4e::room::Teams::Pairs) {
-			if (timer_.Every(3)) {
-				commands::RoomAction teams = TableAction(now, sf4e::room::ActionKind::SetTeams);
-				teams.roomAction.teams = sf4e::room::Teams::Pairs;
-				facade::SubmitRuntimeCommand(std::move(teams));
-			}
-			if (timer_.Late(60)) Stop("seat", "the room never became a room of pairs");
-			return;
-		}
-		if (plan_.role.owner && plan_.pairPlay && room.tables[0].rules.pairPlay != PairPlayOf(*plan_.pairPlay)) {
-			if (timer_.Every(3)) {
-				commands::RoomAction rules = TableAction(now, sf4e::room::ActionKind::SetRules);
-				rules.roomAction.rules = room.tables[0].rules;
-				rules.roomAction.rules.pairPlay = PairPlayOf(*plan_.pairPlay);
-				facade::SubmitRuntimeCommand(std::move(rules));
-			}
-			if (timer_.Late(60)) Stop("seat", "the table never took its pair play");
+		// A public room applies its creator's table setup after joining. Don't
+		// take a partner seat in the old layout while that setup is in flight.
+		if (plan_.pairPlay && (room.teams != sf4e::room::Teams::Pairs || room.tables[0].rules.pairPlay != PairPlayOf(*plan_.pairPlay))) {
+			if (timer_.Late(60)) Stop("seat", "the table never took its team mode");
 			return;
 		}
 		if (now.localSlot == SeatIndex()) {
-			sfxt::Log("dev room: seated in seat %d (side %d)", SeatIndex() + 1, sf4e::room::SideOfSeat(SeatIndex()) + 1);
+			sfxt::Log("dev room: seated in seat %d (side %d)", SeatIndex() + 1, sf4e::room::SideOfSeat(room.tables[0], SeatIndex()) + 1);
 			if (plan_.leave && plan_.leave->from == Leave::From::Seat) leaveClockMs_ = GetTickCount64();
 			readyNotBeforeMs_ = GetTickCount64() + plan_.holdSeconds * 1000ull; // once, at the seat
 			Enter(Stage::Play);
@@ -526,7 +521,9 @@ private:
 		if (plan_.waitInTraining && !trained_ && !sf4e::room::Seat(table, SeatIndex() ^ 1).member) return WaitInTraining(now);
 		if (!sf4e::room::SeatsFilled(table) || now.session.readyPending) return;
 		if (GetTickCount64() < readyNotBeforeMs_) return; // SFXT_DEV_HOLD
-		if (timer_.Every(5)) {
+		// A promoted player can be ready for several seconds while the previous
+		// fighters finish their outro. Never resubmit an already captured pick.
+		if (sf4e::room::SeatEditable(table, SeatIndex()) && !now.Room().terminalPending[0] && timer_.Every(5)) {
 			commands::Ready ready;
 			ready.generation = now.session.generation;
 			AddShellPick(ready);

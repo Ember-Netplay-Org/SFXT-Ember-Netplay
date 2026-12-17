@@ -214,6 +214,7 @@ sfxte::SidecarLayer Layer() {
 	if (const DWORD n = GetEnvironmentVariableA("SFXT_NAME", name, sizeof name); n && n < sizeof name) layer.testName = name;
 	layer.rigPickFile = std::filesystem::path(sf4e::netplay::SettingsStore::DefaultDirectory()) / L"sfxt-pick.json";
 	if (sfxte::UseDevBridge(layer.testName)) layer.standInView = &sfxte::FillDevBridge;
+	if (devlaunch::PressEnabled()) layer.menuPress = &devlaunch::MenuPress;
 	return layer;
 }
 
@@ -333,7 +334,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	const char* overlayEnv = getenv("SFXT_OVERLAY");
 	const char* presentEnv = getenv("SFXT_PRESENT_HOOK");
 	const bool overlay = !overlayEnv || atoi(overlayEnv);
-	sfxte::InstallEmber(hooks, Layer(), overlay, !presentEnv || atoi(presentEnv));
+	sfxte::InstallEmber(hooks, Layer(), overlay, !presentEnv || atoi(presentEnv), instance::DataDir());
 	if (const game::HookResult committed = hooks.Commit(); !committed) {
 		// Nothing of the port base is hooked, and the rest needs it (the menus, the shell, the integrity check the guests
 		// load through): the game runs as it is, with no guest, no Ember and no rollback core.

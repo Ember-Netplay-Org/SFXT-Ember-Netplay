@@ -189,24 +189,15 @@ constexpr int kPauseMainMenu = 2, kPauseNone = -1;
 // The progress the battle hands out (vf19, a shared_ptr): its two team records (vector at +0x74, 0x304 bytes each), each
 // with its rounds won at +0x50 (FRaccie's TeamResults, mapped from his winner-stays matches on the time state).
 constexpr std::size_t kProgressTeams = 0x74, kTeamRecord = 0x304, kTeamRoundsWon = 0x50;
-// The menu pads' Start (pause in a battle; the pad log).
-constexpr std::uint32_t kStartButton = 0x4000;
-
 // A pad entry's held, pressed and repeat words (MenuPadHold.hxx's layout).
 template <class F> void EachButtonWord(std::uint32_t* entries, int pad, F&& f) {
-	for (const std::size_t word : {1u, 2u, 4u}) f(entries[static_cast<std::size_t>(pad) * kMenuPadEntryWords + word]);
+	for (const std::size_t word : {kMenuPadHeldWord, kMenuPadPressedWord, kMenuPadRepeatWord})
+		f(entries[static_cast<std::size_t>(pad) * kMenuPadEntryWords + word]);
 }
 
 // A pad entry's device word (-1: no device).
 std::int32_t PadDevice(const std::uint32_t* entries, int pad) {
-	return static_cast<std::int32_t>(entries[static_cast<std::size_t>(pad) * kMenuPadEntryWords]);
-}
-
-// A Start press seen by the pads' update, before Start leaves an Ember battle's entries: its skip asks with it.
-bool s_startPressed;
-
-void NoteStartPress() {
-	s_startPressed = true;
+	return static_cast<std::int32_t>(entries[static_cast<std::size_t>(pad) * kMenuPadEntryWords + kMenuPadDeviceWord]);
 }
 
 struct Flow {
@@ -220,6 +211,7 @@ struct Flow {
 	std::vector<FlowRedirect> redirects; // added before the hooks commit, read only after
 	std::string lastFlow;
 	std::uint32_t press = 0; // PressMenuButton's, for the next pad update
+	bool startPressed = false; // game thread, consumed once by the battle
 	// The image's functions (each target becomes its trampoline when HookSet commits).
 	void* sceneMgrCtor = nullptr;
 	void* sceneMgrDtor = nullptr;
@@ -402,10 +394,6 @@ void CallOnMenu(Flow& f, const MenuCall& call) {
 
 } // namespace
 
-bool TakeStartPress() {
-	return std::exchange(s_startPressed, false);
-}
-
 void InstallMenuFlow(HookSet& hooks, const BattleAddresses& a, void (*onMainMenu)(), const void* image) {
 	Flow& f = F();
 	f.hooks = &hooks;
@@ -512,12 +500,19 @@ void LaunchedBattleStarting() {
 	std::lock_guard<std::mutex> hold(f.lock);
 	f.machine.LaunchedBattleStarting();
 	f.outcome.reset();
+	f.startPressed = false;
 }
 
 void SetResultHold(ResultHold holding) {
 	Flow& f = F();
 	std::lock_guard<std::mutex> writing(f.lock);
 	f.resultHold = holding;
+}
+
+bool TakeStartPress() {
+	Flow& f = F();
+	std::lock_guard<std::mutex> hold(f.lock);
+	return std::exchange(f.startPressed, false);
 }
 
 void MenuPadsUpdated(std::uint32_t* entries) {
@@ -528,11 +523,14 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	const EnterCalls* calls = f.machine.PadFrame();
 	const bool listener = f.sceneMgr && Word(f.sceneMgr, kSceneMgrListener);
 	const bool ember = f.machine.EmberBattle();
+	// Only a new physical press, not the held or repeat words, and not a
+	// menu action queued by Ember. Mask Start below even during a fight.
+	if (f.machine.Now() == Screen::BattleRunning && FreshStartPressed(entries)) f.startPressed = true;
 	const std::uint32_t press = std::exchange(f.press, 0u);
 	if (entering && f.machine.Now() == Screen::MainMenu) GameLog("menu: the entry did not start: the main menu is still up");
 	// On every pad with a device: the menus read the one the boot's Start made the controller.
 	if (press)
-		for (int pad = 0; pad < 4; ++pad)
+		for (int pad = 0; pad < kMenuPads; ++pad)
 			if (PadDevice(entries, pad) >= 0) EachButtonWord(entries, pad, [press](std::uint32_t& word) { word |= press; });
 	// OnMenu may end the main menu's SceneMgr on the spot (its detour takes the lock): called without it.
 	hold.unlock();
@@ -542,16 +540,8 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	// Start pauses Versus on this machine alone: in a netplay battle the other kept playing and the two never matched
 	// again (a frozen checksum in a player's log). Held, pressed and repeat.
 	if (!ember) return;
-	// One pass over the pads: a Start press on a pad with a device is the intro's skip ask (before Start leaves them;
-	// netplay/IntroSkipPrompt.hxx), then Start leaves every entry.
-	for (int pad = 0; pad < 4; ++pad) {
-		bool start = false;
-		EachButtonWord(entries, pad, [&start](std::uint32_t& word) {
-			start = start || (word & kStartButton) != 0;
-			word &= ~kStartButton;
-		});
-		if (start && PadDevice(entries, pad) >= 0) NoteStartPress();
-	}
+	for (int pad = 0; pad < kMenuPads; ++pad)
+		EachButtonWord(entries, pad, [](std::uint32_t& word) { word &= ~kMenuPadStartButton; });
 }
 
 } // namespace sfxt::game

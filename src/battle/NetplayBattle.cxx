@@ -1,7 +1,6 @@
 #include "battle/NetplayBattle.hxx"
 
 #include "game/VersusRematch.hxx"
-#include "netplay/IntroSkipPrompt.hxx"
 
 #include <chrono>
 #include <utility>
@@ -102,7 +101,7 @@ bool NetplayBattle::Arm(std::uint32_t seed) {
 	ReleaseWatchers();
 	session_.Forget();
 	// The last match's intro ask and any Start press made before this one are not this match's.
-	introSkipAsked_ = false;
+	sceneRequest_ = {};
 	game::TakeStartPress();
 	netplay::Logf(log_, "netplay: armed for the next launched battle, seed %08x", seed);
 	return true;
@@ -113,9 +112,16 @@ void NetplayBattle::Disarm() {
 	End(Ending::Kind::NotPlayed);
 }
 
-bool NetplayBattle::StartSession(const netplay::Seat& seat, std::string* why) {
+bool NetplayBattle::StartSession(const netplay::Seat& seat, std::string* why, game::Lineup lineup) {
 	if (phase_ != BattlePhase::Loaded) {
 		*why = std::string("no battle waits for its session (") + Name(phase_) + ")";
+		return false;
+	}
+	// A room knows its lineup. Machine count alone cannot distinguish co-op from singles.
+	const int machines = netplay::MachinesOf(seat);
+	const DirectorSlots slots = DirectorSlots::RoomSeats(lineup);
+	if (!slots.Seats(lineup, machines)) {
+		*why = "the session roster does not match the launch lineup";
 		return false;
 	}
 	if (!session_.Start({seat, log_}, why)) return false;
@@ -123,17 +129,16 @@ bool NetplayBattle::StartSession(const netplay::Seat& seat, std::string* why) {
 	if (saveWatchOpen_) game_.Watch()->Begin(++sessions_, seat);
 	sessionStarted_ = true;
 	times_.Begin(); // after the session's start, which starts the diagnostics' counts over (ResetForMatch)
-	// GGPO's players are in the room's seat order; the map puts each one's pad in its fighter's input slot.
-	const game::SidePlayers sides = game::SidePlayersOfSlots(netplay::MachinesOf(seat));
-	const DirectorSlots slots = DirectorSlots::RoomSeats(sides);
-	game_.SetDirectorSlots(slots);
+	game_.ConfigureLineup(lineup);
+	// Do not turn a Start tap during loading or the barrier into a scene request.
+	sceneRequest_ = {};
+	game::TakeStartPress();
 	if (const auto* replay = std::get_if<netplay::ReplaySeat>(&session_.SessionSeat()); replay && replay->NativeWatch())
 		game_.WatchReplay(replay->frames);
 	const auto* fighter = std::get_if<netplay::FighterSeat>(&seat);
 	localSeat_ = netplay::Label(seat);
 	localSlot_ = fighter ? slots.slotOf[static_cast<std::size_t>(fighter->player)] : 0;
-	localFighter_ = fighter != nullptr;
-	if (padSource_) padSource_->BeginBattle(sides);
+	if (padSource_) padSource_->BeginBattle(game::SidePlayersOf(lineup));
 	pacer_.Reset();
 	phase_ = BattlePhase::Synchronizing;
 	return true;
@@ -144,6 +149,7 @@ NetplayBattle::Restore NetplayBattle::RestoreReplay(int target) {
 	const auto restored = session_.RestoreReplay(target);
 	if (!restored) return session_.Failed() ? Restore::Failed : Restore::Missing;
 	const int frame = *restored;
+	sceneRequest_ = {};
 	while (!checkpoints_.empty() && checkpoints_.back().frame > frame) checkpoints_.pop_back();
 	for (auto& recent : recentParts_)
 		if (recent.checkpoint.frame > frame) recent = {};
@@ -244,7 +250,7 @@ int NetplayBattle::Step() {
 			netplay::Logf(log_, "netplay: the session runs; first frame %d", frame);
 		}
 		if (fightFrame && !fought_) {
-			fought_ = true; // the intro is over: the ask stops travelling (a press later in the fight is not a skip)
+			fought_ = true;
 			netplay::Logf(log_, "netplay: first fight frame %d", frame);
 		}
 	}
@@ -261,15 +267,18 @@ int NetplayBattle::Step() {
 }
 
 std::uint32_t NetplayBattle::LocalPrompt() {
-	// The intro's skip: a Start press the menu pads' update saw while this fighter's battle has not reached its fight
-	// (MenuFlow notes it before Start leaves the pad entries) asks for it, until the fight begins.
-	if (localFighter_ && !fought_ && game::TakeStartPress()) introSkipAsked_ = true;
-	std::uint32_t prompt = introSkipAsked_ && !fought_ ? netplay::kPromptSkipIntro : 0;
+	if (!std::holds_alternative<netplay::FighterSeat>(session_.SessionSeat())) return 0;
+	// Consume even during play: a mid-round press cannot skip a later demo.
+	const auto current = game_.SkippableScene();
+	if (current != sceneRequest_.Current()) {
+		const char* name = current == netplay::Scene::Intro ? "IntroDemo" : current == netplay::Scene::Floor ? "FloorChangeDemo" : "ended";
+		netplay::Logf(log_, "netplay: scene %s at frame %d", name, session_.Frame());
+	}
+	const auto scene = sceneRequest_.Sample(current, game::TakeStartPress());
 	// The rematch prompt, from the result's WIN until the battle's own Restart or until a hold let go (PromptGates::Over:
 	// nothing decides any more, so the words would only make the gates wait); the frame's decision reads it in the
 	// simulation (GameBattle::Advance).
-	if (promptSource_ && !session_.PromptOver()) prompt |= promptSource_();
-	return prompt;
+	return scene | (promptSource_ && !session_.PromptOver() ? promptSource_() : 0u);
 }
 
 void NetplayBattle::AfterGgpoCalls() {
@@ -310,6 +319,7 @@ void NetplayBattle::Follow(const GameEvent& event) {
 	// was (and the after-result stall rule no longer applies).
 	endKind_.reset();
 	phase_ = BattlePhase::Running;
+	fought_ = false; // log each game's first playable frame, not just the first one in the session
 	stalledAfterResult_ = 0;
 	netplay::Logf(log_, "netplay: the next game runs in place from frame %d", std::get<GameRestarted>(event).frame);
 }

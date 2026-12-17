@@ -13,6 +13,7 @@
 
 #include "game/VersusRematch.hxx"
 #include "game/battle/RollbackWindow.hxx"
+#include "game/battle/TeamGauge.hxx"
 
 #include "netplay/SyncTester.hxx"
 
@@ -148,7 +149,7 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	system_ = system;
 	slots_ = {};
 	anchors_ = {};
-	directorSlots_ = DirectorSlots::Identity();
+	ConfigureLineup(game::Lineup::Singles);
 	held_ = 0;
 	lastRestorable_ = -game::kRollbackReach - 1;
 	fought_ = ringsChecked_ = false;
@@ -399,9 +400,12 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	// The frame's decision (made from both machines' prompt words, or carried by a replay) decides the WIN before its
 	// update runs: a Rematch both chose over the WIN posts the game's own Restart to the System now, so the MatchRestart
 	// Request is this frame's (once per WIN, InPlaceGames::RestartDue).
-	if (games_.RestartDue(held_, frame.decisions.rematch, netplay::RematchPrompt::ChoicesIn(frame.prompts)))
+	if (games_.RestartDue(held_, frame.decisions.rematch, frame.rematchChoices))
 		RestartInPlace();
 	const bool readsInputs = !InputsIgnored();
+	// Run on the simulation clock, never the display clock. Replaying a
+	// corrected pad must give Cross Assault exactly the same meter.
+	if (gaugePolicy_ == GaugePolicy::Full && readsInputs) game::gauge::Fill(View());
 	fought_ = fought_ || readsInputs;
 	if (readsInputs) lastRestorable_ = held_;
 	const bool rewindable = held_ - lastRestorable_ <= game::kRollbackReach;
@@ -436,6 +440,13 @@ void GameBattle::RestartInPlace() {
 }
 
 // R33/R34: GGPO steps from the battle's first frame; every frame but a running round of Fight ignores the players.
+netplay::Scene GameBattle::SkippableScene() const {
+	if (!system_ || flow_.InFight()) return netplay::Scene::None;
+	if (flow_.Requested("IntroDemo")) return netplay::Scene::Intro;
+	if (flow_.Requested("FloorChangeDemo")) return netplay::Scene::Floor;
+	return netplay::Scene::None;
+}
+
 bool GameBattle::InputsIgnored() const {
 	return !system_ || !(flow_.InFight() && flow_.RoundRunning());
 }

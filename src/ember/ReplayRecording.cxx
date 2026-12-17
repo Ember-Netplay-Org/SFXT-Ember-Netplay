@@ -143,6 +143,9 @@ void ReplayRecording::Begin(const RoomMatch& room, const sfxt::game::BattleLaunc
 		recorder_.Finish({replay::EndKind::Cut, "a new match began before its end"}, {});
 		Close(Disposition::KeepLocal);
 	}
+	// Only lineups the spec marks recordable (opposing 1v1) are captured.
+	const sfxt::game::LineupSpec* spec = sfxt::game::SpecOf(launch.lineup);
+	if (!spec || !spec->recordable) return;
 	if (!writer_.Start()) {
 		sfxt::Log("replay: the writer's thread did not start: this match is not recorded");
 		return;
@@ -176,16 +179,11 @@ void ReplayRecording::Session(const sfxt::netplay::Seat& seat)
 			Close(Disposition::Drop);
 			return;
 		}
-	} else if (fighter->machines != sfxt::netplay::kMinMachines) {
-		sfxt::Log("replay: %s dropped: a replay holds a 1v1's two players, and this is a table of pairs' match",
-			path_.filename().string().c_str());
-		Close(Disposition::Drop);
-		return;
 	}
 	replay::Session session;
 	if (fighter) {
 		file_->played = true;
-		session.side = fighter->Side();
+		session.side = fighter->player; // only a singles launch opens a recording
 		session.inputDelay = fighter->inputDelay;
 	}
 	if (const auto& netplay = ember::RuntimeSession::netplay) {

@@ -46,9 +46,9 @@ bool ShellTakesPads();
 // The shell is on screen (or an open of it is under way). Any thread.
 bool ShellShown();
 
-// A lab build's change to each frame's shell view, after the game's own part of it (SidecarLayer::standInView); null: none.
-// DllMain, before the shell's first frame.
-void UseStandInView(void (*change)(sf4e::ui::ShellView& view));
+// A lab build's stand-in view and menu presses. DllMain, before the shell's first frame.
+struct SidecarLayer;
+void UseShellDevelopment(const SidecarLayer& layer);
 
 // The pick a Ready carries, as the shell's own Ready gets it (ShellGame::AddPick: the picker's team and stage). Game
 // thread.

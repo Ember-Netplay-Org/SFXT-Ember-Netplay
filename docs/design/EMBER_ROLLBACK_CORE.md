@@ -586,17 +586,18 @@ One function runs every simulated frame of every pass (live, resimulated, syncte
 ```cpp
 struct SfxtInput {
     std::uint16_t pad[2];   // [0] the machine's first fighter slot, [1] its second (2v2 on two machines; 0 in 1v1)
-    std::uint32_t prompt;   // the library's rematch prompt bits (ReadRuntimeMatchInput raw) and SFxT's intro-skip
-                            // ask (IntroSkipPrompt.hxx); never reaches the game
+    std::uint32_t prompt;   // rematch answers, scene and requested Start edge; never reaches the pads
 };
 static_assert(sizeof(SfxtInput) == 8, "== sf4e::session::GgpoInputBytes");   // checked again in ember/RoomBattle.cxx
 ```
 
-The prompt word's app bits (`netplay/IntroSkipPrompt.hxx`): bit 0 is "this machine's player asked for the intro's skip",
-sticky from the ask until the first fight frame. `NetplayBattle::LocalPrompt` makes this machine's word in one place, the
-ask beside the rematch bits; the session carries the word it is given and owns no ask. A frame skips the intro when both
-asks are present; the decision is a
-pure function of the frame's synced inputs, and `game/battle/DemoSkips` answers the game's own intro skip check from it.
+Introductions and stage-change cinematics play unless a fighter presses Start. Each machine reports IntroDemo or
+FloorChangeDemo (bits 1 and 2); bit 0 is a Start edge remembered only for that scene. One request is enough when
+everyone reports the same scene. The gate's answer applies only while the simulated scene matches. An instant rematch
+asks anew. `game/battle/DemoSkips` supplies that answer only to the intro and floor checks. It suppresses local
+skip answers at round results, match results and the outro: even with Start masked in the menu pad entries, the
+game can ask its device list separately. The wall break, stage load and round progression stay with the game.
+Spectators apply the same gates. Files use the resolved button already recorded for each frame, not live input.
 
 The intro's frames are ignored (below), and there GGPO's guess of the other machine's input is not just unrolled but
 stale: GGPO predicts by repeating the input it held when it began predicting, and only a counted misprediction or
@@ -608,8 +609,8 @@ a gate this machine's own word carries a deciding bit on is played only once `gg
 it (the step holds it as a prediction stall, its input already sent). GGPO's guess then ends when the other's input
 catches up with the gate, and it hands that frame's real words. (Beta 18 to 21 waited on every frame a bit was up on,
 which played the whole intro and WIN in lockstep on a slow link; the gates pay the wait twice a second.)
-The WIN's rematch prompt (`netplay/RematchPrompt.hxx`, bits 29-30) is decided by the same rules: `Hold` needs both
-machines on the prompt and `End` both choices, never one machine's ask.
+The WIN's rematch prompt (`netplay/RematchPrompt.hxx`, bits 29-30) uses the same wait: `Hold` needs all
+machines on the prompt and `End` every choice. The display uses the last confirmed choices, never a prediction.
 
 GGPO players are machines (GGPO matches endpoints by address). This slice is 1v1: two players, player p's `pad[0]` is
 director slot p. The battle's pad word is 32-bit, but its values fit in 16 bits (the native wire truncates to 16; R29):

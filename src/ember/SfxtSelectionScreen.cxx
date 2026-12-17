@@ -45,14 +45,14 @@ using sf4e::ui::MenuEntry;
 // How long a line about the editor stays on the status line.
 constexpr double kNoticeSeconds = 5;
 
-// What this player fills: one fighter, their pick's point, where they sit at a table of pairs (the room's Teams Pairs,
-// docs/design/EMBER_2V2.md 2.2); else the team.
+// A player with a human teammate picks one fighter. The solo side of a
+// 2v1 still chooses both, just as in singles.
 const pickpages::Fills& FillsNow(const PickSnapshot& snapshot)
 {
 	const auto& room = snapshot.Room();
 	const sf4e::room::Member* local = sf4e::room::FindMember(room, room.localMember);
 	const sf4e::room::Table* table = local ? sf4e::room::SeatTable(room, *local) : nullptr;
-	return table && table->teams == sf4e::room::Teams::Pairs ? pickpages::kOneFighterFills : pickpages::kTeamFills;
+	return table && sf4e::room::TeammateSeat(*table, local->seat) >= 0 ? pickpages::kOneFighterFills : pickpages::kTeamFills;
 }
 
 // The board `whose` pick is chosen on: the game's, once read; until then the roster eight across.

@@ -39,9 +39,9 @@ SyncTester::SyncTester(BattleGame& game, const Config& config)
 // False when the frame's gate is not kept (reported).
 bool SyncTester::Play(const FrameInputs& inputs, int frame, FramePass pass)
 {
-	const std::optional<FrameDecisions> decisions = gates_.Decide(frame, inputs);
-	if (!decisions) return Fail(Verdict::GateLost, frame, 0, "the frame's prompt gate is not kept");
-	const BattleFrame played = BattleInputs(inputs, game_.InputsIgnored(), *decisions);
+	const std::optional<ConfirmedPrompt> prompt = gates_.Decide(frame, inputs, game_.SkippableScene());
+	if (!prompt) return Fail(Verdict::GateLost, frame, 0, "the frame's prompt gate is not kept");
+	const BattleFrame played = BattleInputs(inputs, game_.InputsIgnored(), *prompt);
 	if (pass == FramePass::Live && played.decisions.introSkip) {
 		if (stats_.firstIntroSkip < 0) stats_.firstIntroSkip = frame;
 		++stats_.introSkips;

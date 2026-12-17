@@ -20,9 +20,7 @@
 //                    assertion would end the process).
 //   disconnect       the link cut at frame 500: both machines warn, count down
 //                    and fail as PeerLeft within 8.5 s.
-//   intro            both players ask for the intro's skip, at different frames: both
-//                    games decide it on the same frame, the first gate past the
-//                    later ask, and neither before.
+//   intro            both games watch until a single remote Start, then skip on the same confirmed gate.
 //   rematch          the rematch prompt over ignored frames, the two choices made
 //                    apart: both games hold and end on the same frames (gates),
 //                    with equal checkpoints and records.
@@ -32,13 +30,15 @@
 //   slowprompt       both players on the prompt for 300 frames over a link of
 //                    100 ms each way: the machines wait only at the prompt's
 //                    gates, not on every frame.
+//   stalltap         a tap refused by the prediction barrier reaches both
+//                    players once, but never combines with another attack.
 //   synctest         GGPO's own synctest backend over the same callbacks (also
 //                    what a run without an argument does).
 
 #include "SessionPair.hxx"
 
 #include "netplay/ConfirmedPrompts.hxx"
-#include "netplay/IntroSkipPrompt.hxx"
+#include "netplay/PadButtons.hxx"
 
 #include <cstdlib>
 #include <cstring>
@@ -240,31 +240,37 @@ void LosesThePeer()
 	}
 }
 
-// Both players ask for the intro's skip, at frames 5 and 38, over a link slower than the input delay: each machine runs
-// ahead of the other's inputs through the whole intro, so GGPO's guess of the other's prompt never ends there by itself
-// (netplay/ConfirmedPrompts.hxx). The two battles still skip it from the same frame: the first gate the later ask is
-// played on, and not the gate before it, where only one machine asked.
-void SkipsTheIntroTogether()
+// Play the opening ignored frames as either cinematic. Only a matching Start request may shorten it.
+void SceneRequest(Scene scene, bool press, int delayP1, int delayP2)
 {
-	constexpr int kDelay = 2;
-	static constexpr int kLater = 38;
-	constexpr int kFrames = GateFrom(kLater + kDelay) + 30;
-	SessionPair pair(kCleanLink, kDelay, kDelay);
-	// Each ask is sticky from the frame it is made on, as NetplayBattle's prompt word carries it.
-	pair.promptBits = [](int side, int frame) -> std::uint32_t { return frame >= (side ? kLater : 5) ? kPromptSkipIntro : 0; };
+	constexpr int kFrames = 90;
+	SessionPair pair(kCleanLink, delayP1, delayP2);
+	for (auto& game : pair.games) game.openingScene = scene;
+	pair.promptBits = [=](int side, int frame) {
+		return SceneWord(frame < MockBattle::kIntroFrames ? scene : Scene::None, press && side == 1 && frame >= 7);
+	};
 	pair.Synchronize();
 	CHECK(pair.RunTo(kFrames, std::chrono::seconds(20)));
 	CHECK(!pair.sessions[0].Failed() && !pair.sessions[1].Failed());
 	const int first[2] = {pair.games[0].IntroSkips().first, pair.games[1].IntroSkips().first};
-	CHECK_EQ(first[0], GateFrom(kLater + kDelay));
+	CHECK_EQ(first[0], press ? kPromptGateFrames : -1);
+	CHECK_EQ(pair.games[0].IntroSkips().live, press ? MockBattle::kIntroFrames - kPromptGateFrames : 0);
 	CHECK(pair.games[0].IntroSkips() == pair.games[1].IntroSkips());
 	CHECK_EQ(pair.games[0].InputViolations(), 0);
 	CHECK_EQ(pair.games[1].InputViolations(), 0);
 	CHECK(pair.Settle(kFrames));
 	CHECK(pair.checkpoints[0] == pair.checkpoints[1]);
 	CHECK(pair.inputs[0] == pair.inputs[1]);
-	std::printf("intro: both asked (5, 38); skipped from frame %d on both, %d frames played with it, %llu held\n", first[0],
+	std::printf("scene %d: P2 press %d, first skip %d on both, %d frames played with it, %llu held\n", static_cast<int>(scene), press, first[0],
 		pair.games[0].IntroSkips().live, static_cast<unsigned long long>(pair.sessions[0].GetStats().stalls));
+}
+
+void SkipsTheIntroTogether()
+{
+	SceneRequest(Scene::Intro, true, 2, 2);
+	SceneRequest(Scene::Intro, false, 2, 3);
+	SceneRequest(Scene::Floor, true, 0, 3);
+	SceneRequest(Scene::Floor, false, 3, 0);
 }
 
 // The rematch prompt over ignored frames (the WIN's, here the intro's): P1 is asked from frame 5 and chooses Rematch at
@@ -384,6 +390,31 @@ void PassesGgposSyncTest()
 		static_cast<unsigned long long>(session.GetStats().resimulated));
 }
 
+// Pause P2 long enough to reach the real prediction barrier. Both histories
+// must contain the same accepted input even if the press ended inside it.
+void TapDuringStall(std::uint16_t tap, std::uint16_t resumed, std::uint16_t expected)
+{
+	using Step = RollbackSession::StepResult;
+	SessionPair pair({0, 0, 0}, 0, 0);
+	pair.Synchronize();
+	CHECK(pair.RunTo(60, std::chrono::seconds(5)) && pair.Settle(60));
+	auto& p1 = pair.sessions[0];
+	while (p1.Step({}) == Step::Advanced) CHECK(p1.Frame() < 80);
+	const int stalled = p1.Frame();
+	CHECK(!pair.games[0].InputsIgnored());
+	CHECK(p1.Step(SfxtInput{{tap, 0}, 0}) == Step::PredictionStall);
+	CHECK(p1.Step({}) == Step::PredictionStall && p1.Frame() == stalled);
+	CHECK(pair.RunTo(stalled, std::chrono::seconds(5)) && pair.Settle(stalled));
+	CHECK(p1.Step(SfxtInput{{resumed, 0}, 0}) == Step::Advanced);
+	CHECK(pair.RunTo(90, std::chrono::seconds(5)) && pair.Settle(90));
+	for (const auto& history : pair.inputs) {
+		const auto index = static_cast<std::size_t>(stalled);
+		CHECK(history.size() > index + 1);
+		CHECK_EQ(history[index].inputs.machine[0].pad[0], expected);
+		CHECK_EQ(history[index + 1].inputs.machine[0].pad[0], ScriptedInput(0, stalled + 1).pad[0]);
+	}
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -403,6 +434,10 @@ int main(int argc, char** argv)
 	else if (!std::strcmp(which, "rematch")) DecidesTheRematchTogether();
 	else if (!std::strcmp(which, "letsgo")) LetsGoOfTheHoldTogether();
 	else if (!std::strcmp(which, "slowprompt")) WaitsOnlyAtThePromptsGates();
+	else if (!std::strcmp(which, "stalltap")) {
+		TapDuringStall(kHp, 0, kHp); // SFxT HP, not SF4's 0x400
+		TapDuringStall(kMp, kMk, kMk); // MP then MK must not become a tag
+	}
 	else if (!std::strcmp(which, "synctest")) PassesGgposSyncTest();
 	else CHECK(!"unknown case");
 	timeEndPeriod(1);

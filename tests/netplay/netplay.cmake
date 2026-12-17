@@ -14,7 +14,7 @@ sfxt_add_unit_test(NAME SfxtNetplayInputHistory LABELS unit SOURCES input_histor
 # A replay's late side (LateInputs.hxx): GGPO's guesses of a remote player and the frames a rollback goes back to.
 sfxt_add_unit_test(NAME SfxtNetplayLateInputs LABELS unit SOURCES late_inputs_test.cxx LIBS sfxt_netplay doctest::doctest STD 20
     TIMEOUT 15)
-# The intro's skip: both machines must ask, each ask waits past GGPO's prediction window, and the ask never reaches the pads.
+# Intro and floor skips: a fighter's Start request travels beside the pads, never automatically.
 sfxt_add_unit_test(NAME SfxtNetplayIntroSkip LABELS unit SOURCES intro_skip_test.cxx LIBS sfxt_netplay STD 20
     TIMEOUT 15)
 
@@ -27,7 +27,7 @@ sfxt_add_unit_test(NAME SfxtNetplayRollbackSession LABELS ggpo SOURCES rollback_
     LIBS sfxt_netplay_mock ws2_32 winmm STD 20 TIMEOUT 30 LOCKS loopback_udp_ports)
 foreach(row IN ITEMS "Delay0;delay0;60" "Delay2;delay2;60" "Desync;desync;40" "CallbackFailures;callbacks;40"
         "Disconnect;disconnect;40" "IntroSkip;intro;40" "Rematch;rematch;40"
-        "LetsGo;letsgo;40" "SlowPrompt;slowprompt;40")
+        "LetsGo;letsgo;40" "SlowPrompt;slowprompt;40" "StallTap;stalltap;40")
     list(GET row 0 name)
     list(GET row 1 case)
     list(GET row 2 timeout)
@@ -41,7 +41,7 @@ endforeach()
 # what each case checks. Run without one, it plays the watch case.
 sfxt_add_unit_test(NAME SfxtNetplayWatcherSession LABELS ggpo SOURCES watcher_session_test.cxx
     LIBS sfxt_netplay_mock ws2_32 winmm STD 20 TIMEOUT 60 LOCKS loopback_udp_ports)
-foreach(row IN ITEMS "Drop;drop;60" "Late;late;40" "Keep;keep;60")
+foreach(row IN ITEMS "Drop;drop;60" "Outage;outage;60" "Late;late;40" "Keep;keep;60")
     list(GET row 0 name)
     list(GET row 1 case)
     list(GET row 2 timeout)
@@ -55,7 +55,8 @@ endforeach()
 # (docs/design/EMBER_2V2.md stage 2; mesh_session_test.cxx says what each case checks).
 sfxt_add_unit_test(NAME SfxtNetplayMeshSession LABELS ggpo SOURCES mesh_session_test.cxx
     LIBS sfxt_netplay_mock ws2_32 winmm STD 20 TIMEOUT 30 LOCKS loopback_udp_ports)
-foreach(row IN ITEMS "Config;config;20" "Delay0;delay0;90" "Delay2;delay2;90" "Disconnect;disconnect;40" "Stagger;stagger;40")
+foreach(row IN ITEMS "Config;config;20" "Delay0;delay0;90" "Delay2;delay2;90" "Disconnect;disconnect;40" "Stagger;stagger;40"
+                     "StallTap;stalltap;40" "TrioDelay0;trio-delay0;90" "TrioDelay2;trio-delay2;90" "TrioDisconnect;trio-disconnect;40")
     list(GET row 0 name)
     list(GET row 1 case)
     list(GET row 2 timeout)

@@ -59,6 +59,7 @@ enum class HostState { Off, WaitingForMenu, WaitingForGameData, StartingHelper, 
 
 std::atomic<HostState> s_state{HostState::Off};
 SidecarLayer s_layer;
+std::wstring s_dataDir;
 // Kept for the process's life: its job ends the helper with the game. Made on a thread of its own from the sidecar's
 // start (StartEmberHelper), as SF4 Ember's launcher starts it beside the game: the process is made while the game boots,
 // so the main menu seldom waits on it. CreateProcess of sf4-net.exe can stall for seconds on Windows (the shim engine, an
@@ -313,7 +314,7 @@ void StartEmberHelper()
 	s_helperStart.askedMs = GetTickCount64();
 	const HANDLE thread = CreateThread(nullptr, 0, [](void*) -> DWORD {
 		s_helperStart.beganMs = GetTickCount64();
-		s_helperStart.started = s_helper->Start(HelperExe(), GetCurrentProcessId());
+		s_helperStart.started = s_helper->Start(HelperExe(), GetCurrentProcessId(), false, s_dataDir);
 		s_helperStart.madeMs = GetTickCount64();
 		s_helperStart.done = true;
 		return 0;
@@ -332,14 +333,16 @@ void StartEmberHelper()
 	s_helperStart.done = true;
 }
 
-void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook)
+void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook,
+                  std::wstring dataDir)
 {
 	UseTestName(layer.testName); // before xlive asks for the name, in the game's first GFWL call
 	UseRigPickFile(layer.rigPickFile);
-	UseStandInView(layer.standInView);
+	UseShellDevelopment(layer);
 	if (!hookD3D9) return;
 	s_state = HostState::WaitingForMenu;
 	s_layer = layer;
+	s_dataDir = std::move(dataDir);
 	sfxt::game::SetMenuPadOwner(&HoldsMenuPads);
 	// The game's LIVE Battle item leads into its own online menus, which Ember's offline xlive leaves searching forever:
 	// Ember takes it (game/MainMenuItems). Its error box becomes visible and logged (game/GameErrorBox). Its display mode

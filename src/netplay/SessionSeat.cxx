@@ -31,8 +31,8 @@ std::optional<std::string> Refusal(const Seat& seat)
 {
 	return std::visit(Overloaded{
 		[](const FighterSeat& fighter) -> std::optional<std::string> {
-			if (fighter.machines != kMinMachines && fighter.machines != kMaxMachines)
-				return "a fighter's seat of " + std::to_string(fighter.machines) + " machines (2, or 4 at a table of pairs)";
+			if (fighter.machines < kMinMachines || fighter.machines > kMaxMachines)
+				return "a fighter's seat of " + std::to_string(fighter.machines) + " machines (expected 2 to 4)";
 			if (fighter.player < 0 || fighter.player >= fighter.machines)
 				return "a fighter's seat as player " + std::to_string(fighter.player + 1) + " of " + std::to_string(fighter.machines);
 			if (fighter.inputDelay < 0 || fighter.inputDelay > sf4e::InputDelayWireCeiling) return "input delay out of range";

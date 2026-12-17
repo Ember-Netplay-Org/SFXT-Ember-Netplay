@@ -29,11 +29,15 @@ namespace sfxte {
 // The room's match as the session client holds it: each fighter's pick and payload in the match's order (P1, P2, then at
 // a table of pairs each side's partner: the library's TableSeats), the stage choice, the rules and the seed. One human a
 // side plays their pick's whole team; two a side each play their pick's point, the lead's as the side's point, in the
-// table's pair play (Scramble or Tag: LineupOf).
+// table's pair play (Scramble or Tag: LineupOf). DuoVsSolo reads three: seat 0 the left point, seat 1 the right solo's
+// whole team, seat 2 the left partner. CoopTraining reads two: seat 0 and seat 1's points are the left pair, and seat
+// 0's whole pick is the deterministic dummy right team for now.
 struct RoomMatch {
-	// How many of picks and payloads are the match's: 2, or 4 at a table of pairs (any other count is no match: LineupOf).
+	// How many of picks and payloads are the match's: 2 (Singles or CoopTraining), 3 (DuoVsSolo) or 4 (Scramble or
+	// Tag) (any other count, or a new pair play with the wrong count, is no match: LineupOf).
 	int fighters = 2;
-	// The table's pair play (room::Rules::pairPlay through the lobby), read only with four fighters.
+	// The table's pair play (room::Rules::pairPlay through the lobby): read at four fighters (Scramble/Tag), three
+	// (DuoVsSolo) and two (CoopTraining).
 	sf4e::room::PairPlay pairPlay = sf4e::room::PairPlay::Scramble;
 	std::array<sf4e::selection::Pick, sfxt::game::SlotsOf(sfxt::game::SidePlayers::Two)> picks{};
 	std::array<sf4e::selection::SeatPayload, sfxt::game::SlotsOf(sfxt::game::SidePlayers::Two)> payloads{};
@@ -52,9 +56,10 @@ struct LaunchRefused {
 };
 using RoomLaunch = std::variant<sfxt::game::BattleLaunch, LaunchRefused>;
 
-// The battle lineup of a room's match: two fighters play singles, four the table's pair play (room::Rules::pairPlay);
-// a match of any other count is refused. PairPlayOf is the way back, for a lineup of two humans a side (the developer
-// room's switch): Tag for Tag, else Scramble.
+// The battle lineup of a room's match: two fighters play Singles (unless the pair play is CoopTraining), four the
+// table's Scramble or Tag, three DuoVsSolo and two CoopTraining. A new pair play with the wrong count and a match of any
+// other count are refused. PairPlayOf is the way back (the developer room's switch): Tag, DuoVsSolo or CoopTraining for
+// those, else Scramble.
 std::variant<sfxt::game::Lineup, LaunchRefused> LineupOf(int fighters, sf4e::room::PairPlay pairPlay);
 sf4e::room::PairPlay PairPlayOf(sfxt::game::Lineup lineup);
 

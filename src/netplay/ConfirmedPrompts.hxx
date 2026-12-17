@@ -1,8 +1,7 @@
 #pragma once
 
 // Why the prompts decide only on gate frames, and why a gate this machine's prompt is up on plays only once every other
-// playing machine's input for it has come (docs/design/EMBER_ROLLBACK_CORE.md section 4.6). Two machines in a 1v1, four
-// at a table of pairs: "the others" below.
+// playing machine's input for it has come (docs/design/EMBER_ROLLBACK_CORE.md section 4.6). Two to four machines.
 //
 // The prompts decide on frames the battle ignores (the intro's, the WIN's), and GGPO never rolls such a frame back
 // (ggpo_set_inputs_ignored). Nor does it correct its guess there: GGPO predicts a missing input by repeating the input it
@@ -14,8 +13,8 @@
 // So every prompt decision rests on real words only, by three rules:
 //   - the words decide on gate frames alone (every kPromptGateFrames-th frame of the session); every other frame plays
 //     the decision its gate made (PromptGates);
-//   - a gate decides only when every machine's word carries its bits (all asked for the intro's skip; all are on the
-//     rematch prompt): a machine whose own word carries none decides nothing, whatever the others' words say;
+//   - a gate needs everyone's scene bits (or everyone's WIN bits for the rematch): a machine
+//     whose own word carries none decides nothing, whatever the others' words say;
 //   - a machine plays a gate its own word carries a deciding bit on only once every machine's input for that frame has
 //     come (RollbackSession::AdvanceLive waits, counted as a held frame). GGPO's guess then ends when the others' input
 //     catches up with the gate, and it hands this frame's real words.
@@ -38,8 +37,8 @@
 
 namespace sfxt::netplay {
 
-// The prompt bits a decision reads.
-constexpr std::uint32_t kDecidingPromptBits = kPromptSkipIntro | rematch::Bits;
+static_assert(((kSceneBits | kStartRequest) & rematch::Bits) == 0);
+constexpr std::uint32_t kDecidingPromptBits = rematch::Bits | kSceneBits;
 
 // A gate every half second of frames: an answer waits at most this long, and a slow link's wait comes twice a second.
 constexpr int kPromptGateFrames = 30;
@@ -51,13 +50,34 @@ static_assert(sf4e::InputDelayWireCeiling < kPromptGateFrames, "the input delay 
 constexpr bool PromptGate(int frame) { return frame % kPromptGateFrames == 0; }
 constexpr int GateOf(int frame) { return frame - frame % kPromptGateFrames; }
 
-// What a frame's synchronised words decide for the battle: the intro's skip and the WIN's rematch answer. A replay
-// carries the decisions themselves (FrameRecord), so a frame the battle ignores need not keep the words GGPO guessed.
-constexpr FrameDecisions DecidedBy(const FrameInputs& inputs) { return {IntroSkipDecision(inputs), RematchDecision(inputs)}; }
+// What one gate's synchronised prompt words decide before matching against the current scene or PromptGates's `over`
+// latch. Evaluated once per gate frame.
+struct GateWords {
+	Scene skip = Scene::None;
+	rematch::Win win = rematch::Win::Run;
+	unsigned choices = 0;
 
-// Each frame's decisions: a gate's from its words (DecidedBy), every other frame's its gate's. A rollback's replay of a
-// gate decides it again from the words it replays; a frame after it reads its own gate's, whichever frames were played
-// since. Keyed by the gate, so the answer for a frame is a function of the gates' words alone.
+	constexpr ConfirmedPrompt ForScene(Scene current) const
+	{
+		return {{current != Scene::None && current == skip, win}, choices};
+	}
+};
+
+// Run can be decided by an unarmed player alone. Only Hold and End imply all the real words have arrived.
+constexpr GateWords GateWordsOf(const FrameInputs& inputs)
+{
+	const auto win = RematchDecision(inputs);
+	return {RequestedSkip(inputs), win, win == rematch::Win::Run ? 0u : RematchPrompt::ChoicesIn(inputs)};
+}
+
+constexpr ConfirmedPrompt DecidedBy(const FrameInputs& inputs, Scene current = Scene::None)
+{
+	return GateWordsOf(inputs).ForScene(current);
+}
+
+// Each frame's confirmed prompt: a gate's from its words (GateWordsOf), every other frame's its gate's. A rollback's
+// replay of a gate decides it again from the words it replays; a frame after it reads its own gate's, whichever frames
+// were played since. Keyed by the gate, so the answer for a frame is a function of the gates' words alone.
 //
 // A rematch hold that lets go is over (a fighter left the prompt: their time ran out, or they went back to the room): a
 // gate that decides Run after a gate that decided Hold, and every gate after it, decides Run, whatever its words, and no
@@ -71,10 +91,10 @@ public:
 	static constexpr int kGates = 4;
 	static constexpr int kFramesPastReach = (kGates - 2) * kPromptGateFrames;
 
-	// The decisions frame `frame` plays with, given its synchronised words; none when its gate, or the gate a gate is
-	// decided after, is not kept: a frame the session cannot decide, which fails it. Frames come in the session's order
-	// from frame 0 (a gate before the frames that follow it, also in a rollback's replay).
-	std::optional<FrameDecisions> Decide(int frame, const FrameInputs& synced)
+	// The confirmed prompt frame `frame` plays with, given its synchronised words; none when its gate, or the gate a
+	// gate is decided after, is not kept: a frame the session cannot decide, which fails it. Frames come in the
+	// session's order from frame 0 (a gate before the frames that follow it, also in a rollback's replay).
+	std::optional<ConfirmedPrompt> Decide(int frame, const FrameInputs& synced, Scene current = Scene::None)
 	{
 		const int gate = GateOf(frame);
 		Entry& entry = ring_[Slot(gate)];
@@ -82,15 +102,15 @@ public:
 			static constexpr Entry kNothingHeld{}; // what the session's first gate is decided after
 			const Entry* before = gate == 0 ? &kNothingHeld : Kept(gate - kPromptGateFrames);
 			if (!before) return std::nullopt;
-			FrameDecisions decided = DecidedBy(synced);
-			const bool letGo = before->decisions.rematch == rematch::Win::Hold && decided.rematch == rematch::Win::Run;
+			const GateWords words = GateWordsOf(synced);
+			const bool letGo = before->words.win == rematch::Win::Hold && words.win == rematch::Win::Run;
 			const bool over = before->over || letGo;
-			if (over) decided.rematch = rematch::Win::Run;
-			entry = {gate, decided, over};
+			entry = {gate, {words.skip, over ? rematch::Win::Run : words.win, over ? 0u : words.choices}, over};
 			lastGate_ = gate;
 		}
 		if (entry.gate != gate) return std::nullopt;
-		return entry.decisions;
+		// Record the resolved button, not the gate: a late intro press cannot skip a floor change.
+		return entry.words.ForScene(current);
 	}
 
 	// The last gate decided ended a rematch hold that let go: this machine sends no rematch bits any more.
@@ -103,7 +123,7 @@ public:
 private:
 	struct Entry {
 		int gate = -1;
-		FrameDecisions decisions;
+		GateWords words;
 		bool over = false;
 	};
 

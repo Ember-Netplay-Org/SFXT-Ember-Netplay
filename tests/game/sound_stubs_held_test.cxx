@@ -237,9 +237,35 @@ void TheOldestEndlessReleasedPastTheCapIsStopped() {
 	CHECK_EQ(Released(sim.sounds).size(), size_t{16});
 }
 
+// Two consecutive corrections can first erase a sound and then place it a frame later. The replay still names
+// the same event, unless it changed the cue or the original sound has already been stopped.
+void ACorrectedPlayKeepsOnlyItsOwnLiveSound() {
+	for (const bool sameCue : {true, false}) {
+		Sim sim;
+		const auto before = sim.sounds.State();
+		const auto stub = sim.play(kShort, 4);
+		sim.sounds.Sync();
+		const auto first = sim.sounds.RealSounds().front().handle;
+		sim.sounds.Restore(before);
+		sim.sounds.Sync();
+		CHECK_EQ(sim.sounds.PlayingOutSounds().size(), size_t{1});
+		sim.sounds.Restore(before);
+		CHECK_EQ(sim.play(sameCue ? kShort : kEndless, 4), stub);
+		sim.sounds.Sync();
+		CHECK_EQ(sim.sounds.RealSounds().size(), size_t{1});
+		const auto& live = sim.sounds.RealSounds().front();
+		CHECK_EQ(live.frame, 2);
+		CHECK_EQ(live.handle == first, sameCue);
+		CHECK_EQ(sim.actor.plays.size(), sameCue ? size_t{1} : size_t{2});
+		for (int i = 0; i < SoundStubs::kParkedSyncs; ++i) sim.sounds.Sync();
+		CHECK_EQ(Has(sim.actor.stops, first), !sameCue);
+	}
+}
+
 } // namespace
 
 int main() {
+	ACorrectedPlayKeepsOnlyItsOwnLiveSound();
 	TheRuleIsOnePriorityBelowZero();
 	ALoopThatHoldsItsPlayerIsNeverPushedOut();
 	AFullCategoryOfHeldPlayersRefusesTheNextPlay();

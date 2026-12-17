@@ -1,7 +1,7 @@
 #pragma once
 
 // lab/TeamWatch: what the teams do that the Match director does not tally (EMBER_ROLLBACK_INGAME.md "Coverage"), read
-// from the fighters and the teams themselves, and the lab's gauge setting.
+// from the fighters and the teams themselves.
 //
 // Read (corpus, Steam addresses; checked against the coverage lines of a tags run, see the doc):
 //   - the HUD cockpit's point index per side (objects.hudCockpit: +0x54 its data, the cache at +0x44 + 8, current and
@@ -17,10 +17,6 @@
 //   - each team's Team::Detail::StatusComponent +0x30 the Cross Gauge, +0x34 its cap, 16.16 fixed point, 400.0 a bar
 //     (vf20 S 0x860610 adds and clamps, vf21 S 0x8603E0 spends).
 // A Cross Assault entry is a role going from 0 to 1 or 2.
-//
-// The gauge setting (SFXT_LAB_GAUGE=full) puts each team's gauge at three bars (or its cap, if lower) before every
-// update, the first play's and the replay's alike: a function of the state, so a replay repeats it. It lets the bot's
-// Super Arts, Cross Arts and Cross Assaults happen (the Match director's "AssaultStart" stayed 0 without it). Lab only.
 //
 // Game thread only. Includes: the battle objects.
 
@@ -38,7 +34,6 @@ namespace sfxt::lab {
 class TeamWatch {
 public:
 	static constexpr int kFighters = 4, kTeams = 2;
-	static constexpr std::int32_t kBar = 400 << 16, kFullGauge = 3 * kBar;
 
 	// A battle starts: nothing seen yet.
 	void Begin();
@@ -54,9 +49,6 @@ public:
 	// Cross Assault starters at round start are 0 and 2), or the side's first before any tag. With two a side (4 slots)
 	// slot k plays fighter k (docs/design/EMBER_2V2.md). The slots past the battle's read Unknown.
 	static std::array<Forward, LabBot::kMaxSlots> SlotForwards(const game::BattleSystem& s, game::SidePlayers sides);
-
-	// SFXT_LAB_GAUGE=full: every team's gauge to three bars, or its cap when that is lower.
-	static void FillGauges(const game::BattleSystem& s);
 
 private:
 	struct Fighter {

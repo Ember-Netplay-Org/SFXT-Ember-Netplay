@@ -53,19 +53,37 @@ std::array<char, 4> StageCodeOf(const roster::StageFloor& stage) {
 	return Code(roster::StageAt(stage.stage)->code);
 }
 
+namespace {
+
+struct RoomLineupRule {
+	int fighters;
+	sf4e::room::PairPlay pairPlay;
+	sfxt::game::Lineup lineup;
+};
+// Explicit valid (fighters, PairPlay) pairs. Singles accepts both Scramble (default) and Tag (kept for compatibility
+// with tables whose pair rule remained Tag); any unknown PairPlay or mismatched count is refused.
+constexpr RoomLineupRule kRoomLineups[] = {
+	{sfxt::game::SeatsOf(sfxt::game::Lineup::Singles), sf4e::room::PairPlay::Scramble, sfxt::game::Lineup::Singles},
+	{sfxt::game::SeatsOf(sfxt::game::Lineup::Singles), sf4e::room::PairPlay::Tag, sfxt::game::Lineup::Singles},
+	{sfxt::game::SeatsOf(sfxt::game::Lineup::Scramble), sf4e::room::PairPlay::Scramble, sfxt::game::Lineup::Scramble},
+	{sfxt::game::SeatsOf(sfxt::game::Lineup::Tag), sf4e::room::PairPlay::Tag, sfxt::game::Lineup::Tag},
+	{sfxt::game::SeatsOf(sfxt::game::Lineup::DuoVsSolo), sf4e::room::PairPlay::DuoVsSolo, sfxt::game::Lineup::DuoVsSolo},
+	{sfxt::game::SeatsOf(sfxt::game::Lineup::CoopTraining), sf4e::room::PairPlay::CoopTraining, sfxt::game::Lineup::CoopTraining},
+};
+
+} // namespace
+
 std::variant<sfxt::game::Lineup, LaunchRefused> LineupOf(int fighters, sf4e::room::PairPlay pairPlay) {
-	if (fighters == sfxt::game::SlotsOf(sfxt::game::SidePlayers::One)) return sfxt::game::Lineup::Singles;
-	if (fighters != sfxt::game::SlotsOf(sfxt::game::SidePlayers::Two))
-		return LaunchRefused{EntryRefusal::UnsupportedMatch, "a match of " + std::to_string(fighters) + " fighters"};
-	switch (pairPlay) {
-	case sf4e::room::PairPlay::Scramble: return sfxt::game::Lineup::Scramble;
-	case sf4e::room::PairPlay::Tag: return sfxt::game::Lineup::Tag;
-	}
-	return LaunchRefused{EntryRefusal::UnsupportedMatch, "pair play " + std::to_string(static_cast<int>(pairPlay))};
+	for (const RoomLineupRule& rule : kRoomLineups)
+		if (rule.fighters == fighters && rule.pairPlay == pairPlay) return rule.lineup;
+	return LaunchRefused{EntryRefusal::UnsupportedMatch,
+		"a match of " + std::to_string(fighters) + " fighters with pair play " + std::to_string(static_cast<int>(pairPlay))};
 }
 
 sf4e::room::PairPlay PairPlayOf(sfxt::game::Lineup lineup) {
-	return lineup == sfxt::game::Lineup::Tag ? sf4e::room::PairPlay::Tag : sf4e::room::PairPlay::Scramble;
+	for (const RoomLineupRule& rule : kRoomLineups)
+		if (rule.lineup == lineup) return rule.pairPlay;
+	return sf4e::room::PairPlay::Scramble;
 }
 
 RoomLaunch BattleLaunchFromRoom(const RoomMatch& match) {
@@ -73,15 +91,18 @@ RoomLaunch BattleLaunchFromRoom(const RoomMatch& match) {
 	const auto lineup = LineupOf(match.fighters, match.pairPlay);
 	if (const auto* refused = std::get_if<LaunchRefused>(&lineup)) return *refused;
 	launch.lineup = std::get<sfxt::game::Lineup>(lineup);
-	std::array<picks::SeatTeam, sfxt::game::SlotsOf(sfxt::game::SidePlayers::Two)> seats{};
-	for (int slot = 0; slot < match.fighters; ++slot) {
+	const sfxt::game::LineupSpec& spec = *sfxt::game::SpecOf(launch.lineup);
+	std::array<picks::SeatTeam, sfxt::game::kMaxSlots> seats{};
+	for (int slot = 0; slot < spec.seats; ++slot) {
 		const auto at = static_cast<std::size_t>(slot);
 		if (!picks::ValidSeat(match.picks[at], match.payloads[at], match.gameRule))
 			return LaunchRefused{EntryRefusal::UnsupportedMatch, "seat " + std::to_string(slot + 1) + "'s pick"};
 		seats[at] = picks::FromSeat(match.picks[at], match.payloads[at]);
 	}
-	for (std::size_t side = 0; side < 2; ++side)
-		launch.teams[side] = sfxt::game::SidePlayersOf(launch.lineup) == sfxt::game::SidePlayers::Two ? PairTeamOf(seats[side], seats[side + 2]) : LaunchTeamOf(seats[side]);
+	for (std::size_t side = 0; side < 2; ++side) {
+		const sfxt::game::SidePick& pick = spec.sidePicks[side];
+		launch.teams[side] = pick.IsPair() ? PairTeamOf(seats[pick.point], seats[pick.partner]) : LaunchTeamOf(seats[pick.point]);
+	}
 	const std::optional<roster::StageFloor> stage = roster::StageFloorOf(match.stage);
 	if (!stage) return LaunchRefused{EntryRefusal::UnsupportedStage, "stage choice " + std::to_string(match.stage)};
 	launch.stage = StageCodeOf(*stage);

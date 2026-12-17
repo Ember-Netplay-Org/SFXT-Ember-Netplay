@@ -169,8 +169,8 @@ Room on screen: ImGui lays out in the game's backbuffer pixels (`ImGui_ImplWin32
 ## The shell's features against SFV Ember 0.2.0 (audit 2026-12-04)
 
 What SFV Ember 0.2.0 (`D:\sf4-wt\sfv-020\src\ember`) wires through the library's seats and capabilities, and where SFxT
-stands. "Proven" means seen in a two-copy run on the laptop (`EMBER_NETPLAY_RUNS.md` part 9); "off" means a capability
-left false on purpose, with the reason in the file named. Updated 2026-12-04 after the training and review merges.
+stood on 2026-12-04. "Proven" means seen in a two-copy run on the laptop (`EMBER_NETPLAY_RUNS.md` part 9); "off" means a capability
+left false on purpose, with the reason in the file named. Historical audit from 2026-12-04 after the training and review merges; rows where SFxT has since moved on are annotated with their 2026-12-16 status.
 
 | Feature | SFV 0.2.0 | SFxT | Next |
 |---|---|---|---|
@@ -178,16 +178,16 @@ left false on purpose, with the reason in the file named. Updated 2026-12-04 aft
 | Fight chat: pad chord (View + direction) | `UpdateFightChatPad` (holds the chord's directions) | wired; the quick lines proven with a virtual pad, the hold unproven: `fightchat::PadUpdate` samples it, `NetplayBattle::SetLocalHold` takes the directions out of the fight's local input while it is held, as SFV holds them (View itself still reaches the fight: SFxT's View bit in the pad word is not named) | a pad run |
 | Mute, silenced, warnings, notice pages, rate limits | library only (`ui/ModerationGate`, `netplay/Moderation`) | mute proven (room chat); silencing and warnings need the bridge's moderation and were not exercised; no rate notice seen (a burst is queued one message at a time, as in SF4) | a bridge-side check |
 | In-fight netplay notices (stall, unstable link, countdown, hard notices) | `SfvHud.cxx` `DrawMatchNotice` without the strip | wired, unproven (abf23bc2 `DrawFightNotice`): before, `PushAlert` reached only the shell's status line | an impaired-link run |
-| Match strip (names, ping, delay, rollbacks) | `DrawSfvMatchHud` | not wired: needs SFxT's HUD measured for `BattleHud` (`SfxtProduct.cxx`), a placement choice | design |
-| Spectating | `caps.spectators`, watcher streams | off (`RoomBattle.hxx`: no spectators in this slice) | design: a spectator stream from the rollback core |
-| Replays and shared replays (with the winner) | `SfvReplays.cxx` | off (`NoReplays`, no `replayFiles`) | design: a recording format from seed and inputs |
+| Match strip (names, ping, delay, rollbacks) | `DrawSfvMatchHud` | 2026-12-04: not wired. 2026-12-16: wired (`DrawMatchHud` in `SfxtShell.cxx`, `kBattleHud` in `SfxtProduct.cxx`) | none |
+| Spectating | `caps.spectators`, watcher streams | 2026-12-04: off. 2026-12-16: wired for 1v1 (`caps.spectators` in `SfxtGame.cxx`, `src/ember/RoomWatch.cxx`; 2v2/team games stay unspectated) | 1v1 only |
+| Replays and shared replays (with the winner) | `SfvReplays.cxx` | 2026-12-04: off. 2026-12-16: wired (`SfxtReplaysService` in `SfxtGame.cxx`, `*.sfxtreplay` in `SfxtProduct.cxx`, Archive/shared replays, playlist, video export, seek, meter and takeover) | none |
 | Rematch in place | `rematchInPlace`, held WIN frames | on (`SfxtCatalog.cxx`, `RoomBattle.hxx`; docs/design/EMBER_MATCH_FLOW.md "Rematch in place") | built: the WIN held under rollback, the game's own Restart |
-| Player card, mastery (FP/BP), ready timers, room notices (kick, closed) | library | wired; FP/BP and idle stamps shown (pictures); the kick notice is lost when the shell was away (library: `ApplicationShell::UpdateRoomTransitions` says "You left the room."; sent to main) | library fix |
-| Rank names and emblems | `SfvRanks`, `LeagueImage` | not wired (`rankingClasses` null, `RankingEmblem` missing) | Kate's choice (`RANKS.md`) |
-| Controller layouts / button setup | stubs (same as SFxT) | stubs | design |
-| Update offer | release repository | off: no releases (`SfxtProduct.cxx`) | when SFxT Ember publishes |
-| Crash and desync report sending | launcher courier | off: the crash record stays local (`sfxt/CrashRecord.hxx`) | design: a courier and an endpoint |
-| Discord presence / invites, Steam identity | companion exe, Steam ticket | off (`SfxtProduct.cxx`, community exe has no Steam) | Kate's choice |
+| Player card, mastery (FP/AP), ready timers, room notices (kick, closed) | library | wired; FP/AP (`SfxtLocale.inc`) and idle stamps shown; 2026-12-04 kick-notice bug when the shell was away was fixed in library `c7e5e321c` (`EMBER_NETPLAY_RUNS.md`) | none |
+| Rank names and emblems | `SfvRanks`, `LeagueImage` | 2026-12-04: not wired. 2026-12-16: wired (`rankingClasses = sfxte::ranks::kBattleClasses` in `SfxtProduct.cxx`, Battle Classes D to Grand Master with emblems) | none |
+| Controller layouts / button setup | stubs (same as SFxT) | stubs (`SettingsFeatures::padLayer` off; device handoff only) | design |
+| Update offer | release repository | 2026-12-04: off. 2026-12-16: wired (`Ember-Netplay-Org/SFXT-Ember-Netplay` in `SfxtProduct.cxx`, `SfxtLauncherUpdates` and `Updater.exe`) | none |
+| Crash and desync report sending | launcher courier | 2026-12-04: off. 2026-12-16: wired in player builds (`DesyncCourier` in `Launcher.cxx`, `SfxtDesyncReporter.cxx`; disabled in `SFXT_LAB` builds; local `sfxt-crash.log` still kept) | none |
+| Discord presence / invites, Steam identity | companion exe, Steam ticket | 2026-12-04: off. 2026-12-16: no companion; `SfxtSteam` reads the running client for a local public-room key, not an ownership ticket | Discord account linking remains separate |
 | Random fighter follow | every game frame | wired (abf23bc2: every overlay frame, was only while the shell was shown) | none |
 | Arcade winner keeps the fighter (picker cue) | `KeepsFighter` into the picker | not wired in the picker (the room enforces it) | a picker cue for a kept team (small design) |
 | Banned stages | `caps.bannedStages` | off | the stand-in stage is a choice |
