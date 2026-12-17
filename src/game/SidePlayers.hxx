@@ -20,34 +20,36 @@ enum class SidePlayers { One, Two, TwoLeft };
 inline constexpr int kMaxSlots = 4;
 inline constexpr std::uint8_t kNoSlot = 0xFF;
 
+// The native player records of a side layout, and how many of them side 0 (left) owns, at its SidePlayers index.
+struct SideLayout {
+	SidePlayers players = SidePlayers::One;
+	int slots = 0;
+	int leftSlots = 0;
+};
+inline constexpr std::array<SideLayout, 3> kSideLayouts{{
+	{SidePlayers::One, 2, 1},
+	{SidePlayers::Two, 4, 2},
+	{SidePlayers::TwoLeft, 3, 2},
+}};
+namespace detail {
+constexpr bool ValidSideLayouts() {
+	for (std::size_t i = 0; i < kSideLayouts.size(); ++i)
+		if (static_cast<std::size_t>(kSideLayouts[i].players) != i) return false;
+	return true;
+}
+} // namespace detail
+static_assert(detail::ValidSideLayouts(), "every SideLayout sits at its SidePlayers index");
+
+constexpr const SideLayout& LayoutOf(SidePlayers players) {
+	return kSideLayouts[static_cast<std::size_t>(players)];
+}
 // The battle's native input slots: one per player record.
-constexpr int SlotsOf(SidePlayers players) {
-	switch (players) {
-	case SidePlayers::One: return 2;
-	case SidePlayers::Two: return 4;
-	case SidePlayers::TwoLeft: return 3;
-	}
-	return 0;
-}
+constexpr int SlotsOf(SidePlayers players) { return LayoutOf(players).slots; }
 // The native input slots on side 0 (left).
-constexpr int LeftSlotsOf(SidePlayers players) {
-	switch (players) {
-	case SidePlayers::One: return 1;
-	case SidePlayers::Two:
-	case SidePlayers::TwoLeft: return 2;
-	}
-	return 0;
-}
+constexpr int LeftSlotsOf(SidePlayers players) { return LayoutOf(players).leftSlots; }
 // The side a slot plays: record 0/1 left (point, partner), record 2 the right solo / dummy; in four records 0,1 left
 // and 2,3 right.
-constexpr int SideOfSlot(SidePlayers players, int slot) {
-	switch (players) {
-	case SidePlayers::One: return slot;
-	case SidePlayers::Two: return slot / 2;
-	case SidePlayers::TwoLeft: return slot < 2 ? 0 : 1;
-	}
-	return 0;
-}
+constexpr int SideOfSlot(SidePlayers players, int slot) { return slot < LeftSlotsOf(players) ? 0 : 1; }
 // The slot of the other side in the same place (side 0's point faces side 1's point): the mirror a symmetric bot plays.
 // The three-record layouts have one right slot facing both left slots, so its mirror is the left point (slot 0).
 constexpr int AcrossSlot(SidePlayers players, int slot) {
@@ -109,16 +111,21 @@ struct LineupSpec {
 };
 
 inline constexpr std::array<LineupSpec, 5> kLineupSpecs{{
-	{Lineup::Singles, "singles", SidePlayers::One, 2, 1, 2, {0, 0, 1, 1}, 0, {0, 1, kNoSlot, kNoSlot},
-	 {SidePick{0, kNoSlot}, SidePick{1, kNoSlot}}, true, true, false},
-	{Lineup::Scramble, "scramble", SidePlayers::Two, 4, 2, 4, {0, 1, 2, 3}, 1, {0, 2, 1, 3},
-	 {SidePick{0, 2}, SidePick{1, 3}}, false, false, false},
-	{Lineup::Tag, "tag", SidePlayers::Two, 4, 2, 4, {0, 1, 2, 3}, 0, {0, 2, 1, 3},
-	 {SidePick{0, 2}, SidePick{1, 3}}, false, false, false},
-	{Lineup::DuoVsSolo, "duo-vs-solo", SidePlayers::TwoLeft, 3, 2, 3, {0, 1, 2, 2}, 0, {0, 2, 1, kNoSlot},
-	 {SidePick{0, 2}, SidePick{1, kNoSlot}}, false, false, false},
-	{Lineup::CoopTraining, "coop-training", SidePlayers::TwoLeft, 3, 2, 2, {0, 1, 2, 2}, 0, {0, 1, kNoSlot, kNoSlot},
-	 {SidePick{0, 1}, SidePick{0, kNoSlot}}, false, false, true},
+	{.lineup = Lineup::Singles, .name = "singles", .sidePlayers = SidePlayers::One, .nativePlayers = 2, .leftPlayers = 1,
+	 .seats = 2, .devices = {0, 0, 1, 1}, .scramble = 0, .directorSlot = {0, 1, kNoSlot, kNoSlot},
+	 .sidePicks = {SidePick{0, kNoSlot}, SidePick{1, kNoSlot}}, .allowsWatchers = true, .recordable = true, .practice = false},
+	{.lineup = Lineup::Scramble, .name = "scramble", .sidePlayers = SidePlayers::Two, .nativePlayers = 4, .leftPlayers = 2,
+	 .seats = 4, .devices = {0, 1, 2, 3}, .scramble = 1, .directorSlot = {0, 2, 1, 3},
+	 .sidePicks = {SidePick{0, 2}, SidePick{1, 3}}, .allowsWatchers = false, .recordable = false, .practice = false},
+	{.lineup = Lineup::Tag, .name = "tag", .sidePlayers = SidePlayers::Two, .nativePlayers = 4, .leftPlayers = 2,
+	 .seats = 4, .devices = {0, 1, 2, 3}, .scramble = 0, .directorSlot = {0, 2, 1, 3},
+	 .sidePicks = {SidePick{0, 2}, SidePick{1, 3}}, .allowsWatchers = false, .recordable = false, .practice = false},
+	{.lineup = Lineup::DuoVsSolo, .name = "duo-vs-solo", .sidePlayers = SidePlayers::TwoLeft, .nativePlayers = 3, .leftPlayers = 2,
+	 .seats = 3, .devices = {0, 1, 2, 2}, .scramble = 0, .directorSlot = {0, 2, 1, kNoSlot},
+	 .sidePicks = {SidePick{0, 2}, SidePick{1, kNoSlot}}, .allowsWatchers = false, .recordable = false, .practice = false},
+	{.lineup = Lineup::CoopTraining, .name = "coop-training", .sidePlayers = SidePlayers::TwoLeft, .nativePlayers = 3, .leftPlayers = 2,
+	 .seats = 2, .devices = {0, 1, 2, 2}, .scramble = 0, .directorSlot = {0, 1, kNoSlot, kNoSlot},
+	 .sidePicks = {SidePick{0, 1}, SidePick{0, kNoSlot}}, .allowsWatchers = false, .recordable = false, .practice = true},
 }};
 
 namespace detail {
@@ -151,18 +158,15 @@ constexpr bool ValidLineupSpecs() {
 } // namespace detail
 static_assert(detail::ValidLineupSpecs(), "every LineupSpec agrees on its topology, seats, devices and director slots");
 
-constexpr const LineupSpec* SpecOf(Lineup lineup) {
-	for (const LineupSpec& spec : kLineupSpecs)
-		if (spec.lineup == lineup) return &spec;
-	return nullptr;
+// ValidLineupSpecs gives every row its Lineup value as its index: a Lineup that names a row indexes its spec directly,
+// and one made from an integer is checked with ValidLineup first.
+constexpr const LineupSpec& SpecOf(Lineup lineup) {
+	return kLineupSpecs[static_cast<std::size_t>(lineup)];
 }
-constexpr bool ValidLineup(Lineup lineup) { return SpecOf(lineup) != nullptr; }
+constexpr bool ValidLineup(Lineup lineup) { return static_cast<std::size_t>(lineup) < kLineupSpecs.size(); }
 
 // The lineup's word, in logs and in the developer switches that choose one (PairLineupOfWord).
-constexpr const char* Name(Lineup lineup) {
-	const LineupSpec* spec = SpecOf(lineup);
-	return spec ? spec->name : "?";
-}
+constexpr const char* Name(Lineup lineup) { return SpecOf(lineup).name; }
 // SFXT_FORCE_PAIRS and SFXT_DEV_TEAMS: the lineup name, plus the older aliases for Scramble.
 constexpr std::optional<Lineup> PairLineupOfWord(std::string_view word) {
 	if (word == "1" || word == "pairs") return Lineup::Scramble;
@@ -171,20 +175,11 @@ constexpr std::optional<Lineup> PairLineupOfWord(std::string_view word) {
 	return std::nullopt;
 }
 // The slot layout of a lineup: Scramble and Tag both seat two humans a side.
-constexpr SidePlayers SidePlayersOf(Lineup lineup) {
-	const LineupSpec* spec = SpecOf(lineup);
-	return spec ? spec->sidePlayers : SidePlayers::One;
-}
-// The native input slots of a lineup: 2, 4, 4, 3, 3 for Singles, Scramble, Tag, DuoVsSolo, CoopTraining; 0 invalid.
-constexpr int SlotsOf(Lineup lineup) {
-	const LineupSpec* spec = SpecOf(lineup);
-	return spec ? spec->nativePlayers : 0;
-}
+constexpr SidePlayers SidePlayersOf(Lineup lineup) { return SpecOf(lineup).sidePlayers; }
+// The native input slots of a lineup: 2, 4, 4, 3, 3 for Singles, Scramble, Tag, DuoVsSolo, CoopTraining.
+constexpr int SlotsOf(Lineup lineup) { return SpecOf(lineup).nativePlayers; }
 // The playing machines (GGPO players, room seats) of a lineup: 2, 4, 4, 3, 2 for Singles, Scramble, Tag, DuoVsSolo,
-// CoopTraining; 0 invalid. CoopTraining's third native director slot is neutral and no machine drives it.
-constexpr int SeatsOf(Lineup lineup) {
-	const LineupSpec* spec = SpecOf(lineup);
-	return spec ? spec->seats : 0;
-}
+// CoopTraining. CoopTraining's third native director slot is neutral and no machine drives it.
+constexpr int SeatsOf(Lineup lineup) { return SpecOf(lineup).seats; }
 
 } // namespace sfxt::game

@@ -70,7 +70,7 @@ constexpr GateWords GateWordsOf(const FrameInputs& inputs)
 	return {RequestedSkip(inputs), win, win == rematch::Win::Run ? 0u : RematchPrompt::ChoicesIn(inputs)};
 }
 
-constexpr ConfirmedPrompt DecidedBy(const FrameInputs& inputs, Scene current = Scene::None)
+constexpr ConfirmedPrompt DecidedBy(const FrameInputs& inputs, Scene current)
 {
 	return GateWordsOf(inputs).ForScene(current);
 }
@@ -94,7 +94,7 @@ public:
 	// The confirmed prompt frame `frame` plays with, given its synchronised words; none when its gate, or the gate a
 	// gate is decided after, is not kept: a frame the session cannot decide, which fails it. Frames come in the
 	// session's order from frame 0 (a gate before the frames that follow it, also in a rollback's replay).
-	std::optional<ConfirmedPrompt> Decide(int frame, const FrameInputs& synced, Scene current = Scene::None)
+	std::optional<ConfirmedPrompt> Decide(int frame, const FrameInputs& synced, Scene current)
 	{
 		const int gate = GateOf(frame);
 		Entry& entry = ring_[Slot(gate)];

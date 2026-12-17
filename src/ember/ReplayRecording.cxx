@@ -144,8 +144,8 @@ void ReplayRecording::Begin(const RoomMatch& room, const sfxt::game::BattleLaunc
 		Close(Disposition::KeepLocal);
 	}
 	// Only lineups the spec marks recordable (opposing 1v1) are captured.
-	const sfxt::game::LineupSpec* spec = sfxt::game::SpecOf(launch.lineup);
-	if (!spec || !spec->recordable) return;
+	const sfxt::game::LineupSpec& spec = sfxt::game::SpecOf(launch.lineup);
+	if (!spec.recordable) return;
 	if (!writer_.Start()) {
 		sfxt::Log("replay: the writer's thread did not start: this match is not recorded");
 		return;

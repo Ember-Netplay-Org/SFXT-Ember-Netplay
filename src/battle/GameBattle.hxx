@@ -117,8 +117,7 @@ public:
 	std::uint16_t ReadLocalPad(int slot);
 	// The gauge policy implied by a battle lineup (practice lineups refill Cross Gauge on playable frames).
 	static constexpr GaugePolicy GaugePolicyOf(game::Lineup lineup) {
-		const game::LineupSpec* spec = game::SpecOf(lineup);
-		return spec && spec->practice ? GaugePolicy::Full : GaugePolicy::Standard;
+		return game::SpecOf(lineup).practice ? GaugePolicy::Full : GaugePolicy::Standard;
 	}
 	// The agreed launch controls both pad routing and practice gauge refill.
 	void ConfigureLineup(game::Lineup lineup) {

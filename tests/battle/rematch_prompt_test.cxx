@@ -10,6 +10,7 @@
 #include <doctest/doctest.h>
 
 using sfxt::netplay::RematchPrompt;
+using sfxt::netplay::Scene;
 namespace rematch = sf4e::rematch;
 
 namespace {
@@ -26,7 +27,7 @@ sfxt::netplay::FrameInputs Words(unsigned machine0, unsigned machine1)
 rematch::Win Frame(RematchPrompt& prompt, unsigned machine0, unsigned machine1)
 {
 	const sfxt::netplay::FrameInputs words = Words(machine0, machine1);
-	const auto confirmed = sfxt::netplay::DecidedBy(words);
+	const auto confirmed = sfxt::netplay::DecidedBy(words, Scene::None);
 	return prompt.Frame(confirmed.decisions.rematch, confirmed.rematchChoices);
 }
 
@@ -119,7 +120,7 @@ void AHoldThatLetsGoIsOver() {
 	constexpr int kGate = sfxt::netplay::kPromptGateFrames;
 	sfxt::netplay::PromptGates gates;
 	const auto at = [&](int frame, unsigned machine0, unsigned machine1) {
-		return gates.Decide(frame, Words(machine0, machine1))->decisions.rematch;
+		return gates.Decide(frame, Words(machine0, machine1), Scene::None)->decisions.rematch;
 	};
 	CHECK_EQ(at(0, rematch::AskingBit, 0), rematch::Win::Run); // not every prompt open yet: not over
 	CHECK_FALSE(gates.Over());
@@ -127,7 +128,7 @@ void AHoldThatLetsGoIsOver() {
 	CHECK_EQ(at(2 * kGate, rematch::ChoiceBit, 0), rematch::Win::Run);
 	CHECK(gates.Over());
 	CHECK_EQ(at(2 * kGate + 1, rematch::ChoiceBit, rematch::ChoiceBit), rematch::Win::Run); // its frames
-	const auto afterOver = gates.Decide(3 * kGate, Words(rematch::ChoiceBit, rematch::ChoiceBit));
+	const auto afterOver = gates.Decide(3 * kGate, Words(rematch::ChoiceBit, rematch::ChoiceBit), Scene::None);
 	REQUIRE(afterOver);
 	CHECK_EQ(afterOver->decisions.rematch, rematch::Win::Run); // and every gate after it
 	CHECK_EQ(afterOver->rematchChoices, 0u);
@@ -147,21 +148,21 @@ void AHoldThatLetsGoIsOver() {
 // A frame whose gate is not kept cannot be decided: the session fails rather than playing Run.
 void AFrameWithoutItsGateIsLost() {
 	sfxt::netplay::PromptGates gates;
-	CHECK_FALSE(gates.Decide(5, Words(0, 0)).has_value());                                   // no gate 0 yet
-	CHECK_FALSE(gates.Decide(sfxt::netplay::kPromptGateFrames, Words(0, 0)).has_value());    // gate 1 without gate 0
-	CHECK(gates.Decide(0, Words(0, 0)).has_value());
-	CHECK_FALSE(gates.Decide(3 * sfxt::netplay::kPromptGateFrames - 1, Words(0, 0)).has_value()); // gate 2 never decided
+	CHECK_FALSE(gates.Decide(5, Words(0, 0), Scene::None).has_value());                                   // no gate 0 yet
+	CHECK_FALSE(gates.Decide(sfxt::netplay::kPromptGateFrames, Words(0, 0), Scene::None).has_value());    // gate 1 without gate 0
+	CHECK(gates.Decide(0, Words(0, 0), Scene::None).has_value());
+	CHECK_FALSE(gates.Decide(3 * sfxt::netplay::kPromptGateFrames - 1, Words(0, 0), Scene::None).has_value()); // gate 2 never decided
 }
 
 // Live UI choices are split from serialized FrameDecisions by construction; neither predicted choices nor raw prompts
 // can change the WIN between gates.
 void PromptsTravelBesideTheGameInputs() {
 	sfxt::netplay::PromptGates gates;
-	const auto held = gates.Decide(0, Words(rematch::ChoiceBit, rematch::AskingBit));
+	const auto held = gates.Decide(0, Words(rematch::ChoiceBit, rematch::AskingBit), Scene::None);
 	REQUIRE(held);
 	CHECK_EQ(held->decisions.rematch, rematch::Win::Hold);
 	CHECK_EQ(held->rematchChoices, 1u);
-	const auto guessed = gates.Decide(1, Words(rematch::ChoiceBit, rematch::ChoiceBit));
+	const auto guessed = gates.Decide(1, Words(rematch::ChoiceBit, rematch::ChoiceBit), Scene::None);
 	REQUIRE(guessed);
 	CHECK_EQ(guessed->decisions.rematch, rematch::Win::Hold);
 	CHECK_EQ(guessed->rematchChoices, 1u);
@@ -169,7 +170,7 @@ void PromptsTravelBesideTheGameInputs() {
 	synced.machine[0].pad[0] = 0x40;
 	synced.machine[0].prompt = rematch::ChoiceBit;
 	synced.machine[1].prompt = rematch::ChoiceBit;
-	const sfxt::netplay::BattleFrame frame = sfxt::netplay::BattleInputs(synced, false, sfxt::netplay::DecidedBy(synced));
+	const sfxt::netplay::BattleFrame frame = sfxt::netplay::BattleInputs(synced, false, sfxt::netplay::DecidedBy(synced, Scene::None));
 	CHECK_EQ(frame.rematchChoices, 3u);
 	const sfxt::netplay::FrameRecord recorded = sfxt::netplay::RecordOf(frame);
 	CHECK(recorded.decisions == frame.decisions);

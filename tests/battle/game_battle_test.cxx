@@ -57,7 +57,7 @@ void Bind(FakeSfxt& b, int slots = 10) {
 
 // The live frame as a session plays it: the inputs shaped by whether the frame reads them.
 void Play(GameBattle& game, int frame) {
-	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), game.InputsIgnored(), sfxt::netplay::DecidedBy(Scripted(frame))),
+	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), game.InputsIgnored(), sfxt::netplay::DecidedBy(Scripted(frame), sfxt::netplay::Scene::None)),
 		FramePass::Live);
 }
 
@@ -167,7 +167,7 @@ void AFailedStepLatchesAndTheGameIsNeverCalledAgain() {
 	CHECK(!game.Save(1, frame));
 	CHECK(!game.Load(1));
 	CHECK(!game.RestoreReplay(0));
-	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), false, sfxt::netplay::DecidedBy(Scripted(frame))), FramePass::Live);
+	game.Advance(sfxt::netplay::BattleInputs(Scripted(frame), false, sfxt::netplay::DecidedBy(Scripted(frame), sfxt::netplay::Scene::None)), FramePass::Live);
 	game.AfterFrame();
 	CHECK(clock.steps.empty());
 	CHECK_EQ(b.updates, updates);
@@ -413,7 +413,7 @@ int PlayToTheWin(FakeSfxt& b, GameBattle& game, int frame) {
 sfxt::netplay::BattleFrame BothChose(const GameBattle& game, int frame) {
 	FrameInputs inputs = Scripted(frame);
 	for (sfxt::netplay::SfxtInput& machine : inputs.machine) machine.prompt = sf4e::rematch::ChoiceBit;
-	return sfxt::netplay::BattleInputs(inputs, game.InputsIgnored(), sfxt::netplay::DecidedBy(inputs));
+	return sfxt::netplay::BattleInputs(inputs, game.InputsIgnored(), sfxt::netplay::DecidedBy(inputs, sfxt::netplay::Scene::None));
 }
 
 // A Rematch both chose over the WIN posts the game's own Restart at once, on the decision frame (not at the battle's end
@@ -488,7 +488,7 @@ void CoopAndExplicitFullGaugeRefillOnlyOnPlayableFrames() {
 	using namespace sfxt::game::gauge;
 
 	CHECK(GameBattle::GaugePolicyOf(Lineup::CoopTraining) == GaugePolicy::Full);
-	for (const Lineup other : {Lineup::Singles, Lineup::Scramble, Lineup::Tag, Lineup::DuoVsSolo, static_cast<Lineup>(99)})
+	for (const Lineup other : {Lineup::Singles, Lineup::Scramble, Lineup::Tag, Lineup::DuoVsSolo})
 		CHECK(GameBattle::GaugePolicyOf(other) == GaugePolicy::Standard);
 
 	{

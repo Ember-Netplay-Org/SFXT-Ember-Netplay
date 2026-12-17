@@ -26,11 +26,9 @@ struct DirectorSlots {
 	// native slot 2 neutral) and the lab's battles.
 	static constexpr DirectorSlots Identity() { return {}; }
 	// A room's match, from the lineup's typed spec: Singles [0, 1], CoopTraining [0, 1] (native slot 2 neutral empty
-	// dummy), DuoVsSolo [0, 2, 1], Scramble/Tag [0, 2, 1, 3]; unused entries stay kNoSlot. An invalid lineup maps none.
+	// dummy), DuoVsSolo [0, 2, 1], Scramble/Tag [0, 2, 1, 3]; unused entries stay kNoSlot.
 	static constexpr DirectorSlots RoomSeats(game::Lineup lineup) {
-		const game::LineupSpec* spec = game::SpecOf(lineup);
-		if (!spec) return DirectorSlots{{game::kNoSlot, game::kNoSlot, game::kNoSlot, game::kNoSlot}};
-		return DirectorSlots{spec->directorSlot};
+		return DirectorSlots{game::SpecOf(lineup).directorSlot};
 	}
 	// Every one of the first `machines` players has a slot of its own among the first `machines` slots.
 	constexpr bool OnePerMachine(int machines) const {
@@ -43,17 +41,16 @@ struct DirectorSlots {
 		}
 		return true;
 	}
-	// Whether these map `lineup`'s playing machines to its human-owned native director slots: a valid lineup,
-	// `machines == spec->seats`, and distinct slots each owned by a human seat of `lineup` (CoopTraining's neutral
-	// dummy slot 2 can never be owned by a machine).
+	// Whether these map `lineup`'s playing machines to its human-owned native director slots: `machines == seats`,
+	// and distinct slots each owned by a human seat of `lineup` (CoopTraining's neutral dummy slot 2 can never be
+	// owned by a machine).
 	constexpr bool Seats(game::Lineup lineup, int machines) const {
-		const game::LineupSpec* spec = game::SpecOf(lineup);
-		if (!spec || machines != spec->seats || machines < netplay::kMinMachines || machines > netplay::kMaxMachines)
-			return false;
+		const game::LineupSpec& spec = game::SpecOf(lineup);
+		if (machines != spec.seats) return false;
 		unsigned taken = 0;
 		for (int p = 0; p < machines; ++p) {
 			const std::uint8_t slot = slotOf[static_cast<std::size_t>(p)];
-			if (!spec->OwnsDirectorSlot(slot) || (taken & (1u << slot))) return false;
+			if (!spec.OwnsDirectorSlot(slot) || (taken & (1u << slot))) return false;
 			taken |= 1u << slot;
 		}
 		return true;
@@ -68,7 +65,6 @@ static_assert(DirectorSlots::RoomSeats(game::Lineup::DuoVsSolo).Seats(game::Line
 static_assert(DirectorSlots::RoomSeats(game::Lineup::Tag).Seats(game::Lineup::Tag, 4));
 static_assert(!DirectorSlots::RoomSeats(game::Lineup::Tag).Seats(game::Lineup::CoopTraining, 2));
 static_assert(!DirectorSlots{{0, 2, game::kNoSlot, game::kNoSlot}}.Seats(game::Lineup::CoopTraining, 2));
-static_assert(!DirectorSlots::RoomSeats(static_cast<game::Lineup>(99)).Seats(static_cast<game::Lineup>(99), 2));
 
 // Each machine's pad in the slot the map gives it; slots no machine plays (including CoopTraining's neutral slot 2) read 0.
 constexpr std::array<std::uint16_t, netplay::kMaxMachines> SlotPadsOf(const netplay::FrameInputs& inputs, const DirectorSlots& slots) {

@@ -163,19 +163,15 @@ void TeamPadsAndPracticeMeter() {
 	const auto trio = DirectorSlots::RoomSeats(Lineup::DuoVsSolo);
 	const auto practice = DirectorSlots::RoomSeats(Lineup::CoopTraining);
 	const auto pairs = DirectorSlots::RoomSeats(Lineup::Tag);
-	const auto badLineup = static_cast<Lineup>(99);
-	const auto invalid = DirectorSlots::RoomSeats(badLineup);
 	CHECK((singles.slotOf == std::array<std::uint8_t, 4>{0, 1, kNoSlot, kNoSlot}));
 	CHECK((practice.slotOf == std::array<std::uint8_t, 4>{0, 1, kNoSlot, kNoSlot}));
 	CHECK((trio.slotOf == std::array<std::uint8_t, 4>{0, 2, 1, kNoSlot}));
 	CHECK((pairs.slotOf == std::array<std::uint8_t, 4>{0, 2, 1, 3}));
-	CHECK((invalid.slotOf == std::array<std::uint8_t, 4>{kNoSlot, kNoSlot, kNoSlot, kNoSlot}));
 	CHECK(!trio.Seats(Lineup::DuoVsSolo, 2));
 	CHECK(!practice.Seats(Lineup::CoopTraining, 3));
 	CHECK((!DirectorSlots{{0, 2, kNoSlot, kNoSlot}}.Seats(Lineup::CoopTraining, 2))); // dummy slot 2 cannot be owned
 	CHECK(!singles.Seats(Lineup::DuoVsSolo, 3));
 	CHECK(!trio.Seats(Lineup::Tag, 4));
-	CHECK(!invalid.Seats(badLineup, 2) && !DirectorSlots::Identity().Seats(badLineup, 2));
 	sfxt::netplay::FrameInputs inputs;
 	inputs.machines = 4;
 	inputs.machine[0].pad[0] = 1;
@@ -192,8 +188,6 @@ void TeamPadsAndPracticeMeter() {
 	CHECK(drill[0] == 1 && drill[1] == 2 && drill[2] == 0 && drill[3] == 0);
 	const auto labDrill = SlotPadsOf(inputs, DirectorSlots::Identity());
 	CHECK(labDrill[0] == 1 && labDrill[1] == 2 && labDrill[2] == 0 && labDrill[3] == 0);
-	const auto none = SlotPadsOf(inputs, invalid);
-	CHECK(none[0] == 0 && none[1] == 0 && none[2] == 0 && none[3] == 0);
 }
 
 // A seat whose player is not among its machines, or whose machines are outside 2 to 4, is refused before anything indexes

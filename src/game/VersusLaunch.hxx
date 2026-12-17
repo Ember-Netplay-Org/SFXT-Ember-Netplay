@@ -48,9 +48,8 @@ struct LaunchShape {
 	int scramble;
 };
 constexpr LaunchShape ShapeOf(Lineup lineup) {
-	const LineupSpec* spec = SpecOf(lineup);
-	if (!spec) return {}; // no lineup: no players, which CheckLaunch and the battle's start refuse
-	return {spec->devices, spec->nativePlayers, spec->scramble};
+	const LineupSpec& spec = SpecOf(lineup);
+	return {spec.devices, spec.nativePlayers, spec.scramble};
 }
 
 struct BattleLaunch {

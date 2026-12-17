@@ -146,7 +146,7 @@ void SyncTestLab::Begin(void* system) {
 	// neutral dummy), while keeping identity slot mapping (machine k is native director slot k).
 	const game::BattleLaunch* launch = game::LaunchedBattle();
 	lineup_ = launch && game::ValidLineup(launch->lineup) ? launch->lineup : game::Lineup::Singles;
-	const game::LineupSpec& spec = *game::SpecOf(lineup_);
+	const game::LineupSpec& spec = game::SpecOf(lineup_);
 	const battle::GaugePolicy gauge =
 		options_.gaugeFull ? battle::GaugePolicy::Full : battle::GameBattle::GaugePolicyOf(lineup_);
 	game_->Configure(battle::DirectorSlots::Identity(), gauge);
@@ -229,7 +229,7 @@ int SyncTestLab::Frame() {
 	}
 	const auto start = std::chrono::steady_clock::now();
 	const std::int32_t clockBefore = View().SpawnClock();
-	const game::LineupSpec& spec = *game::SpecOf(lineup_);
+	const game::LineupSpec& spec = game::SpecOf(lineup_);
 	const std::array<std::uint16_t, LabBot::kMaxSlots> pads = bot_->Next(TeamWatch::SlotForwards(View(), spec.sidePlayers));
 	netplay::FrameInputs inputs{};
 	inputs.machines = spec.seats; // identity map: machine k is director slot k; unowned native slots stay neutral

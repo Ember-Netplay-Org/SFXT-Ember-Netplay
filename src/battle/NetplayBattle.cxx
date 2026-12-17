@@ -118,6 +118,10 @@ bool NetplayBattle::StartSession(const netplay::Seat& seat, std::string* why, ga
 		return false;
 	}
 	// A room knows its lineup. Machine count alone cannot distinguish co-op from singles.
+	if (!game::ValidLineup(lineup)) {
+		*why = "the session roster does not match the launch lineup";
+		return false;
+	}
 	const int machines = netplay::MachinesOf(seat);
 	const DirectorSlots slots = DirectorSlots::RoomSeats(lineup);
 	if (!slots.Seats(lineup, machines)) {

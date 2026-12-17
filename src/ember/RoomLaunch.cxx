@@ -91,7 +91,7 @@ RoomLaunch BattleLaunchFromRoom(const RoomMatch& match) {
 	const auto lineup = LineupOf(match.fighters, match.pairPlay);
 	if (const auto* refused = std::get_if<LaunchRefused>(&lineup)) return *refused;
 	launch.lineup = std::get<sfxt::game::Lineup>(lineup);
-	const sfxt::game::LineupSpec& spec = *sfxt::game::SpecOf(launch.lineup);
+	const sfxt::game::LineupSpec& spec = sfxt::game::SpecOf(launch.lineup);
 	std::array<picks::SeatTeam, sfxt::game::kMaxSlots> seats{};
 	for (int slot = 0; slot < spec.seats; ++slot) {
 		const auto at = static_cast<std::size_t>(slot);

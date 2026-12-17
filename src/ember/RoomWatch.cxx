@@ -77,8 +77,8 @@ std::optional<sfxt::netplay::Seat> SeatFor(const Endpoints& endpoints, sfxt::gam
 		return std::nullopt;
 	}
 	const sf4e::SessionClient& client = netplay->client;
-	const sfxt::game::LineupSpec* spec = sfxt::game::SpecOf(lineup);
-	if (!spec || !spec->GrantFits(client._matchData.Fighters(), endpoints.participantCount, endpoints.localSlot)) {
+	const sfxt::game::LineupSpec& spec = sfxt::game::SpecOf(lineup);
+	if (!spec.GrantFits(client._matchData.Fighters(), endpoints.participantCount, endpoints.localSlot)) {
 		*why = "the match grant does not fit the launch lineup";
 		return std::nullopt;
 	}

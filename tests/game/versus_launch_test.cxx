@@ -389,58 +389,47 @@ void TheWordsAreTheLineups() {
 	CHECK(SeatsOf(Lineup::DuoVsSolo) == 3 && SeatsOf(Lineup::CoopTraining) == 2);
 }
 
-// The one LineupSpec table: invalid enum values fail cleanly, slot topologies match native players vs human seats
+// The one LineupSpec table: only a known enum value is a lineup, slot topologies match native players vs human seats
 // (including CoopTraining's neutral dummy slot 2), and watch/capture/practice eligibility follows the spec.
 void TheLineupSpecCoversTopologyEligibilityAndInvalidValues() {
-	for (const int raw : {-1, 5, 99}) {
-		const auto bad = static_cast<Lineup>(raw);
-		CHECK(!ValidLineup(bad));
-		CHECK(SpecOf(bad) == nullptr);
-		CHECK(std::strcmp(Name(bad), "?") == 0);
-		CHECK_EQ(SlotsOf(bad), 0);
-		CHECK_EQ(SeatsOf(bad), 0);
-		CHECK_EQ(ShapeOf(bad).players, 0);
-	}
-	const auto badSides = static_cast<SidePlayers>(99);
-	CHECK_EQ(SlotsOf(badSides), 0);
-	CHECK_EQ(LeftSlotsOf(badSides), 0);
+	for (const Lineup lineup : {Lineup::Singles, Lineup::Scramble, Lineup::Tag, Lineup::DuoVsSolo, Lineup::CoopTraining})
+		CHECK(ValidLineup(lineup));
+	for (const int raw : {-1, 5, 99}) CHECK(!ValidLineup(static_cast<Lineup>(raw)));
 
-	const LineupSpec* singles = SpecOf(Lineup::Singles);
-	const LineupSpec* scramble = SpecOf(Lineup::Scramble);
-	const LineupSpec* tag = SpecOf(Lineup::Tag);
-	const LineupSpec* duo = SpecOf(Lineup::DuoVsSolo);
-	const LineupSpec* coop = SpecOf(Lineup::CoopTraining);
-	CHECK(singles && scramble && tag && duo && coop);
+	const LineupSpec& singles = SpecOf(Lineup::Singles);
+	const LineupSpec& scramble = SpecOf(Lineup::Scramble);
+	const LineupSpec& tag = SpecOf(Lineup::Tag);
+	const LineupSpec& duo = SpecOf(Lineup::DuoVsSolo);
+	const LineupSpec& coop = SpecOf(Lineup::CoopTraining);
 
 	// Director slot mappings and dummy ownership.
-	CHECK((singles->directorSlot == std::array<std::uint8_t, 4>{0, 1, kNoSlot, kNoSlot}));
-	CHECK((coop->directorSlot == std::array<std::uint8_t, 4>{0, 1, kNoSlot, kNoSlot}));
-	CHECK((duo->directorSlot == std::array<std::uint8_t, 4>{0, 2, 1, kNoSlot}));
-	CHECK((scramble->directorSlot == std::array<std::uint8_t, 4>{0, 2, 1, 3}));
-	CHECK((tag->directorSlot == std::array<std::uint8_t, 4>{0, 2, 1, 3}));
-	CHECK(!singles->HasNeutralDummy() && !duo->HasNeutralDummy() && !tag->HasNeutralDummy());
-	CHECK(coop->HasNeutralDummy());
-	CHECK(coop->OwnsDirectorSlot(0) && coop->OwnsDirectorSlot(1) && !coop->OwnsDirectorSlot(2));
-	CHECK(duo->OwnsDirectorSlot(0) && duo->OwnsDirectorSlot(1) && duo->OwnsDirectorSlot(2) && !duo->OwnsDirectorSlot(3));
-	CHECK_EQ(singles->leftPlayers, 1);
-	CHECK_EQ(duo->leftPlayers, 2);
-	CHECK_EQ(coop->leftPlayers, 2);
+	CHECK((singles.directorSlot == std::array<std::uint8_t, 4>{0, 1, kNoSlot, kNoSlot}));
+	CHECK((coop.directorSlot == std::array<std::uint8_t, 4>{0, 1, kNoSlot, kNoSlot}));
+	CHECK((duo.directorSlot == std::array<std::uint8_t, 4>{0, 2, 1, kNoSlot}));
+	CHECK((scramble.directorSlot == std::array<std::uint8_t, 4>{0, 2, 1, 3}));
+	CHECK((tag.directorSlot == std::array<std::uint8_t, 4>{0, 2, 1, 3}));
+	CHECK(!singles.HasNeutralDummy() && !duo.HasNeutralDummy() && !tag.HasNeutralDummy());
+	CHECK(coop.HasNeutralDummy());
+	CHECK(coop.OwnsDirectorSlot(0) && coop.OwnsDirectorSlot(1) && !coop.OwnsDirectorSlot(2));
+	CHECK(duo.OwnsDirectorSlot(0) && duo.OwnsDirectorSlot(1) && duo.OwnsDirectorSlot(2) && !duo.OwnsDirectorSlot(3));
+	CHECK_EQ(singles.leftPlayers, 1);
+	CHECK_EQ(duo.leftPlayers, 2);
+	CHECK_EQ(coop.leftPlayers, 2);
 
 	// Capture (recording), watcher, and practice eligibility.
-	CHECK(singles->allowsWatchers && singles->recordable && !singles->practice);
-	CHECK(!scramble->allowsWatchers && !scramble->recordable && !scramble->practice);
-	CHECK(!tag->allowsWatchers && !tag->recordable && !tag->practice);
-	CHECK(!duo->allowsWatchers && !duo->recordable && !duo->practice);
-	CHECK(!coop->allowsWatchers && !coop->recordable && coop->practice);
+	CHECK(singles.allowsWatchers && singles.recordable && !singles.practice);
+	CHECK(!scramble.allowsWatchers && !scramble.recordable && !scramble.practice);
+	CHECK(!tag.allowsWatchers && !tag.recordable && !tag.practice);
+	CHECK(!duo.allowsWatchers && !duo.recordable && !duo.practice);
+	CHECK(!coop.allowsWatchers && !coop.recordable && coop.practice);
 
 	// Room grant fit: only Singles allows extra watcher participants beyond human seats.
-	CHECK(singles->GrantFits(2, 2, 0) && singles->GrantFits(2, 3, 2));
-	CHECK(!singles->GrantFits(2, 1, 0) && !singles->GrantFits(2, 2, 2) && !singles->GrantFits(3, 3, 0));
-	CHECK(coop->GrantFits(2, 2, 1) && !coop->GrantFits(2, 3, 0) && !coop->GrantFits(2, 3, 2) && !coop->GrantFits(3, 3, 0));
-	CHECK(duo->GrantFits(3, 3, 2) && !duo->GrantFits(3, 4, 3) && !duo->GrantFits(2, 2, 0));
-	CHECK(tag->GrantFits(4, 4, 3) && !tag->GrantFits(4, 5, 4));
+	CHECK(singles.GrantFits(2, 2, 0) && singles.GrantFits(2, 3, 2));
+	CHECK(!singles.GrantFits(2, 1, 0) && !singles.GrantFits(2, 2, 2) && !singles.GrantFits(3, 3, 0));
+	CHECK(coop.GrantFits(2, 2, 1) && !coop.GrantFits(2, 3, 0) && !coop.GrantFits(2, 3, 2) && !coop.GrantFits(3, 3, 0));
+	CHECK(duo.GrantFits(3, 3, 2) && !duo.GrantFits(3, 4, 3) && !duo.GrantFits(2, 2, 0));
+	CHECK(tag.GrantFits(4, 4, 3) && !tag.GrantFits(4, 5, 4));
 }
-
 } // namespace
 
 int main() {
