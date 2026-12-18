@@ -510,6 +510,10 @@ Second case: a room Leave on copy A during the round. Both reach the main menu.
     menu and sets the player's pause bit through DirectorMediator vf20 (System +0x54 [5]), which stops the battle's
     substeps. The mask covers only the first source: EMBER-217 and EMBER-219 (one player's keyboard Start held their
     copy 4 to 21 frames). MenuFlow no longer runs that step in an Ember battle (`menu.pauseOpen`).
+  - Laptop A/B 2026-12-18 (two-copy dev mesh, bots): the keyboard's pause key is Escape (the default keyboard device's
+    slot 15 asks key 27), not Enter. Escape held 350 ms on one copy 10 s into the fight froze that copy's checkpoint
+    hash from frame 1890 while the other finished (274 of 336 checkpoints differ); with the step skipped the same press
+    left all 336 equal, also when pressed during the intro.
 - **Result menu.** Handled by Q4: never created.
 - **Controller disconnect.** No in-battle dialog or auto-pause was found. The only "disconnected" string is the
   options screen's `ID_OPT_CNT_BIND_DEVICE_DISCONNECTED`. **Not verified** at runtime (pull a pad on the desktop
