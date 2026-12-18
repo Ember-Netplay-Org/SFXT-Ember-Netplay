@@ -6,7 +6,7 @@ project(sfxt_ember LANGUAGES CXX RC)
 
 set(SFXT_VERSION "1.0.0")
 # Empty for stable releases; use beta.<n> for a pre-release.
-set(SFXT_PRERELEASE "beta.26")
+set(SFXT_PRERELEASE "beta.27")
 
 # The version, for the log, the version resources and the package names. A nightly build appends a suffix
 # (scripts/build.ps1 -VersionSuffix -nightly.<date>.<commit>); version.txt holds the whole of it for the scripts.
