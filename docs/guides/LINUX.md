@@ -26,11 +26,11 @@ Experimental (or the Proton you normally use). Start the game once, so that Stea
 Pick one of these. They run the same script and do the same thing.
 
 - **Steam Deck, double click.** In Desktop Mode, download `install-sfxt-ember.desktop` from the
-  [releases page](https://github.com/FRaccie/SFXT-Ember/releases) (under Assets), open the Downloads folder and
-  double-click it. KDE asks whether to start "Install SFxT Ember Netplay": choose **Continue**. A terminal downloads
+  [scripts/linux folder](https://github.com/Ember-Netplay-Org/SFXT-Ember-Netplay/tree/main/scripts/linux) (or take it
+  from a zip's `linux` folder), open the folder it is in and double-click it. KDE asks whether to start "Install SFxT Ember Netplay": choose **Continue**. A terminal downloads
   the installer and the build and ends with "Play "SFxT Ember Netplay" from your Steam library". Press Enter to close
   it.
-- **The two scripts.** Download `install-linux.sh` and `steam-shortcut.py` from the releases page into one folder,
+- **The two scripts.** Download `install-linux.sh` and `steam-shortcut.py` from the same folder into one folder,
   then run:
 
   ```sh

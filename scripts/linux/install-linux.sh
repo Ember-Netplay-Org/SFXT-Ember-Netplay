@@ -28,7 +28,7 @@
 # Environment: STEAM_ROOT (the Steam folder; found otherwise: native, Flatpak or Snap).
 set -euo pipefail
 
-REPO=FRaccie/SFXT-Ember          # the public downloads repository (CI publishes every build there)
+REPO=Ember-Netplay-Org/SFXT-Ember-Netplay # the public releases (src/ember/SfxtProduct.cxx, the updater's)
 LAUNCHER=sfxt-ember-launcher.exe # the package's entry point (scripts/package.ps1)
 HERE=$(dirname "$(realpath "$0")")
 # SFTK.exe builds by the first 8 hex digits of their SHA-256 (docs/design/patch/VERSIONS.md, patch/manifest.json).

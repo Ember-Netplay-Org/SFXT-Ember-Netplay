@@ -22,6 +22,7 @@
 #   GGPO.dll fmt.dll spdlog.dll zlib1.dll   the build's own libraries; vcruntime140.dll msvcp140.dll: the Visual C++ runtime, app-local
 #   patch\   the Ember SFxT Patch's manifest and deltas (the launcher lines the game data up with it)
 #   assets\ notices\ README.txt BETA_NOTES.txt LICENSE.txt THIRD_PARTY_NOTICES.txt
+#   linux\    install-linux.sh, steam-shortcut.py and install-sfxt-ember.desktop, for a zip extracted on Linux
 #   PackageInventory.inc   the updater's list of this package's files, which a player's updater reads from a newer package
 #   build-provenance.json BUILD_INFO.txt MANIFEST.txt   the receipt of this package
 param(
@@ -97,6 +98,9 @@ $layout = [ordered]@{
 	'README.txt'               = 'repo:docs/PLAYER_README.txt'
 	'BETA_NOTES.txt'           = 'repo:docs/BETA_NOTES.txt'
 	'LICENSE.txt'              = 'repo:LICENSE'
+	'linux/install-linux.sh'           = 'repo:scripts/linux/install-linux.sh'
+	'linux/steam-shortcut.py'          = 'repo:scripts/linux/steam-shortcut.py'
+	'linux/install-sfxt-ember.desktop' = 'repo:scripts/linux/install-sfxt-ember.desktop'
 	'THIRD_PARTY_NOTICES.txt'  = 'repo:THIRD_PARTY_NOTICES.md'
 	'notices/Ember-LICENSE.txt'        = 'ember:LICENSE'
 	'notices/Ember-ATTRIBUTION.md'     = 'ember:ATTRIBUTION.md'
