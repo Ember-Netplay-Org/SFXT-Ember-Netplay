@@ -132,7 +132,7 @@ struct BattleAddresses {
 		Global settingDefaults;
 	} versus;
 	struct {                                                       // MenuFlow: the main menu, entering and leaving Versus
-		Code flowRow, sceneMgrCtor, sceneMgrDtor, sceneMgrOnMenu, mainMenuReady, battleUpdateTask;
+		Code flowRow, sceneMgrCtor, sceneMgrDtor, sceneMgrOnMenu, mainMenuReady, battleUpdateTask, pauseOpen;
 		Vtable pauseMenu;
 	} menu;
 	struct {                                                       // FighterReader: the state machine's states

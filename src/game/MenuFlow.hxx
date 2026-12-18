@@ -14,8 +14,10 @@
 //   - the Versus battle's per-frame UPDATE task, which reads the pause menu's decided choice (+0x44) first: Ember writes
 //     2 there (Main Menu, the "Terminal" transit) to leave the battle. After the result (the win pose has played, the
 //     result menu is never made) or at any time on request.
+//   - the Versus pause menu's step while it is closed, which opens it: not run in an Ember battle.
 // A battle is Ember's when VersusLaunch started it (LaunchedBattleStarting): only an Ember battle leaves by itself, has
-// Start masked (a pause on one machine alone desynchronises netplay) and treats a chosen pause item as a Leave.
+// Start masked and its pause menu kept closed (a pause on one machine alone desynchronises netplay) and treats a chosen
+// pause item as a Leave.
 // Everything runs on the game thread (the sidecar turns the render thread off); the state is behind a lock anyway, as
 // the main menu's ready step was never proven to run on the pad update's thread. Includes: the C++ library alone.
 

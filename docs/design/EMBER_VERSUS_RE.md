@@ -504,6 +504,12 @@ Second case: a room Leave on copy A during the round. Both reach the main menu.
     battle. FRaccie's logs show that this stopped the one-sided pause.
   - Which input the battle's pause request reads (the menu pad entries or the battle input) was **not traced
     statically**. The empirical fix stands.
+  - Traced 2026-12-18 (decompile corpus): the pause menu's closed step (S 0x9A4A80 / C 0x9A01D0, called by
+    `PauseMenu::Menu` vf3 while Menu +0x4C is 0) reads Start from the menu pads (C 0x529C80), and for player 0 also
+    from any listed device (C 0x7C81A0: the keyboard's devices too) and the system UI flag (C 0x11C161F). It opens the
+    menu and sets the player's pause bit through DirectorMediator vf20 (System +0x54 [5]), which stops the battle's
+    substeps. The mask covers only the first source: EMBER-217 and EMBER-219 (one player's keyboard Start held their
+    copy 4 to 21 frames). MenuFlow no longer runs that step in an Ember battle (`menu.pauseOpen`).
 - **Result menu.** Handled by Q4: never created.
 - **Controller disconnect.** No in-battle dialog or auto-pause was found. The only "disconnected" string is the
   options screen's `ID_OPT_CNT_BIND_DEVICE_DISCONNECTED`. **Not verified** at runtime (pull a pad on the desktop

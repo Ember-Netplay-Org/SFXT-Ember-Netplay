@@ -217,6 +217,7 @@ struct Flow {
 	void* sceneMgrDtor = nullptr;
 	void* flowRow = nullptr;
 	void* updateTask = nullptr;
+	void* pauseOpen = nullptr;
 	void* onMenu = nullptr;
 	std::uintptr_t pauseMenuVftable = 0;
 };
@@ -386,6 +387,16 @@ int __fastcall UpdateTaskDetour(void* battleEvent, void*, int a2) {
 	return original(battleEvent, a2);
 }
 
+// The Versus pause menu's closed step (BattleAddresses.inc menu.pauseOpen): not run in an Ember battle, so the menu stays
+// closed and no player's pause bit is set. Its Start also comes from any listed device and the system UI flag, which the
+// menu pads' mask does not cover, and a pause stops this copy's battle while the others go on (EMBER-217, EMBER-219: a
+// keyboard's Start held one copy 4 to 21 frames, its pause bit set at the mismatch). Only this step opens the menu, so the
+// menu page it would tick stays idle.
+int __stdcall PauseOpenDetour(void* pauseMenu) {
+	if (EmberBattleOn()) return 0;
+	return reinterpret_cast<int(__stdcall*)(void*)>(F().pauseOpen)(pauseMenu);
+}
+
 void CallOnMenu(Flow& f, const MenuCall& call) {
 	GameLog("menu: SceneMgr::OnMenu(%d, %d, %d)", call.kind, call.value, call.transit);
 	reinterpret_cast<void(__thiscall*)(void*, int, unsigned, unsigned)>(f.onMenu)(f.sceneMgr, call.kind, static_cast<unsigned>(call.value),
@@ -402,6 +413,7 @@ void InstallMenuFlow(HookSet& hooks, const BattleAddresses& a, void (*onMainMenu
 	f.sceneMgrDtor = Resolve(a.menu.sceneMgrDtor.va, image);
 	f.flowRow = Resolve(a.menu.flowRow.va, image);
 	f.updateTask = Resolve(a.menu.battleUpdateTask.va, image);
+	f.pauseOpen = Resolve(a.menu.pauseOpen.va, image);
 	f.onMenu = Resolve(a.menu.sceneMgrOnMenu.va, image);
 	f.pauseMenuVftable = reinterpret_cast<std::uintptr_t>(Resolve(a.menu.pauseMenu.va, image));
 	s_mainMenuReady = reinterpret_cast<std::uintptr_t>(Resolve(a.menu.mainMenuReady.va, image));
@@ -409,6 +421,7 @@ void InstallMenuFlow(HookSet& hooks, const BattleAddresses& a, void (*onMainMenu
 	hooks.Attach(&f.sceneMgrDtor, reinterpret_cast<void*>(&SceneMgrDtorDetour), "menu.sceneMgrDtor", a.menu.sceneMgrDtor.prologue);
 	hooks.Attach(&f.flowRow, reinterpret_cast<void*>(&FlowRowDetour), "menu.flowRow", a.menu.flowRow.prologue);
 	hooks.Attach(&f.updateTask, reinterpret_cast<void*>(&UpdateTaskDetour), "menu.battleUpdateTask", a.menu.battleUpdateTask.prologue);
+	hooks.Attach(&f.pauseOpen, reinterpret_cast<void*>(&PauseOpenDetour), "menu.pauseOpen", a.menu.pauseOpen.prologue);
 	hooks.Attach(reinterpret_cast<void**>(&s_mainMenuReady), reinterpret_cast<void*>(&MainMenuReadyDetour), "menu.mainMenuReady",
 		a.menu.mainMenuReady.prologue);
 }
@@ -538,7 +551,8 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 		for (const MenuCall& call : *calls) CallOnMenu(f, call);
 	else if (calls) GameLog("menu: the main menu has no mode listener when an entry is made");
 	// Start pauses Versus on this machine alone: in a netplay battle the other kept playing and the two never matched
-	// again (a frozen checksum in a player's log). Held, pressed and repeat.
+	// again (a frozen checksum in a player's log). Held, pressed and repeat, for every reader of the menu pads; the pause
+	// menu also takes Start from the device list, so its closed step does not run at all (PauseOpenDetour).
 	if (!ember) return;
 	for (int pad = 0; pad < kMenuPads; ++pad)
 		EachButtonWord(entries, pad, [](std::uint32_t& word) { word &= ~kMenuPadStartButton; });

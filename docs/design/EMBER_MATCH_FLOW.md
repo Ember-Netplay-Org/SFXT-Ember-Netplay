@@ -11,7 +11,7 @@ proved this flow first is gone.
 | Module | Owns | Hooks (all in one `game::HookSet`, committed after the sidecar's own Detours transaction) |
 |---|---|---|
 | `src/game/VersusLaunch` | the typed `BattleLaunch`; one armed launch; the Request it builds; the forced Setting fields | `versus.created` (VersusEvent::Created), `versus.started` (VersusEvent::Started), `versus.deviceSlots` (the device-per-slot list getter) |
-| `src/game/MenuFlow` | where the menus are (`Screen`, one owner); entering Versus; leaving a battle; Start's mask; the battle's result | `menu.sceneMgrCtor`, `menu.sceneMgrDtor`, `menu.mainMenuReady`, `menu.flowRow`, `menu.battleUpdateTask`; calls `SceneMgr::OnMenu` |
+| `src/game/MenuFlow` | where the menus are (`Screen`, one owner); entering Versus; leaving a battle; Start's mask; the battle's result | `menu.sceneMgrCtor`, `menu.sceneMgrDtor`, `menu.mainMenuReady`, `menu.flowRow`, `menu.battleUpdateTask`, `menu.pauseOpen` (not run in an Ember battle); calls `SceneMgr::OnMenu` |
 | `src/game/GameLog` | the game layer's log sink (the sidecar's log) | |
 | `src/sfxt/Match.cxx` | fast boot, the menu pads' update (pad log, Ember's hold, the boot's Start, harness presses), the dialog log and the main menu's ready line; puts the game layer's menu hooks together (`InstallGameMenuHooks`) | the sidecar's own transaction: pad update, title wait, dialog open |
 | `src/sfxt/DevLaunch` | the developer's Versus: `SFXT_FORCE_*` as a `BattleLaunch`, armed at every main menu; `command.txt` (`versus`, `leave`) | |

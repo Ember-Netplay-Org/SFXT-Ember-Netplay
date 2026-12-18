@@ -307,6 +307,12 @@ CODE(menu, sceneMgrOnMenu, 0x9F7E70, 0x9F3710, "55 8B EC 83 E4 F8 6A FF 68 ?? ??
 CODE(menu, mainMenuReady, 0x9F7190, 0x9F2A30, "B9 02 00 00 00 56 39 48 48 74 3A 89 48 48 8B 40 28 8D 51 FF E8 ?? ?? ?? ??")
 CODE(menu, battleUpdateTask, 0x9ABF60, 0x9A76B0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 90 00")
 VTABLE(menu, pauseMenu, 0xE25F14, 0xE20EDC, ".?AVMenu@PauseMenu@VersusMode@SFTK@XG@@")
+// The Versus pause menu's step while it is closed (PauseMenu::Menu vf3 calls it when Menu +0x4C is 0; Steam names it,
+// the corpus matches the two bodies byte for byte but for addresses, 2026-12-18). It opens the menu and pauses the
+// battle (DirectorMediator vf20 with 1 << player: System +0x54 [5], which stops System::Update's substeps) on Start from
+// the menu pads, or for player 0 from any listed device (C 0x7C81A0, the keyboard's devices among them) or the system
+// UI flag (C 0x11C161F). The menu pads' Start mask does not reach the device query.
+CODE(menu, pauseOpen, 0x9A4A80, 0x9A01D0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 20 53 56 57 A1")
 
 // The fighter's states (FighterReader, the frame meter: docs/design/EMBER_TRAINING.md). Chara::Detail::StateMachine (the
 // fighter's +0x3690 shared_ptr) keeps its current state at +8, one singleton per class taken from the state table (S
