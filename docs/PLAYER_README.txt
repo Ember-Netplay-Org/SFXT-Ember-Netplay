@@ -45,7 +45,8 @@ Antivirus programs can flag unsigned mods, but turning one off or adding an exce
 recommends: keep your antivirus as it is, and if the game will not start, check with your antivirus vendor
 before changing its settings.
 
-Linux and Steam Deck: not in this package.
+Linux and Steam Deck: the linux folder holds the installer. In the extracted folder run
+bash linux/install-linux.sh: it installs this package under Proton and adds it to Steam.
 
 
 PLAY

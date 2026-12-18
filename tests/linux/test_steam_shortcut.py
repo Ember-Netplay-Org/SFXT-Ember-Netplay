@@ -36,8 +36,8 @@ class Sources(unittest.TestCase):
         compile(script.read_text(encoding="utf-8"), str(script), "exec")
 
     def test_desktop_installer_downloads_both_scripts_from_the_release_repo(self):
-        # The Deck's double-click installer: one [Desktop Entry] whose Exec fetches the two scripts that the release
-        # publishes (scripts/github-release.ps1, nightly.yml) from install-linux.sh's own downloads repository.
+        # The Deck's double-click installer: one [Desktop Entry] whose Exec fetches the two scripts from the main branch
+        # of install-linux.sh's own downloads repository, which each release's source step moves to its commit.
         linux = HERE.parents[1] / "scripts/linux"
         lines = (linux / "install-sfxt-ember.desktop").read_text(encoding="utf-8").splitlines()
         self.assertEqual(lines[0], "[Desktop Entry]")
@@ -46,7 +46,7 @@ class Sources(unittest.TestCase):
         repo = next(l.split("=", 1)[1].split()[0] for l in (linux / "install-linux.sh").read_text(encoding="utf-8").splitlines()
                     if l.startswith("REPO="))
         for script in ("install-linux.sh", "steam-shortcut.py"):
-            self.assertIn("https://github.com/%s/releases/download/nightly/%s" % (repo, script), entry["Exec"])
+            self.assertIn("https://raw.githubusercontent.com/%s/main/scripts/linux/%s" % (repo, script), entry["Exec"])
         self.assertIn("bash install-linux.sh", entry["Exec"])
         # Desktop Exec escaping: a bare % or $ would be expanded by the launcher, not passed to bash.
         self.assertNotIn("%", entry["Exec"])
