@@ -1,9 +1,9 @@
-SFxT Ember Netplay - Beta 26
+SFxT Ember Netplay - Beta 28
 ============================
 
 Updating
 --------
-Everyone in a room needs Beta 26. Beta 25 rooms are separate. For a fresh install, extract the whole zip to
+Everyone in a room needs Beta 28. Beta 26 rooms are separate. For a fresh install, extract the whole zip to
 its own folder outside the game and run sfxt-ember-launcher.exe. See README.txt for setup. This Windows
 package needs the community Complete PC Fix v1.2. It does not include the game or support the Steam copy.
 
@@ -15,25 +15,15 @@ Playing online
 - Play at a table, watch a 1v1 or go into Training while you wait. With Instant rematch on, everyone can
   choose Rematch after a game to play again without returning to the room.
 
-Changes since Beta 25
+Changes since Beta 26
 ---------------------
-- On supporting services you can join public rooms with Steam running and signed in instead of linking
-  Discord. You still need a local Ember ID. You don't need a Steam copy of SFxT.
-- The room list explains when the only open rooms are on a different build.
-- Both fighters now earn FP in qualifying 1v1 games. Your account still earns AP once per game.
-- To change buttons without leaving the room, choose Wait in Training, then Start > Button Configuration.
-  If an opponent is already seated, leave your seat first. F10 returns you to the room.
-- A player can press Start during an introduction or a floor change to skip it for everyone. Holding Start
-  through loading won't skip the scene, and the next scene needs a new press.
-- Fixed a case where a sound played twice when successive rollbacks moved it by a frame.
-- In a private Classic room, choose Team play and set Team mode to Tag 2v1 or Co-op training. In training,
-  you each control one teammate against a stationary pair, with a full Cross Gauge for practising Cross Assault.
-  The round can still end by knockout or time. Use Instant rematch to keep practising.
-- Busy rooms handle Ready replies together. A late copy of an old room update no longer ends a healthy session.
-- Once a 1v1 is underway, a spectator who falls behind has up to eight seconds to start catching up. This does
-  not make the fighters wait longer for spectators before the match.
-- Auto delay accounts for the time the game spends waiting to check the ping. If you tap an attack during a
-  stall, Ember can carry it to the next frame without combining it with a different attack you just pressed.
+- Pressing Esc, the keyboard's pause key, during an online match, a replay or while watching no longer opens the
+  game's pause menu. It paused only your game and put the match out of sync. Training keeps its pause menu.
+- In the Replay Channel and on player cards, an opponent who did not share the game shows as Opponent with their
+  fighter instead of the fighter's name alone. The archive page shows them the same way. A player is named only
+  when they share their games.
+- Linux and Steam Deck: the zip now has a linux folder. Run bash linux/install-linux.sh in the extracted folder
+  to install this build under Proton. Its download mode fetches the current releases again.
 
 Replays
 -------
