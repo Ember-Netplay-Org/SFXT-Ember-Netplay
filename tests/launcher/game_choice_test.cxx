@@ -111,9 +111,11 @@ void Signalling(const fs::path& root) {
 void Remembering() {
 	namespace ls = sfxt::launchersettings;
 	CHECK(ls::FromJson(nlohmann::json::object()).saveQuestion == ls::SaveQuestion::Unasked);
-	ls::Settings s{"D:\\Games\\SFxT", "D:\\Games\\SFxT-v1.1", ls::SaveQuestion::StartedFresh};
+	ls::Settings s{"D:\\Games\\SFxT", ls::SaveQuestion::StartedFresh};
 	const ls::Settings back = ls::FromJson(ls::ToJson(s));
-	CHECK(back.gameDirectory == s.gameDirectory && back.offlineNoted == s.offlineNoted && back.saveQuestion == s.saveQuestion);
+	CHECK(back.gameDirectory == s.gameDirectory && back.saveQuestion == s.saveQuestion);
+	// An older store's v1.1 note is not read or written back.
+	CHECK(!ls::ToJson(ls::FromJson({{"gameDirectory", "D:\\Games\\SFxT"}, {"offlineNoted", "D:\\Games\\SFxT"}})).contains("offlineNoted"));
 	// The library's other launcher keys beside them, and a value of the wrong kind, read as nothing.
 	CHECK(ls::FromJson({{"displayName", "player1"}, {"gameDirectory", 5}, {"saveQuestion", "copied"}}).gameDirectory.empty());
 	CHECK(ls::FromJson({{"saveQuestion", "copied"}}).saveQuestion == ls::SaveQuestion::Copied);

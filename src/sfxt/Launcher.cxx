@@ -156,7 +156,7 @@ settings::Settings LoadSettings() {
 void SaveSettings(const settings::Settings& values) {
 	std::string error;
 	if (sf4e::netplay::SettingsStore(sf4e::netplay::SettingsStore::DefaultDirectory()).SaveLauncher(settings::ToJson(values), error))
-		Log(L"settings: game %hs, offline noted %hs, save question %hs", values.gameDirectory.c_str(), values.offlineNoted.c_str(),
+		Log(L"settings: game %hs, save question %hs", values.gameDirectory.c_str(),
 		    settings::kSaveQuestionWords[static_cast<int>(values.saveQuestion)]);
 	else
 		Log(L"settings: not saved (%hs)", error.c_str());
@@ -571,18 +571,14 @@ int RenderPage(const std::string& page, const std::wstring& png, int width, int 
 }
 
 // What must hold before a start from `folder`, in order, each a question for the player when it does not: the folder
-// check, the offline note for a v1.1 copy (once per folder, unless the page just answered showed it), and Ember's folders
-// writable.
+// check, the offline note for a v1.1 copy (at every start, unless a page this start already told it: a v1.1 copy meets
+// only other v1.1 copies online, so a player who missed the note once sees nothing but "different version" in a room),
+// and Ember's folders writable.
 std::optional<window::Question> Preflight(const std::wstring& folder, const window::CheckFolder& check, const std::wstring& toldOffline,
-                                          settings::Settings& kept, const Launch& launch, const std::wstring& documents) {
+                                          const Launch& launch, const std::wstring& documents) {
 	const gc::Finding finding = check(folder);
 	if (!gc::Playable(finding.check)) return window::Question{finding, folder};
-	const std::string utf8 = sfxt::patch::Narrow(folder);
-	if (finding.check == gc::GameCheck::OkOffline && kept.offlineNoted != utf8) {
-		kept.offlineNoted = utf8;
-		SaveSettings(kept);
-		if (toldOffline != folder) return window::Question{finding, folder};
-	}
+	if (finding.check == gc::GameCheck::OkOffline && toldOffline != folder) return window::Question{finding, folder};
 	if (const std::string where = NotWritable(launch.dataDir, documents); !where.empty())
 		return window::Question{{gc::GameCheck::CannotWrite, where}, folder};
 	return std::nullopt;
@@ -772,15 +768,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 				return 0;
 			}
 			folder = answer.folder;
-			// The folder page shows the folder's check; the problem page its result: an offline copy was told so on either.
-			toldOffline = answer.chosen || ask->finding.check == gc::GameCheck::OkOffline ? folder : std::wstring();
+			// The folder page shows the folder's check, the offline page says it: an offline copy was told so on either, and
+			// stays told for this start of the launcher while the folder is the same (a problem page after it, Try again).
+			if (answer.chosen || ask->finding.check == gc::GameCheck::OkOffline) toldOffline = folder;
+			else if (toldOffline != folder) toldOffline.clear();
 			if (answer.chosen) {
 				kept.gameDirectory = sfxt::patch::Narrow(folder);
 				SaveSettings(kept);
 			}
 			ask.reset();
 		}
-		if ((ask = Preflight(folder, check, toldOffline, kept, launch, documents))) continue;
+		if ((ask = Preflight(folder, check, toldOffline, launch, documents))) continue;
 		if (!SettleSave(pages, documents, kept)) {
 			Log(L"closed at the save question");
 			return 0;

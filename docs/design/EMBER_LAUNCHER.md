@@ -26,9 +26,11 @@ key is read.
 
 `src/sfxt/GameChoice.hxx`: the folder chosen on the folder page, or `--game` for one start (`--remember-game` keeps it).
 `src/sfxt/LauncherSettings.hxx` is what the launcher keeps in Ember's settings (`SFxTEmber\settings.json`, launcher
-section): `gameDirectory` (the library's key, the one SF4 and SFV Ember keep), `offlineNoted` (the v1.1 folder whose
-player was told it plays offline, once per folder) and `saveQuestion` (`unasked`, `copied`, `fresh`).
-`game-folder.txt` is gone.
+section): `gameDirectory` (the library's key, the one SF4 and SFV Ember keep) and `saveQuestion` (`unasked`,
+`copied`, `fresh`). `game-folder.txt` is gone. A v1.1 copy gets the "This copy plays offline" page at every start, with
+Start offline one click away (once per start of the launcher: not again after a page that already showed it). Through Beta 28 it was shown
+once per folder (`offlineNoted`, now unread): a player who started offline once later met only "different version" in
+the rooms, since no room gate closes online play to v1.1 (EMBER_DETERMINISM.md section 10).
 
 ## The checks: one typed result
 
