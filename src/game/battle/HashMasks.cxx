@@ -183,8 +183,8 @@ constexpr ByteRange kFighterPerMachine[] = {
 };
 constexpr MaskGroup kFighter[] = {
 	{MaskScope::Both, MaskWhen::Always, kFighterPose,
-	 "the animation pose and bone matrices: render state a resimulation does not reproduce and gameplay does not read "
-	 "(FRaccie: 12000 frames, 21 rollbacks; also 1 ULP apart between Windows and Proton)"},
+	 "the animation pose and bone matrices can differ by 1 ULP between Windows and Proton; rollback restores the model "
+	 "from this pose, and the resulting fighter position is checked separately"},
 	{MaskScope::Both, MaskWhen::Always, kFighterOwnBuffer, kOwnBuffer},
 	{MaskScope::Both, MaskWhen::Always, kFighterEntryOwned, kEntryOwned},
 	{MaskScope::PeersOnly, MaskWhen::Always, kFighterPerMachine, kPerMachine},

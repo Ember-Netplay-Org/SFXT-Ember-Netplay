@@ -43,6 +43,7 @@ VTABLE(objects, trainingDirector, 0xE3F254, 0xE3A224, ".?AVDirector@Training@Bat
 VTABLE(objects, viewDirector, 0xE3EF78, 0xE39F48, ".?AVDirector@View@Battle@SFTK@XG@@")
 VTABLE(objects, blackOutDirector, 0xE3EF0C, 0xE39EDC, ".?AVDirector@BlackOut@Battle@SFTK@XG@@")
 VTABLE(objects, charaActor, 0xE3512C, 0xE300FC, ".?AVActor@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(objects, charaVisual, 0xE37530, 0xE32500, ".?AVVisualComponent@Detail@Chara@Battle@SFTK@XG@@")
 VTABLE(objects, projectileActor, 0xE3915C, 0xE3412C, ".?AVActor@Detail@Projectile@Battle@SFTK@XG@@")
 VTABLE(objects, soundActor, 0xE39DCC, 0xE34D9C, ".?AVActor@Detail@Sound@Battle@SFTK@XG@@")
 VTABLE(objects, decorActor, 0xE38C64, 0xE33C34, ".?AVActor@Detail@Decor@Battle@SFTK@XG@@")

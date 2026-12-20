@@ -82,8 +82,8 @@ struct BattleAddresses {
 	struct { Code readPads; Vtable director, detailDirector; } input;
 	struct {
 		Vtable timeDirector, matchDirector, replayDirector, rankDirector, trainingDirector, viewDirector, blackOutDirector;
-		Vtable charaActor, projectileActor, soundActor, decorActor, decorFxActor, fieldActor, cameraActor, vfxParticleVisual,
-			decorFxParticle, vfxTraceVisual;
+		Vtable charaActor, charaVisual, projectileActor, soundActor, decorActor, decorFxActor, fieldActor, cameraActor,
+			vfxParticleVisual, decorFxParticle, vfxTraceVisual;
 		Vtable charaCoordinator, projectileCoordinator, projectileManager, vfxActor, vfxContainer, postEffectActor, teamActor,
 			teamStatus, aiActor, itemActor, itemBlrMask, itemBlrClaw, itemCdyKnife, hudCockpit, systemMessage;
 		const MementoEntry* mementos = nullptr;

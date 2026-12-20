@@ -94,6 +94,34 @@ std::string_view RttiName(const void* object) {
 std::uint8_t* Bytes(void* object) {
 	return static_cast<std::uint8_t*>(object);
 }
+// PostMain (S 0x8DBD60) reads these 40 matrices from the model even when no motion track was
+// active to update it. On a rewind, the actor's memento has the old pose but the model still
+// has a later one. Mirror the restored pose back using E2's restored bone map, the inverse of
+// S 0x8D25F0 / C 0x8CD400. The next tick uses the resulting points to move the fighter.
+void RestoreModelPose(std::uintptr_t actor, std::uintptr_t visualClass) {
+	using actor_components::Word;
+	constexpr std::size_t kModel = 0x14, kMatrices = 0x30, kBoneCount = 0x44;
+	constexpr std::size_t kPose = 0x180, kBoneMap = 0x1C70, kMapped = 40, kMatrix = 64;
+	constexpr std::size_t kMapEnd = kBoneMap + kMapped * sizeof(std::uint32_t);
+	static_assert(net::kFighterTailBegin <= kBoneMap && kMapEnd <= net::kFighterTailEnd);
+	static_assert(std::ranges::none_of(net::kFighterTailLive, [](net::LiveWords w) {
+		return w.begin < kMapEnd && kBoneMap < w.end;
+	}));
+
+	if (!visualClass) return;
+	const auto visual = actor_components::FirstOfClass(actor, visualClass);
+	if (!visual) return;
+	const auto model = Word<std::uintptr_t>(visual, kModel);
+	if (!model) return;
+	auto* matrices = Word<std::uint8_t*>(model, kMatrices);
+	if (!matrices) return;
+	const auto bones = Word<std::uint32_t>(model, kBoneCount);
+	const auto* pose = reinterpret_cast<const std::uint8_t*>(actor + kPose);
+	for (std::size_t i = 0; i < kMapped; ++i) {
+		const auto bone = Word<std::uint32_t>(actor, kBoneMap + i * sizeof(std::uint32_t));
+		if (bone < bones) std::memcpy(matrices + bone * kMatrix, pose + i * kMatrix, kMatrix);
+	}
+}
 
 
 // E13: an actor's components (+0x38) that keep sound handles, as at(begin, size): a fighter's UniqueControlComponent's
@@ -308,6 +336,7 @@ ExtrasRestore BattleExtras::Restore(int slotIndex, const BattleSystem& s) {
 		case RegionKind::ShownLens: std::memcpy(r.at, saved, r.size); break;
 		case RegionKind::FighterTail:
 			net::RestoreFighterTail(r.at, saved, r.size, [&](const net::LiveWords&) { ++result.liveWordsKept; });
+			RestoreModelPose(reinterpret_cast<std::uintptr_t>(r.owner), s.Resolved(s.Addresses().objects.charaVisual));
 			break;
 		case RegionKind::Motion: {
 			std::uint8_t action[kMotionActionSize];

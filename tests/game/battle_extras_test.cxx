@@ -112,6 +112,49 @@ struct Battle {
 	BattleSystem View() { return system.View(a, image); }
 };
 
+// Without a motion track the game reads the model back as-is. E2 must put back the saved map before using it.
+void RestoredPoseReplacesFutureModelBones() {
+	auto b = std::make_unique<Battle>();
+	Object visual, model;
+	std::array<std::array<float, 16>, 4> matrices{}; // three bones plus a guard
+	std::array<void*, 2> components{visual.Ptr(), nullptr};
+	b->a.objects.charaVisual = b->image.Add({nullptr});
+	visual.SetVtable(b->a.objects.charaVisual, b->image);
+	b->fighter[0].Set(0x38, components.data());
+	b->fighter[0].Set(0x3C, components.data() + 2);
+	visual.Set(0x14, model.Ptr());
+	model.Set(0x30, matrices.data());
+	model.Set<std::uint32_t>(0x44, 3);
+	for (std::size_t i = 0; i < 40; ++i) b->fighter[0].Set<std::uint32_t>(0x1C70 + i * 4, 0xFFFFFFFF);
+	b->fighter[0].Set<std::uint32_t>(0x1C70, 2);          // the first bone maps to bone 2
+	b->fighter[0].Set<std::uint32_t>(0x1C70 + 4, 3);      // index 3: past the model's three bones
+	b->fighter[0].Set<std::uint32_t>(0x1C70 + 39 * 4, 0); // the last bone maps to bone 0
+
+	BattleExtras extras(b->engine);
+	BattleSystem s = b->View();
+	CHECK(extras.Bind(s, 1) == ExtrasBind::Bound);
+	CHECK(extras.Save(0, s) == ExtrasSave::Saved);
+
+	// After the save the game re-maps the bones and the model holds a later pose.
+	b->fighter[0].Set<std::uint32_t>(0x1C70, 1);
+	b->fighter[0].Set<std::uint32_t>(0x1C70 + 4, 2);
+	b->fighter[0].Set<std::uint32_t>(0x1C70 + 39 * 4, 1);
+	matrices[0][12] = 0.9f;
+	matrices[1][12] = 0.1f;
+	matrices[2][12] = 0.3072163f;
+	matrices[3][12] = 0.2f;
+
+	// The native memento has restored the actor's old pose by now.
+	b->fighter[0].Set<float>(0x180 + 0x30, -0.332855f);
+	b->fighter[0].Set<float>(0x180 + 39 * 64 + 0x30, 0.6154f);
+
+	CHECK(extras.Restore(0, s).saved);
+	CHECK_EQ(matrices[2][12], -0.332855f);
+	CHECK_EQ(matrices[0][12], 0.6154f);
+	CHECK_EQ(matrices[1][12], 0.1f); // unmapped
+	CHECK_EQ(matrices[3][12], 0.2f); // out of range
+}
+
 void EveryRegionComesBack() {
 	auto b = std::make_unique<Battle>();
 	BattleExtras extras(b->engine);
@@ -440,6 +483,7 @@ void AProjectilesVoiceSlotsComeBack() {
 
 int main() {
 	EveryRegionComesBack();
+	RestoredPoseReplacesFutureModelBones();
 	LiveWordsStayLive();
 	OwnersThatLeftAreSkipped();
 	TheCameraComesBack();

@@ -5,7 +5,8 @@
 // (the replay recorder) is dropped and only checked idle at Bind.
 //
 //   E1  Input::Detail::Director +0x10..+0x100: pads, frames (the spawn clock +0x58 among them), masks, mode
-//   E2  every fighter's tail +0x1C30..+0x3720, its heap-holding words left live (FighterTail.hxx)
+//   E2  every fighter's tail +0x1C30..+0x3720, its heap-holding words left live (FighterTail.hxx). On load the
+//       restored bone map also puts the native memento's pose back into the fighter's model.
 //   E3  every fighter's motion controller (ActionComponent +0x5C0..+0xEB0), the Action shared_ptr +0x8B4 left live
 //   E4  the actor timers +0x60..+0xA4 of every fighter and of every projectile alive at the save (ActorTimers.hxx)
 //   E5  the time state's round record (+0x1F4, +0x200, +0x208..+0x3CC, +0x4C8..+0x504) and each team's +0x40..+0x80
@@ -124,6 +125,7 @@ public:
 	void Unbind();
 
 	ExtrasSave Save(int slot, const BattleSystem& s);
+	// Requires RestoreMementos for this frame first: E2 rebuilds the model from that actor pose.
 	ExtrasRestore Restore(int slot, const BattleSystem& s);
 
 	// What Save(slot) wrote, in order, and each region's bytes (hashing in the Local scope, dumps).
