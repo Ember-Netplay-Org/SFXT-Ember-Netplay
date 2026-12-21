@@ -47,6 +47,7 @@ inputs::DetailCompletion ReadDetail(const inputs::DetailRequests::Request& reque
 	detail->label = sf4e::replayfiles::ReplayDateLabel(detail->time);
 	for (int side = 0; side < 2; ++side) {
 		detail->fighters[side] = replay.header.teams[side].point;
+		detail->partners[side] = replay.header.teams[side].partner;
 		if (replay.session) detail->names[side] = replay.session->names[side];
 	}
 	detail->match = replays::RecordedInputs(replay);

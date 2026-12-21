@@ -18,6 +18,7 @@ Playing online
 Changes since Beta 28
 ---------------------
 - Fixed a desync that could move Raven to a different position on each player's screen after a rollback.
+- Replays now show both fighters on each team in the game and on the website. You can search for either fighter.
 - If the launcher finds Complete PC Fix v1.1, it now reminds you at every start that you need v1.2 to play online.
   If you already have v1.2, choose its game folder in the launcher.
 

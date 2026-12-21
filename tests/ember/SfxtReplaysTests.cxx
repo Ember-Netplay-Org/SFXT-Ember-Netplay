@@ -78,6 +78,8 @@ TEST_CASE("a replay file's entry: its date, the points, the room's names, and En
 	CHECK(whole->label == sf4e::replayfiles::ReplayDateLabel(1764961200));
 	CHECK(whole->fighters[0] == SampleHeader().teams[0].point);
 	CHECK(whole->fighters[1] == SampleHeader().teams[1].point);
+	CHECK(whole->partners[0] == SampleHeader().teams[0].partner);
+	CHECK(whole->partners[1] == SampleHeader().teams[1].partner);
 	CHECK(whole->names[0] == "player1");
 	CHECK(whole->names[1] == "player2");
 	CHECK(whole->provenance == sf4e::replayfiles::Provenance::Unknown);
