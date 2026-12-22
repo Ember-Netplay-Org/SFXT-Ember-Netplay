@@ -1,11 +1,11 @@
 # SFxT Ember Netplay
 
-Rollback netplay for **Street Fighter X Tekken** on Windows. This branch is for **Beta 26** testing.
+Rollback netplay for **Street Fighter X Tekken** on Windows. **1.0.0** is the first stable release.
 You need the community **Complete PC Fix v1.2**, not the Steam version. The game is not included.
 
-[Download SFxT Ember](https://github.com/Ember-Netplay-Org/SFXT-Ember-Netplay/releases) and extract the zip
-to its own folder outside the game. Run `sfxt-ember-launcher.exe`. Everyone in a room needs the same version;
-older betas use separate rooms. Press F10 or Start at the main menu to open Ember.
+[Download SFxT Ember](https://github.com/Ember-Netplay-Org/SFXT-Ember-Netplay/releases/latest) and extract the zip
+to its own folder outside the game. Run `sfxt-ember-launcher.exe`. Everyone in a room needs the same version.
+Beta players need to update to join 1.0.0 rooms. Press F10 or Start at the main menu to open Ember.
 
 - Join a [public room](https://embernetplay.link/rooms?game=sfxt) or invite friends to a private one. Play 1v1,
   team up for 2v2 Tag or Scramble, watch a 1v1 or train while you wait. Private Classic tables also offer
@@ -42,11 +42,11 @@ triplet, and builds for x86 only. Windows needs Visual Studio 2022+ (C++ workloa
 cross-compiles with clang-cl and runs the tests through Wine
 ([docs/guides/LAPTOP_BUILD.md](docs/guides/LAPTOP_BUILD.md)).
 
-Use the matching Ember library (`sfxt/lib`). Released betas pair `v1.0.0-beta.N` with `sfxt-lib-1.0.0-beta.N`.
+Pair `v1.0.0` with the Ember library tag `sfxt-lib-1.0.0`.
 For an unreleased build, use the corresponding development checkout instead of a release tag.
 
 ```powershell
-git clone -b sfxt/lib https://github.com/Confetti3/SF4-Ember-Netplay ember-library
+git clone -b sfxt-lib-1.0.0 https://github.com/Confetti3/SF4-Ember-Netplay ember-library
 scripts\build.ps1 -EmberRoot C:\path\to\ember-library -Vcpkg C:\path\to\vcpkg   # out\sfxt\SfxtLauncher.exe, SfxtSidecar.dll, SfxtPatch.exe, xlive.dll; then ctest
 ```
 

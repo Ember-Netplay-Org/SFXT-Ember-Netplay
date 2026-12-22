@@ -1,4 +1,4 @@
-SFxT Ember Netplay - Beta 26
+SFxT Ember Netplay - 1.0.0
 ============================
 
 Rollback netplay and rooms for Street Fighter X Tekken (PC), on Ember (the netplay of SF4 Ember and SFV Ember).
@@ -7,7 +7,7 @@ Rollback netplay and rooms for Street Fighter X Tekken (PC), on Ember (the netpl
 INSTALL
 -------
 The game: SFxT Ember plays the Community "Complete PC Fix" copy (Community Fix / PC Complete Edition), v1.2, not
-the Steam copy. v1.1 plays offline, and the launcher says so once. The 16 extra console colours under
+the Steam copy. v1.1 plays offline, and the launcher reminds you at each start. The 16 extra console colours under
 Customize -> Color are added by Ember itself.
 
 Zip: extract every file into a folder of its own and start sfxt-ember-launcher.exe. Nothing is put in the
