@@ -47,8 +47,8 @@ void __cdecl OnGgpoAssertion(const char* message)
 
 // Raw launcher, quarter circle and dragon punch. Stagger each seat so
 // swapping partners cannot pass a comparison of the recorded words.
-constexpr std::array<std::uint16_t, 12> kMotion = {
-	kHp | kHk, 0, 2, 10, 8 | kMk, 0, 8, 2, 10 | kMp, 0, 0, 0
+constexpr std::array<std::uint16_t, 16> kMotion = {
+	kHp | kHk, 0, 2, 10, 8 | kMk, 0, 8, 2, 10 | kMp, 0, 2, 6, 4 | kMk, 0, 0, 0
 };
 
 SfxtInput MeshInput(int seat, int frame)
@@ -121,7 +121,7 @@ struct SessionMesh {
 	}
 
 	// Each machine below `frames` steps on its scripted input, in an order that rotates; then all poll.
-	void Tick(int frames)
+	void Tick(int frames, bool rematch = false)
 	{
 		++ticks;
 		link.Pump();
@@ -132,6 +132,8 @@ struct SessionMesh {
 				auto input = MeshInput(p, session.Frame());
 				if (session.Frame() < MockBattle::kIntroFrames)
 					input.prompt |= SceneWord(Scene::Intro, p == machines - 1 && session.Frame() >= 5);
+				if (rematch && session.Frame() >= 150 && session.Frame() < 240)
+					input.prompt = session.Frame() < 180 + p * 5 ? sf4e::rematch::AskingBit : sf4e::rematch::ChoiceBit;
 				session.Step(input);
 			}
 			else session.Poll();
@@ -229,13 +231,15 @@ void WatchesTeam(int machines)
 	constexpr int frames = 360;
 	while (viewer.Frame() < frames) {
 		CHECK(Clock::now() < deadline && !viewer.Failed());
-		mesh.Tick(frames);
+		mesh.Tick(frames, true);
 		viewer.Step(SfxtInput{});
 		std::this_thread::sleep_for(kTickMs);
 	}
 	CHECK(mesh.Settle(frames));
 	CHECK_EQ(viewer.LastInputs().machines, machines);
 	CHECK(game.PlayedInputs() == mesh.games[0].PlayedInputs());
+	CHECK_EQ(game.RematchEnds().first, 210);
+	CHECK(game.RematchEnds() == mesh.games[0].RematchEnds());
 	CHECK_EQ(game.LiveHash(HashScope::Peers), mesh.games[0].LiveHash(HashScope::Peers));
 	viewer.Close();
 	CHECK(mesh.RunTo(frames + 120, std::chrono::seconds(10)));
@@ -261,11 +265,11 @@ void IdlePeer()
 	CHECK(SecondsSince(start) >= 8);
 }
 
-// Three nearby players and one at 130 ms RTT, one frame of local delay.
+// Three nearby players and one at 130 ms RTT, varying only local delay.
 // Measure steady play separately from waiting for the intro skip decision.
-void OneDistantSeat()
+void OneDistantSeat(int delay)
 {
-	SessionMesh mesh({65, 0, 0, 3}, 1);
+	SessionMesh mesh({65, 0, 0, 3}, delay);
 	mesh.Synchronize();
 	CHECK(mesh.RunTo(120, std::chrono::seconds(10)));
 	const auto start = Clock::now();
@@ -278,7 +282,7 @@ void OneDistantSeat()
 		std::this_thread::sleep_until(start + std::chrono::microseconds(1000000LL * ticks / 60));
 	}
 	const auto waits = mesh.Session(0).GetStats().stalls - held;
-	std::printf("130 ms: 300 frames in %d ticks, %llu held\n", ticks, static_cast<unsigned long long>(waits));
+	std::printf("130 ms, delay %d: 300 frames in %d ticks, %llu held\n", delay, ticks, static_cast<unsigned long long>(waits));
 	CHECK(mesh.RunTo(end, std::chrono::seconds(5)));
 	CHECK(mesh.Settle(end));
 	for (int p = 1; p < kMachines; ++p)
@@ -455,7 +459,7 @@ int main(int argc, char** argv)
 	const char* which = argc == 2 ? argv[1] : "config";
 	if (!std::strcmp(which, "config")) TakesTwoToFourMachines();
 	else if (!std::strcmp(which, "idle-peer")) IdlePeer();
-	else if (!std::strcmp(which, "distant")) OneDistantSeat();
+	else if (!std::strcmp(which, "distant")) for (int delay : {1, 3, 4}) OneDistantSeat(delay);
 	else if (!std::strcmp(which, "watch-team")) { WatchesTeam(3); WatchesTeam(4); }
 	else if (!std::strcmp(which, "trio-delay0")) PlaysInStep(0, 3);
 	else if (!std::strcmp(which, "trio-delay2")) PlaysInStep(2, 3);

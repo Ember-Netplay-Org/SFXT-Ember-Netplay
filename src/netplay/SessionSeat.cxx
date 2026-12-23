@@ -15,6 +15,12 @@ bool Usable(const Endpoint& endpoint)
 	return endpoint.port != 0 && !endpoint.host.empty() && endpoint.host.size() < sizeof(GGPOPlayer{}.u.remote.ip_address);
 }
 
+bool StreamFits(int machines)
+{
+	// Require the matching GGPO DLL on both ends of the stream.
+	return machines * static_cast<int>(sizeof(SfxtInput)) <= ggpo_spectator_input_capacity();
+}
+
 std::optional<std::string> WatchersRefusal(const std::vector<WatcherStreams::Watcher>& watchers)
 {
 	for (const WatcherStreams::Watcher& watcher : watchers) {
@@ -39,10 +45,12 @@ std::optional<std::string> Refusal(const Seat& seat)
 			for (int p = 0; p < fighter.machines; ++p)
 				if (p != fighter.player && !Usable(fighter.peers[static_cast<std::size_t>(p)]))
 					return "player " + std::to_string(p + 1) + " has no usable address";
+			if (!fighter.watchers.empty() && !StreamFits(fighter.machines)) return "the spectator stream exceeds GGPO capacity";
 			return WatchersRefusal(fighter.watchers);
 		},
 		[](const WatcherSeat& watcher) -> std::optional<std::string> {
 			if (watcher.machines < kMinMachines || watcher.machines > kMaxMachines) return "invalid spectator stream width";
+			if (!StreamFits(watcher.machines)) return "the spectator stream exceeds GGPO capacity";
 			if (!Usable(watcher.link.remote)) return "P1's stream has no usable address";
 			return std::nullopt;
 		},

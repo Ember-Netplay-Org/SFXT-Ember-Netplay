@@ -3,7 +3,7 @@
 // Who this machine is in a session: the one typed answer, from the room's side (ember/RoomWatch's SeatFor) down to the
 // session's role (RollbackSession). Each seat carries only its own fields:
 //   FighterSeat   this machine fights as GGPO player `player` of `machines` (two in a 1v1, four at a table of pairs:
-//                 docs/design/EMBER_2V2.md), each other machine at its endpoint in `peers`; P1 of a 1v1 also streams to
+//                 docs/design/EMBER_2V2.md), each other machine at its endpoint in `peers`; P1 also streams to
 //                 the room's watchers
 //   WatcherSeat   this machine watches: `link` reaches P1's stream (docs/design/EMBER_SPECTATE.md, "The watching session")
 //   SyncTestSeat  GGPO's own synctest backend over the session's callbacks, both players local (the tests and the lab)

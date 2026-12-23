@@ -3,6 +3,9 @@
 // after it. No game; the four hooks are attached but never committed.
 
 #include "game/battle/BattlePatches.hxx"
+#include "game/battle/FloorPlacement.hxx"
+
+#include <array>
 
 #include <cstdint>
 #include <cstdio>
@@ -73,9 +76,32 @@ void BytesChangedAfterInstallLeaveTheClampAlone() {
 	CHECK(!patches.EndNetplayBattle().cameraPatched);
 }
 
+// The two actor positions at the same floor-demo checkpoint. Check both
+// surrounding words, and leave an actor away from the origin untouched.
+void FloorPlacement() {
+	using Position = std::array<std::uint32_t, 3>;
+	const auto settled = [](Position p) {
+		std::array<unsigned char, sfxt::net::kActorTimersEnd> actor;
+		actor.fill(0x5a);
+		auto* at = actor.data() + sfxt::net::kActorTimersBegin;
+		std::memcpy(at, p.data(), sizeof(p));
+		floor_change::SettleOrigin(actor.data());
+		CHECK_EQ(at[-1], 0x5a);
+		CHECK_EQ(at[sizeof(p)], 0x5a);
+		std::memcpy(p.data(), at, sizeof(p));
+		return p;
+	};
+	CHECK(settled({0x35ff1759, 0, 0xb5ff037a}) == Position{});
+	CHECK(settled({0x35ff0381, 0, 0xb5ff037f}) == Position{});
+	for (Position p : {Position{0x35ff0381, 0, 0x3f000000}, Position{0x3fc00000, 0, 0},
+	                   Position{0, 0x35000000, 0}, Position{0x36070000, 0, 0}})
+		CHECK(settled(p) == p);
+}
+
 } // namespace
 
 int main() {
+	FloorPlacement();
 	WithoutTheClampSiteInstallSaysSo();
 	ANetplayBattleJumpsOverTheClampAndPutsItBack();
 	BytesChangedAfterInstallLeaveTheClampAlone();

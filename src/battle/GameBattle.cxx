@@ -14,6 +14,7 @@
 #include "game/VersusRematch.hxx"
 #include "game/battle/RollbackWindow.hxx"
 #include "game/battle/TeamGauge.hxx"
+#include "game/battle/FloorPlacement.hxx"
 
 #include "netplay/SyncTester.hxx"
 
@@ -421,6 +422,7 @@ void GameBattle::Advance(const netplay::BattleFrame& frame, netplay::FramePass p
 	game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
 	const game::DemoSkips::FrameScope demoSkips(modules_.demoSkips, frame.decisions.introSkip);
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
+	if (SkippableScene() == netplay::Scene::Floor) game::floor_change::SettleFighters(View());
 	if (replay_ && !replay_->Good()) return static_cast<void>(Fail(GameFailure::ReplayUnavailable));
 	++held_;
 	++counts_.frames;

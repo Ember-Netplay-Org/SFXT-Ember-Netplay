@@ -6,11 +6,11 @@ runtime to use it. Section names here are what the source files cite.
 
 ## Overview
 
-- **P1 streams.** Of the two fighters only P1 sends to watchers: each watcher is one of GGPO's spectator players in P1's
-  session, and GGPO sends it every frame both fighters have confirmed. P2 sends nothing to anyone but P1.
+- **P1 streams.** Only P1 sends to watchers. GGPO sends each watcher every frame all fighters have confirmed.
+  Competitive tables support two, three or four fighters. Co-op training has no watchers.
 - **A watcher plays that stream.** Its session (a `netplay::WatcherSeat`, played by the session's watcher role) never predicts and never loads: it
   plays the same confirmed inputs P1 played, so it reaches the same states.
-- **The room decides who watches.** The room's match gives each member a slot: 0 and 1 fight, every later slot watches.
+- **The room decides who watches.** The room's match gives each member a slot: the fighters come first, followed by the watchers.
   A table's watchers and its queue (members waiting for a seat, who sit the game out as watchers) take those slots.
 - **The fight is never held by a watcher.** A watcher that does not synchronize in time, or falls too far behind, is dropped;
   its link's events never reach the fight's gate.
@@ -21,7 +21,7 @@ Files: `src/netplay/WatcherStreams.*` (P1's side), `src/netplay/RollbackSessionW
 ## Who streams
 
 `WatcherStreams` (`src/netplay/WatcherStreams.hxx`) is owned by the session's `Run`, so a `Start` forgets the last
-session's. `RollbackSession::StartPeer` adds the watchers after both fighters, on P1 only (`localPlayer == 0`).
+session's. `RollbackSession::StartPeer` adds the watchers after all fighters, on P1 only (`localPlayer == 0`).
 `RoomWatch::AddWatchers` builds the list for the session plan: every slot from 2 up whose link came up before the start
 (`endpoints.remotePorts[slot]`); one without a link sits this game out (logged) rather than hold the fighters, as SF4's
 `StartRuntimeGgpo` has it. P1 also gets the room's sync deadline (`SpectatorSyncDeadlineMs`).
@@ -67,10 +67,10 @@ step (library `common/SpectatorCatchUp.hxx`: a reserve of 4 frames, up to 3 extr
 ## The room: watchers and the seat queue
 
 The room model (the library's `RoomAuthority`, `session/RoomModel.cxx`) keeps for each table its `spectators`, a
-`watchingNext` list and its queue; `BeginMatch` gives the match's participants slots with the two fighters first. A member who
+`watchingNext` list and its queue; `BeginMatch` gives the match's participants slots with the fighters first. A member who
 joins the queue (a Queue action with seat -1) waits out the current game as a watcher and is seated by the room's rotation
 when it ends. Watch puts a member among the table's spectators and, after the game, in the queue. `RoomWatch::Watches` is
-the test for "this copy watches" (`localSlot >= kFighterSlots`).
+the test for "this copy watches" (`localSlot >= match.Fighters()`).
 
 This copy's seat: `roomwatch::SeatFor` returns one typed seat, a `FighterSeat` (side, delay, the link to the other
 fighter, and on P1 the watchers) or a `WatcherSeat` (the link to P1's stream, and the delay the fighters were granted,

@@ -128,11 +128,14 @@ the player sees "Your partner plays Ryu: pick another fighter". The other side m
 
 ### 2.5 Spectators
 
-No one watches a pair table in this design: its Watch is refused (`RejectReason::NotWatchable`, appended). Reasons:
-SFxT Ember has no spectating at all yet (`EMBER_PORT_STATUS.md`); and GGPO's spectator stream carries every player's
-input in one `GameInput` of at most 18 bytes (`GAMEINPUT_MAX_BYTES 9 x GAMEINPUT_MAX_PLAYERS 2`, pinned GGPO fork
-c88b667), which four 8-byte inputs (32 bytes) overflow. Watching 2v2 later needs either a 4-byte 2v2 input (4 x 4 =
-16 fits; FRaccie's `PadPack` did that) or a GGPO change that also changes SF4's and SFV's GGPO build.
+In 1.0.1, P1 streams confirmed inputs to watchers at competitive tables. The room assigns the fighters first,
+then the watchers. The viewer gets the same lineup and fighter count as a player. A Tag 2v1 frame contains three
+8-byte inputs and a Tag or Scramble 2v2 frame contains four. Co-op training has no viewers.
+
+The SFxT library's GGPO overlay 24 holds 32 bytes in a GameInput. The highest changed bit is 255, which fits the
+existing eight-bit index. Confirmation still waits for the full mesh. Local prediction uses received inputs to
+bound rollback to eight frames and allows up to eight more for acknowledgements to travel back. A viewer never
+predicts. Team replays still need their own recording format.
 
 ### 2.6 Arcade and King of the hill
 
@@ -184,7 +187,7 @@ The library's match authority grants each match a set of **links**, each a pair 
 its own, and the helper (`rust/sf4-net`) opens one game slot per link (dialed or waited for, `prepare_game`); it
 already holds several links at once (P1 to each spectator). Today the links are a star from slot 0. For a pair match
 the authority grants a **full mesh among the fighters** (6 links for 4 fighters: lower slot waits, higher slot dials),
-and spectators stay a star on slot 0 (none at a pair table). The helper needs no change; the authority's grant and the
+and spectators stay a star on slot 0. The helper needs no change; the authority's grant and the
 match session's link bookkeeping do (`MatchAuthority::Begin(participants, fighters)`, `IrohMatchSession`: a fighter
 link is any link between two fighter slots, and any of them closing fails the match). A relay through one host was
 rejected: it doubles the latency of every non-host pair and makes the host's uplink carry 6 streams.
@@ -250,7 +253,7 @@ tests plus UiRender shots compared with the base.
 ## 6. Decisions taken for Kate (reversible)
 
 1. Pair tables in Classic rooms only; Arcade and King stay 1v1.
-2. No spectators at a pair table (and none in SFxT yet anyway).
+2. Spectators connect only to P1 at competitive tables (section 2.5).
 3. A member leaving mid-match ends the game for all four, no result; the others stay seated.
 4. A pair table does not rotate; its line fills free seats in order.
 5. Each member picks one fighter; the lead plays point.
@@ -419,7 +422,7 @@ Proof (laptop, Proton, 2026-12-11; RYU/GUL v KEN/DSM on UWZ in the lab):
 is mirrored: devices `{0,1,2,2}` let the right player drive both fighters. Tag 2v1 maps room seats 0,1,2 to director
 slots 0,2,1. Co-op training maps both peers to slots 0,1 on the left, leaving slot 2 neutral without adding a GGPO
 peer. The drill refills the gauge on live and replayed input frames but retains Versus time limits and knockouts.
-The shared table rules keep these layouts private and unranked. Neither records a replay or accepts spectators.
+The shared table rules keep these layouts private and unranked. Neither records a replay. Tag 2v1 accepts spectators. Co-op training does not.
 
 ## 10. Not done (end of this pass)
 
