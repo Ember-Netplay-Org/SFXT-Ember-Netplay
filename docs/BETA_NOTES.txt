@@ -1,6 +1,15 @@
 SFxT Ember Netplay - 1.0.1
 ============================
 
+What's new in 1.0.1
+-------------------
+- Watch 2v2 Tag, 2v2 Scramble and Tag 2v1 at competitive tables, including instant rematches.
+- Team matches spend less time waiting for network acknowledgements on long connections.
+  If a player stays connected but stops sending inputs, the match can now end instead of hanging.
+- Fixed a small difference in fighter placement during floor changes that could end a match.
+- Keep the connecting screen visible until the first frame of a fresh match.
+- Clear old voices and sound effects when an instant rematch starts. Music keeps playing.
+
 Updating
 --------
 Everyone in a room needs 1.0.1. Update from Home or extract the zip over your existing Ember folder.

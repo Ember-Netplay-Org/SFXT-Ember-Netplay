@@ -1,6 +1,6 @@
 # SFxT Ember Netplay
 
-Rollback netplay for **Street Fighter X Tekken** on Windows. **1.0.1** development branch.
+Rollback netplay for **Street Fighter X Tekken** on Windows. **1.0.1** stable release.
 You need the community **Complete PC Fix v1.2**, not the Steam version. The game is not included.
 
 [Download SFxT Ember](https://github.com/Ember-Netplay-Org/SFXT-Ember-Netplay/releases/latest) and extract the zip
@@ -42,7 +42,7 @@ triplet, and builds for x86 only. Windows needs Visual Studio 2022+ (C++ workloa
 cross-compiles with clang-cl and runs the tests through Wine
 ([docs/guides/LAPTOP_BUILD.md](docs/guides/LAPTOP_BUILD.md)).
 
-Build 1.0.1 with the matching Ember library checkout (GGPO overlay 24). Keep the resulting GGPO.dll with the sidecar.
+Build 1.0.1 with the Ember library tag `sfxt-lib-1.0.1` (GGPO overlay 24). Keep the resulting GGPO.dll with the sidecar.
 The 1.0.0 library and its spectator stream only support watching two fighters.
 
 ```powershell
