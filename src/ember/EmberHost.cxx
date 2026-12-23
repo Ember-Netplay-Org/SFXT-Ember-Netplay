@@ -41,6 +41,7 @@
 #include <spdlog/spdlog.h>
 
 #include <windows.h>
+#include <d3d9.h>
 
 #include <atomic>
 #include <cstring>
@@ -284,6 +285,9 @@ void Frame(IDirect3DDevice9* device)
 	}
 	{
 		const sfxt::game::InPart drawing(sfxt::game::FramePart::OverlayDraw);
+		// Keep the room's connection overlay visible over a clean back buffer.
+		if (device && sfxte::RoomBattles().WaitingForFirstFrame())
+			device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(0, 0, 0), 1, 0);
 		overlay::Frame(device);
 	}
 	if (s_layer.frameDrawn) s_layer.frameDrawn(device);

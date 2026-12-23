@@ -30,7 +30,7 @@ std::optional<sfxt::netplay::Seat> WatcherSeatFor(const Endpoints& endpoints, co
 	const auto& match = client._matchData;
 	const sf4e::room::GameDelay granted =
 		sf4e::room::WatchedGameDelay(client.GetRoomSnapshot().delayPolicy, match.inputDelay[0], match.inputDelay[1]);
-	return sfxt::netplay::WatcherSeat{{endpoints.localPort, RoomEnd(endpoints, 0)}, granted.frames, granted.own};
+	return sfxt::netplay::WatcherSeat{{endpoints.localPort, RoomEnd(endpoints, 0)}, granted.frames, granted.own, static_cast<int>(match.Fighters())};
 }
 
 std::optional<sfxt::netplay::Seat> FighterSeatFor(const Endpoints& endpoints, const sf4e::SessionClient& client, std::string* why) {

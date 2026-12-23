@@ -1,7 +1,7 @@
 // RollbackSession between four machines in one process: a 2v2 of four humans (docs/design/EMBER_2V2.md stage 2). Each
 // case is one CTest test (tests/netplay/netplay.cmake), named by its argument:
 //
-//   config         two to four machines, each other player with an address, and no watchers above two.
+//   config         two to four machines, each other player with an address, and a watcher served by P1.
 //   delay0, delay2 2,100 frames through a full mesh of bad links (25 ms each way, 10 ms jitter, 1 datagram in 17 lost),
 //                  every machine at that delay: every confirmed checkpoint equal on all four, rollbacks on every
 //                  machine, none deeper than GGPO's window, no failure, no input handed to a frame that ignores it, and
@@ -45,6 +45,20 @@ void __cdecl OnGgpoAssertion(const char* message)
 	std::exit(1);
 }
 
+// Raw launcher, quarter circle and dragon punch. Stagger each seat so
+// swapping partners cannot pass a comparison of the recorded words.
+constexpr std::array<std::uint16_t, 12> kMotion = {
+	kHp | kHk, 0, 2, 10, 8 | kMk, 0, 8, 2, 10 | kMp, 0, 0, 0
+};
+
+SfxtInput MeshInput(int seat, int frame)
+{
+	const int offset = frame - 65 - 3 * seat;
+	if (offset >= 0 && offset < static_cast<int>(kMotion.size()))
+		return SfxtInput{{kMotion[static_cast<std::size_t>(offset)], 0}, 0};
+	return ScriptedInput(seat, frame);
+}
+
 // Four sessions, each over its own MockBattle (machine p plays fighter p), through the mesh.
 struct SessionMesh {
 	std::array<MockBattle, kMachines> games;
@@ -54,7 +68,7 @@ struct SessionMesh {
 	int ticks = 0;
 	int machines; // the playing machines, the first of the four
 
-	SessionMesh(const Mesh::Shape& shape, int delay, int playing = kMachines, unsigned mock = kBugNone)
+	SessionMesh(const Mesh::Shape& shape, int delay, int playing = kMachines, unsigned mock = kBugNone, std::uint16_t viewer = 0)
 		: games{MockBattle(mock), MockBattle(mock), MockBattle(mock), MockBattle(mock)}, link(shape), machines(playing)
 	{
 		static const char* const kNames[] = {"P1", "P2", "P3", "P4"};
@@ -64,6 +78,7 @@ struct SessionMesh {
 			seat.player = p;
 			seat.machines = machines;
 			seat.localPort = link.PeerPort(p);
+			if (!p && viewer) seat.watchers.push_back({static_cast<std::size_t>(machines), "127.0.0.1", viewer});
 			for (int q = 0; q < machines; ++q)
 				if (q != p) seat.peers[static_cast<std::size_t>(q)] = {"127.0.0.1", link.RelayPort(p, q)};
 			seat.inputDelay = delay;
@@ -114,7 +129,7 @@ struct SessionMesh {
 			const int p = (i + ticks) % machines;
 			RollbackSession& session = Session(p);
 			if (session.Frame() < frames) {
-				auto input = ScriptedInput(p, session.Frame());
+				auto input = MeshInput(p, session.Frame());
 				if (session.Frame() < MockBattle::kIntroFrames)
 					input.prompt |= SceneWord(Scene::Intro, p == machines - 1 && session.Frame() >= 5);
 				session.Step(input);
@@ -187,13 +202,88 @@ void TakesTwoToFourMachines()
 	seat.player = 0;
 	seat.machines = 4;
 	seat.peers[3] = {"127.0.0.1", 7003};
-	seat.watchers.push_back({1, "127.0.0.1", 7004});
-	CHECK(!session.Start({seat, {}}, &why));
-	CHECK(why.find("no watchers") != std::string::npos);
+	seat.watchers.push_back({4, "127.0.0.1", 7004});
+	CHECK(!Refusal(seat));
 	seat.machines = 3;
-	CHECK(!session.Start({seat, {}}, &why));
-	CHECK(why.find("no watchers") != std::string::npos);
-	std::printf("config: two to four machines, no watchers at a table of pairs\n");
+	CHECK(!Refusal(seat));
+	WatcherSeat viewer{{7004, {"127.0.0.1", 7000}}};
+	for (int count : {1, 2, 3, 4, 5}) {
+		viewer.machines = count;
+		CHECK(Refusal(viewer).has_value() == (count < 2 || count > 4));
+	}
+}
+
+// Real GGPO spectator packets must carry the partners' inputs and the same
+// decisions as the fighters. After the viewer exits the mesh plays on.
+void WatchesTeam(int machines)
+{
+	const auto port = ImpairedLink::FreePort();
+	SessionMesh mesh({}, 2, machines, kBugNone, port);
+	MockBattle game;
+	RollbackSession viewer(game);
+	WatcherSeat seat{{port, {"127.0.0.1", mesh.link.PeerPort(0)}}};
+	seat.machines = machines;
+	std::string why;
+	CHECK(viewer.Start({seat, StderrLog("W")}, &why));
+	const auto deadline = Clock::now() + std::chrono::seconds(15);
+	constexpr int frames = 360;
+	while (viewer.Frame() < frames) {
+		CHECK(Clock::now() < deadline && !viewer.Failed());
+		mesh.Tick(frames);
+		viewer.Step(SfxtInput{});
+		std::this_thread::sleep_for(kTickMs);
+	}
+	CHECK(mesh.Settle(frames));
+	CHECK_EQ(viewer.LastInputs().machines, machines);
+	CHECK(game.PlayedInputs() == mesh.games[0].PlayedInputs());
+	CHECK_EQ(game.LiveHash(HashScope::Peers), mesh.games[0].LiveHash(HashScope::Peers));
+	viewer.Close();
+	CHECK(mesh.RunTo(frames + 120, std::chrono::seconds(10)));
+	CHECK(mesh.Settle(frames + 120));
+	for (int p = 1; p < machines; ++p)
+		CHECK(mesh.checkpoints[static_cast<std::size_t>(p)] == mesh.checkpoints[0]);
+}
+
+// P4 pumps network traffic but its game never produces another input.
+void IdlePeer()
+{
+	SessionMesh mesh({}, 1);
+	mesh.Synchronize();
+	CHECK(mesh.RunTo(60, std::chrono::seconds(10)) && mesh.Settle(60));
+	const auto start = Clock::now();
+	while (!mesh.Session(0).Failed() && SecondsSince(start) < 10) {
+		for (int p = 0; p < kMachines - 1; ++p) mesh.Session(p).Step({});
+		mesh.Poll();
+		std::this_thread::sleep_for(kTickMs);
+	}
+	CHECK_EQ(mesh.Session(0).GetFailure(), Failure::PeerLeft);
+	CHECK(mesh.Session(0).FailureReason().find("no input progress") != std::string_view::npos);
+	CHECK(SecondsSince(start) >= 8);
+}
+
+// Three nearby players and one at 130 ms RTT, one frame of local delay.
+// Measure steady play separately from waiting for the intro skip decision.
+void OneDistantSeat()
+{
+	SessionMesh mesh({65, 0, 0, 3}, 1);
+	mesh.Synchronize();
+	CHECK(mesh.RunTo(120, std::chrono::seconds(10)));
+	const auto start = Clock::now();
+	const auto held = mesh.Session(0).GetStats().stalls;
+	constexpr int end = 420;
+	int ticks = 0;
+	while (mesh.Session(0).Frame() < end) {
+		CHECK(++ticks < 900);
+		mesh.Tick(end);
+		std::this_thread::sleep_until(start + std::chrono::microseconds(1000000LL * ticks / 60));
+	}
+	const auto waits = mesh.Session(0).GetStats().stalls - held;
+	std::printf("130 ms: 300 frames in %d ticks, %llu held\n", ticks, static_cast<unsigned long long>(waits));
+	CHECK(mesh.RunTo(end, std::chrono::seconds(5)));
+	CHECK(mesh.Settle(end));
+	for (int p = 1; p < kMachines; ++p)
+		CHECK(mesh.checkpoints[static_cast<std::size_t>(p)] == mesh.checkpoints[0]);
+	CHECK(waits < 30);
 }
 
 // Four machines agree on every confirmed checkpoint through a mesh of bad links.
@@ -242,6 +332,13 @@ void PlaysInStep(int delay, int machines = kMachines, const Mesh::Shape& shape =
 		CHECK(s.deepest <= GGPO_MAX_PREDICTION_FRAMES);
 		CHECK_EQ(mesh.games[static_cast<std::size_t>(p)].InputViolations(), 0);
 		CHECK_EQ(session.LastInputs().machines, machines);
+		const auto& history = mesh.games[static_cast<std::size_t>(p)].PlayedInputs();
+		for (int seat = 0; seat < machines; ++seat) {
+			const auto slot = static_cast<std::size_t>(seat);
+			const auto start = static_cast<std::size_t>(65 + 3 * seat + delay);
+			for (std::size_t i = 0; i < kMotion.size(); ++i)
+				CHECK_EQ(history.at(start + i).machine[slot].pad[0], kMotion[i]);
+		}
 		CHECK(session.ReadRift().has_value());
 		std::printf("delay %d P%d: %llu frames, %llu rollbacks, deepest %d, %llu replayed, %llu held, ping %d ms, rounds %d:%d\n",
 			delay, p + 1, static_cast<unsigned long long>(s.advanced), static_cast<unsigned long long>(s.rollbacks), s.deepest,
@@ -341,7 +438,7 @@ void TapDuringStallFourMachines()
 		if (at) CHECK_EQ(at->inputs.machine[0].pad[0], kHp);
 		const FrameRecord* next = history.At(stalled + 1);
 		CHECK(next != nullptr);
-		if (next) CHECK_EQ(next->inputs.machine[0].pad[0], ScriptedInput(0, stalled + 1).pad[0]);
+		if (next) CHECK_EQ(next->inputs.machine[0].pad[0], MeshInput(0, stalled + 1).pad[0]);
 		CHECK(mesh.checkpoints[static_cast<std::size_t>(p)] == mesh.checkpoints[0]);
 	}
 }
@@ -357,6 +454,9 @@ int main(int argc, char** argv)
 	ggpo_set_assert_handler(OnGgpoAssertion);
 	const char* which = argc == 2 ? argv[1] : "config";
 	if (!std::strcmp(which, "config")) TakesTwoToFourMachines();
+	else if (!std::strcmp(which, "idle-peer")) IdlePeer();
+	else if (!std::strcmp(which, "distant")) OneDistantSeat();
+	else if (!std::strcmp(which, "watch-team")) { WatchesTeam(3); WatchesTeam(4); }
 	else if (!std::strcmp(which, "trio-delay0")) PlaysInStep(0, 3);
 	else if (!std::strcmp(which, "trio-delay2")) PlaysInStep(2, 3);
 	else if (!std::strcmp(which, "delay0")) PlaysInStep(0);

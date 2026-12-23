@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(sfxt_ember LANGUAGES CXX RC)
 
-set(SFXT_VERSION "1.0.0")
+set(SFXT_VERSION "1.0.1")
 # Empty for stable releases; use beta.<n> for a pre-release.
 set(SFXT_PRERELEASE "")
 

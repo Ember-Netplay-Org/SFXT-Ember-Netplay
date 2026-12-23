@@ -1,6 +1,6 @@
 // RollbackSession: the roles that play through GGPO's predicting backends (RollbackSession.hxx, "Seats and roles"). A
 // fighter plays GGPO's peer backend against the other fighters (one in a 1v1, three at a table of pairs:
-// docs/design/EMBER_2V2.md section 3), and P1 of a 1v1 serves the room's watchers beside it; the synctest plays GGPO's
+// docs/design/EMBER_2V2.md section 3), and P1 serves the room's watchers beside it; the synctest plays GGPO's
 // own synctest backend with both players local. Both add this machine's input, take every playing machine's input back
 // (predicted where another's has not come), and let GGPO's advance save the frame and roll back.
 
@@ -145,7 +145,7 @@ public:
 		for (int p = 0; p < seat_.machines; ++p) {
 			if (const char* refused = AddPlayer(p, p == seat_.player, seat_.peers[static_cast<std::size_t>(p)])) return refused;
 		}
-		// Only P1 streams to the watchers, after every fighter (a seat with watchers is a 1v1's: SessionSeat's Refusal).
+		// Only P1 streams to the watchers, after every fighter.
 		if (seat_.player == 0) watchers_.Add(Ggpo(), seat_.watchers, seat_.watcherSyncDeadlineMs, NowMs(), Log());
 		const GGPOErrorCode delayed = ggpo_set_frame_delay(Ggpo(), handles_[static_cast<std::size_t>(seat_.player)], seat_.inputDelay);
 		appliedDelay_ = GGPO_SUCCEEDED(delayed) ? seat_.inputDelay : -1;
@@ -169,8 +169,20 @@ public:
 		// Inputs that arrived since the frame end's poll are used on this frame,
 		// not the next (SF4 v0.8.7).
 		if (!s_.Idle(diag::OP_GGPO_IDLE_PRE_SIM)) return StepResult::Failed;
-		watchers_.Poll(Ggpo(), NowMs(), Log());
-		return Advance(local);
+		const auto now = NowMs();
+		watchers_.Poll(Ggpo(), now, Log());
+		const auto step = Advance(local);
+		if (seat_.machines <= kMinMachines || step == StepResult::Failed) return step;
+		// A working transport can keep sending acknowledgements while one
+		// mesh input never advances. Give it the same grace as a silent link.
+		if (step != StepResult::PredictionStall || Gate().connectionWarningActive) stalledSince_.reset();
+		else if (!stalledSince_) stalledSince_ = now;
+		else if (now - *stalledSince_ >= sf4e::GgpoDisconnectTolerance::TimeoutMs) {
+			s_.Fail(Failure::PeerLeft, "no input progress at frame " + std::to_string(s_.Frame()) +
+				" (confirmed through " + std::to_string(LastConfirmed()) + ")");
+			return StepResult::Failed;
+		}
+		return step;
 	}
 	void Poll() override
 	{
@@ -303,6 +315,7 @@ private:
 	}
 
 	const FighterSeat seat_;
+	std::optional<std::uint64_t> stalledSince_;
 	using Presses = sf4e::StallPressesFor<kAttackButtons>;
 	Presses presses_;
 	WatcherStreams watchers_; // P1's
@@ -323,7 +336,7 @@ public:
 	{
 		char name[sizeof(kGameName)];
 		std::snprintf(name, sizeof(name), "%s", kGameName); // the synctest's API takes a mutable name
-		// Two machines: the backend keeps every player's input in one GameInput of two machines' (GAMEINPUT_MAX_BYTES 9 x 2).
+		// Two machines: the backend keeps every player's input in one GameInput.
 		if (ggpo_start_synctest(&s_.session_, &callbacks, name, kMinMachines, sizeof(SfxtInput), seat_.distance) != GGPO_OK ||
 			!s_.session_) {
 			s_.session_ = nullptr;

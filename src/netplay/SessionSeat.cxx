@@ -39,11 +39,10 @@ std::optional<std::string> Refusal(const Seat& seat)
 			for (int p = 0; p < fighter.machines; ++p)
 				if (p != fighter.player && !Usable(fighter.peers[static_cast<std::size_t>(p)]))
 					return "player " + std::to_string(p + 1) + " has no usable address";
-			// GGPO's spectator stream carries every fighter's input in one GameInput of two machines' (EMBER_2V2.md 2.5).
-			if (fighter.machines != kMinMachines && !fighter.watchers.empty()) return "a table of pairs has no watchers";
 			return WatchersRefusal(fighter.watchers);
 		},
 		[](const WatcherSeat& watcher) -> std::optional<std::string> {
+			if (watcher.machines < kMinMachines || watcher.machines > kMaxMachines) return "invalid spectator stream width";
 			if (!Usable(watcher.link.remote)) return "P1's stream has no usable address";
 			return std::nullopt;
 		},
@@ -108,8 +107,9 @@ bool ChangeOneLink(Seat& seat, void (*change)(GgpoLink& link))
 
 int MachinesOf(const Seat& seat)
 {
-	const FighterSeat* fighter = std::get_if<FighterSeat>(&seat);
-	return fighter ? fighter->machines : kMinMachines;
+	if (const auto* fighter = std::get_if<FighterSeat>(&seat)) return fighter->machines;
+	if (const auto* watcher = std::get_if<WatcherSeat>(&seat)) return watcher->machines;
+	return kMinMachines;
 }
 
 } // namespace sfxt::netplay

@@ -46,8 +46,7 @@ struct FighterSeat {
 	std::uint16_t localPort = 0;
 	// Each other playing machine's endpoint, by GGPO player; this machine's and those from `machines` on unused.
 	std::array<Endpoint, kMaxMachines> peers{};
-	// P1's in a 1v1: the room's watchers it streams to, and how long it waits for one to synchronize once a fighter has.
-	// A table of pairs is not watched: GGPO's spectator stream holds two machines' inputs (Refusal).
+	// P1's: the room's watchers it streams to, and how long it waits for one to synchronize once a fighter has.
 	std::vector<WatcherStreams::Watcher> watchers;
 	std::uint64_t watcherSyncDeadlineMs = sf4e::SpectatorPolicy::SyncDeadlineMs;
 
@@ -61,6 +60,7 @@ struct WatcherSeat {
 	// watching session itself plays at none. -1: not known.
 	int fightersDelay = -1;
 	bool ownDelays = false; // each fighter plays at their own
+	int machines = kMinMachines; // number of inputs in each confirmed frame
 };
 
 struct SyncTestSeat {
@@ -104,7 +104,7 @@ std::optional<GgpoLink> LinkOf(const Seat& seat);
 // it: a lab build's route through a proxy. False, and nothing runs, for a seat with none or more than one (the synctest, a
 // replay, a table of pairs' fighter).
 bool ChangeOneLink(Seat& seat, void (*change)(GgpoLink& link));
-// The playing machines the seat's session synchronizes: a fighter's, else two (a watched or replayed game is a 1v1).
+// The playing machines the seat's session synchronizes: the grant's fighter count for live play.
 int MachinesOf(const Seat& seat);
 
 } // namespace sfxt::netplay

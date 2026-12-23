@@ -27,6 +27,7 @@ public:
 		int oneWayMs = 0;
 		int jitterMs = 0;
 		int dropEvery = 0;
+		int distantSeat = -1; // when set, only this seat has long links
 	};
 
 	explicit MeshLink(const Shape& shape) : shape_(shape)
@@ -110,7 +111,8 @@ private:
 			const std::uint32_t jitter = armed_ && shape_.jitterMs
 				? (number * 2654435761u + static_cast<std::uint32_t>(i * 101 + j * 37)) % static_cast<std::uint32_t>(shape_.jitterMs + 1)
 				: 0;
-			const int delayMs = armed_ ? shape_.oneWayMs + static_cast<int>(jitter) : 0;
+			const bool distant = shape_.distantSeat < 0 || shape_.distantSeat == i || shape_.distantSeat == j;
+			const int delayMs = armed_ ? (distant ? shape_.oneWayMs : 6) + static_cast<int>(jitter) : 0;
 			pending_.push_back({Clock::now() + std::chrono::milliseconds(delayMs), i, j, std::vector<char>(bytes, bytes + length)});
 		}
 	}

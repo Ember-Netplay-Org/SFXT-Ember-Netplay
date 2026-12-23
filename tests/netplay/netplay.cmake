@@ -56,7 +56,7 @@ endforeach()
 sfxt_add_unit_test(NAME SfxtNetplayMeshSession LABELS ggpo SOURCES mesh_session_test.cxx
     LIBS sfxt_netplay_mock ws2_32 winmm STD 20 TIMEOUT 30 LOCKS loopback_udp_ports)
 foreach(row IN ITEMS "Config;config;20" "Delay0;delay0;90" "Delay2;delay2;90" "Disconnect;disconnect;40" "Stagger;stagger;40"
-                     "StallTap;stalltap;40" "TrioDelay0;trio-delay0;90" "TrioDelay2;trio-delay2;90" "TrioDisconnect;trio-disconnect;40")
+                     "IdlePeer;idle-peer;30" "WatchTeam;watch-team;45" "DistantSeat;distant;35" "StallTap;stalltap;40" "TrioDelay0;trio-delay0;90" "TrioDelay2;trio-delay2;90" "TrioDisconnect;trio-disconnect;40")
     list(GET row 0 name)
     list(GET row 1 case)
     list(GET row 2 timeout)

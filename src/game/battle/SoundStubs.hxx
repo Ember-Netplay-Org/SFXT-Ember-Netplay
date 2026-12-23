@@ -320,6 +320,10 @@ public:
 	// time after later frames ran (its frame replayed) starts that far into its cue (SF4 Ember's rule: every live stub is
 	// heard at once).
 	void Sync() {
+		if (restarting_) {
+			StopFollower([](const Sound& s) { return s.args.category != 0; });
+			restarting_ = false;
+		}
 		// A stop the sim made is for one instance: the real sound started for that stub (its handle). One already
 		// stopped (before a rollback replayed the same stop) matches nothing, rather than cutting a newer copy.
 		for (const Sound& stopped : stopped_) StopFollower([&](const Sound& r) { return Follows(r, stopped); });
@@ -441,6 +445,14 @@ public:
 		start_.clear();
 	}
 
+	// The WIN has committed an in-place restart. Keep the music, clock and
+	// handle serials. Retire old effects and voices before matching the next
+	// game's sounds, even if its first frame asks for the same cue.
+	void RestartGame() {
+		std::erase_if(state_.playing, [](const Sound& s) { return s.args.category != 0; });
+		restarting_ = true;
+	}
+
 	// The battle's netplay ended and the rest of it is local (a session dropped, closed or never opened): no Sync comes
 	// any more, so every real sound a stub started is stopped here and the stubs are forgotten. The sim's stub handles
 	// then read as ended sounds, and the local sim starts again what it polls. Not for inside a frame.
@@ -451,6 +463,7 @@ public:
 				real_.Stop(p.sound.args.actor, p.sound.handle);
 		playingOut_.clear();
 		state_ = {};
+		restarting_ = false;
 		real_sounds_.clear();
 		stopped_.clear();
 		gone_.clear();
@@ -467,6 +480,7 @@ public:
 	// could reach an Actor that went with the battle before (freed).
 	void Reset() {
 		state_ = {};
+		restarting_ = false;
 		real_sounds_.clear();
 		stopped_.clear();
 		gone_.clear();
@@ -595,6 +609,7 @@ private:
 
 	SoundBackend& real_;
 	bool stubbing_ = false;
+	bool restarting_ = false;
 	SoundStubState state_;
 	std::vector<Sound> real_sounds_;  // started by Sync
 	std::vector<Sound> stopped_;      // stopped by the sim since the last Sync

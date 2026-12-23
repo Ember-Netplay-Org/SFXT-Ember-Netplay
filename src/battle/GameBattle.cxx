@@ -435,6 +435,7 @@ void GameBattle::RestartInPlace() {
 		netplay::Logf(log_, "game: the game refused the Restart (objects.systemMessage absent): the WIN closes and the game leaves");
 		return;
 	}
+	modules_.sound.RestartGame();
 	games_.Restarted(held_, ReadTeamResults(extras_.TimeState()));
 	netplay::Logf(log_, "game: rematch in place, the next game starts at frame %d", held_);
 }

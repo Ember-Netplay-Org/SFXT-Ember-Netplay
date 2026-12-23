@@ -418,17 +418,17 @@ void TheLineupSpecCoversTopologyEligibilityAndInvalidValues() {
 
 	// Capture (recording), watcher, and practice eligibility.
 	CHECK(singles.allowsWatchers && singles.recordable && !singles.practice);
-	CHECK(!scramble.allowsWatchers && !scramble.recordable && !scramble.practice);
-	CHECK(!tag.allowsWatchers && !tag.recordable && !tag.practice);
-	CHECK(!duo.allowsWatchers && !duo.recordable && !duo.practice);
+	CHECK(scramble.allowsWatchers && !scramble.recordable && !scramble.practice);
+	CHECK(tag.allowsWatchers && !tag.recordable && !tag.practice);
+	CHECK(duo.allowsWatchers && !duo.recordable && !duo.practice);
 	CHECK(!coop.allowsWatchers && !coop.recordable && coop.practice);
 
-	// Room grant fit: only Singles allows extra watcher participants beyond human seats.
+	// Room grant fit: only competitive tables allow extra watcher participants beyond human seats.
 	CHECK(singles.GrantFits(2, 2, 0) && singles.GrantFits(2, 3, 2));
 	CHECK(!singles.GrantFits(2, 1, 0) && !singles.GrantFits(2, 2, 2) && !singles.GrantFits(3, 3, 0));
 	CHECK(coop.GrantFits(2, 2, 1) && !coop.GrantFits(2, 3, 0) && !coop.GrantFits(2, 3, 2) && !coop.GrantFits(3, 3, 0));
-	CHECK(duo.GrantFits(3, 3, 2) && !duo.GrantFits(3, 4, 3) && !duo.GrantFits(2, 2, 0));
-	CHECK(tag.GrantFits(4, 4, 3) && !tag.GrantFits(4, 5, 4));
+	CHECK(duo.GrantFits(3, 3, 2) && duo.GrantFits(3, 4, 3) && !duo.GrantFits(2, 2, 0));
+	CHECK(tag.GrantFits(4, 4, 3) && tag.GrantFits(4, 5, 4) && scramble.GrantFits(4, 5, 4));
 }
 } // namespace
 

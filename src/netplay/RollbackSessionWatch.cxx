@@ -1,5 +1,5 @@
 // RollbackSession: the watcher's role (docs/design/EMBER_SPECTATE.md, "The watching session", "Catch-up"). GGPO's spectator backend holds one link,
-// to P1, which streams every frame both fighters have confirmed; this copy plays those frames, one per step and more
+// to P1, which streams every frame all fighters have confirmed; this copy plays those frames, one per step and more
 // while it is behind (the library's SpectatorCatchUp), on the same inputs the fighters played, so it reaches the same
 // states. It never predicts and never loads. It saves every frame where a fighter's GGPO does (frame 0 before the first
 // input, then each frame after the one before it), into the game's slots in turn, so the game's presentation (the HUD's
@@ -28,7 +28,7 @@ public:
 		char game[] = "sfxt-ember";
 		char host[sizeof(GGPOPlayer{}.u.remote.ip_address)];
 		std::snprintf(host, sizeof(host), "%s", seat_.link.remote.host.c_str());
-		if (ggpo_start_spectating(&s_.session_, &callbacks, game, kMinMachines, sizeof(SfxtInput), seat_.link.localPort, host,
+		if (ggpo_start_spectating(&s_.session_, &callbacks, game, seat_.machines, sizeof(SfxtInput), seat_.link.localPort, host,
 				seat_.link.remote.port) != GGPO_OK ||
 			!s_.session_) {
 			s_.session_ = nullptr;

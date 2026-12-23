@@ -1,14 +1,14 @@
 # SFxT Ember Netplay
 
-Rollback netplay for **Street Fighter X Tekken** on Windows. **1.0.0** is the first stable release.
+Rollback netplay for **Street Fighter X Tekken** on Windows. **1.0.1** development branch.
 You need the community **Complete PC Fix v1.2**, not the Steam version. The game is not included.
 
 [Download SFxT Ember](https://github.com/Ember-Netplay-Org/SFXT-Ember-Netplay/releases/latest) and extract the zip
 to its own folder outside the game. Run `sfxt-ember-launcher.exe`. Everyone in a room needs the same version.
-Beta players need to update to join 1.0.0 rooms. Press F10 or Start at the main menu to open Ember.
+All players in a room need the same version. Press F10 or Start at the main menu to open Ember.
 
 - Join a [public room](https://embernetplay.link/rooms?game=sfxt) or invite friends to a private one. Play 1v1,
-  team up for 2v2 Tag or Scramble, watch a 1v1 or train while you wait. Private Classic tables also offer
+  team up for 2v2 Tag or Scramble, watch a singles or team match, or train while you wait. Private Classic tables also offer
   Tag 2v1 and co-op training against a stationary team.
 - Open **Home > Replays** to review a match, practise either side of a 1v1, build a playlist or export MP4s.
   Matches shared on the [Replay Channel](https://sfxt-bridge.embernetplay.link/archive/) are public.
@@ -42,11 +42,10 @@ triplet, and builds for x86 only. Windows needs Visual Studio 2022+ (C++ workloa
 cross-compiles with clang-cl and runs the tests through Wine
 ([docs/guides/LAPTOP_BUILD.md](docs/guides/LAPTOP_BUILD.md)).
 
-Pair `v1.0.0` with the Ember library tag `sfxt-lib-1.0.0`.
-For an unreleased build, use the corresponding development checkout instead of a release tag.
+Build 1.0.1 with the matching Ember library checkout (GGPO overlay 24). Keep the resulting GGPO.dll with the sidecar.
+The 1.0.0 library and its spectator stream only support watching two fighters.
 
 ```powershell
-git clone -b sfxt-lib-1.0.0 https://github.com/Confetti3/SF4-Ember-Netplay ember-library
 scripts\build.ps1 -EmberRoot C:\path\to\ember-library -Vcpkg C:\path\to\vcpkg   # out\sfxt\SfxtLauncher.exe, SfxtSidecar.dll, SfxtPatch.exe, xlive.dll; then ctest
 ```
 

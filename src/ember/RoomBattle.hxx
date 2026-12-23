@@ -74,6 +74,12 @@ public:
 	const sfxt::battle::NetplayBattle* Netplay() const { return netplay_ && !playback_.Playing() ? &*netplay_ : nullptr; }
 	// The same, to drive: a lab build's developer mesh (DevMesh).
 	sfxt::battle::NetplayBattle* Netplay() { return netplay_ && !playback_.Playing() ? &*netplay_ : nullptr; }
+	// Until the first simulated update the native models are still in their bind poses.
+	bool WaitingForFirstFrame() const {
+		if (!entered_ || !netplay_) return false;
+		const auto phase = netplay_->Phase();
+		return phase == sfxt::battle::BattlePhase::Loaded || phase == sfxt::battle::BattlePhase::Synchronizing;
+	}
 	// The match this copy entered last, as the game launched it (both teams, the stage), for a desync's report; none
 	// before the first.
 	const std::optional<sfxt::game::BattleLaunch>& Launched() const { return launched_; }

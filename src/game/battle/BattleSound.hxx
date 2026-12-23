@@ -113,6 +113,10 @@ public:
 	// sounds the stubs started stop and the stubs are forgotten, the sim's stub handles then read as ended sounds.
 	void BeginBattle();
 	void EndBattle();
+	void RestartGame() {
+		stubs_.RestartGame();
+		outside_ = {};
+	}
 
 	// RAII: a simulated frame, inside it every Play is a stub. Nests (the sync test's outer scope covers a whole step).
 	class FrameScope {

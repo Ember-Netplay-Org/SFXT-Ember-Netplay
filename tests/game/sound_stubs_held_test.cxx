@@ -63,6 +63,28 @@ struct Sim {
 	Sim() { actor.lengths = {0, 100}; }
 };
 
+void RematchesRetireOldLoopsWithoutReusingHandles() {
+	Sim sim;
+	sim.play({kActor, 0, 0, 0, 0, 0}, 1);
+	sim.sounds.Sync();
+	const auto music = sim.sounds.RealSounds().front().handle;
+	auto previous = sim.play(kLoop, 1);
+	sim.sounds.Sync();
+	for (int game = 1; game <= 6; ++game) {
+		const auto loop = sim.sounds.RealSounds().back().handle;
+		sim.sounds.RestartGame();
+		const auto next = sim.play(kLoop, 1);
+		CHECK(next && next != previous);
+		sim.stop(previous);
+		CHECK(!Has(sim.actor.stops, loop)); // no real call during simulation
+		sim.sounds.Sync();
+		CHECK(Has(sim.actor.stops, loop) && !Has(sim.actor.stops, music));
+		CHECK_EQ(sim.sounds.RealSounds().size(), size_t{2});
+		CHECK_EQ(sim.sounds.RealSounds().back().stub, next);
+		previous = next;
+	}
+}
+
 void TheRuleIsOnePriorityBelowZero() {
 	static_assert(HoldsItsPlayer(SoundArgs{nullptr, 5, 2, 2, -2, 0}));
 	static_assert(HoldsItsPlayer(SoundArgs{nullptr, 5, 2, 2, -1, 0}));
@@ -265,6 +287,7 @@ void ACorrectedPlayKeepsOnlyItsOwnLiveSound() {
 } // namespace
 
 int main() {
+	RematchesRetireOldLoopsWithoutReusingHandles();
 	ACorrectedPlayKeepsOnlyItsOwnLiveSound();
 	TheRuleIsOnePriorityBelowZero();
 	ALoopThatHoldsItsPlayerIsNeverPushedOut();

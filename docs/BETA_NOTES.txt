@@ -1,9 +1,9 @@
-SFxT Ember Netplay - 1.0.0
+SFxT Ember Netplay - 1.0.1
 ============================
 
 Updating
 --------
-Everyone in a room needs 1.0.0. Update from Home or extract the zip over your existing Ember folder.
+Everyone in a room needs 1.0.1. Update from Home or extract the zip over your existing Ember folder.
 For a fresh install, extract the whole zip to its own folder outside the game and run sfxt-ember-launcher.exe.
 See README.txt for setup. This Windows package needs the community Complete PC Fix v1.2. It does not include the game or support the Steam copy.
 
@@ -11,8 +11,8 @@ Playing online
 --------------
 - At the main menu press F10 or Start. Choose Online play to find a public room or join by invitation.
 - Pick both fighters, their costumes, colours and gems. In a 1v1 match you control both members of your team.
-  For four players, choose Team play and then Tag or Scramble. Only 1v1 matches have spectators and replays.
-- Play at a table, watch a 1v1 or go into Training while you wait. With Instant rematch on, everyone can
+  For four players, choose Team play and then Tag or Scramble. Competitive team games support spectators. Replay recording is for 1v1.
+- Play at a table, watch a match or go into Training while you wait. With Instant rematch on, everyone can
   choose Rematch after a game to play again without returning to the room.
 
 Replays

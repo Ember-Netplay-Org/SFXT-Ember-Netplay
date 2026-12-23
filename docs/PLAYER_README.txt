@@ -1,4 +1,4 @@
-SFxT Ember Netplay - 1.0.0
+SFxT Ember Netplay - 1.0.1
 ============================
 
 Rollback netplay and rooms for Street Fighter X Tekken (PC), on Ember (the netplay of SF4 Ember and SFV Ember).
@@ -91,7 +91,15 @@ Private Classic rooms: select Team play under Teams, then choose a Team mode at 
   Tag 2v1: two friends on the left pick one fighter each. The player on the right picks and controls both.
   Co-op training: pick one fighter each on the left and practise Cross Assault against a stationary team.
   The Cross Gauge refills. Time and knockouts still end rounds, so turn on Instant rematch for longer drills.
-Team games have no spectators, replay recordings, ratings or points.
+Choose Watch for 1v1, Tag 2v1, 2v2 Tag or Scramble. If play has started, you watch from the next match.
+Co-op training has no spectators. Team games have no replay recordings, ratings or points.
+
+Display and input timing
+Ember already turns off the extra rendering thread and requests immediate presentation. These settings
+reduce display buffering and can allow tearing. Borderless still uses your desktop compositor.
+The game reads your mapped pad or keyboard just before submitting an online input. SF4's optional
+input and keyboard patches do not apply to this game. Online delay is separate. At Ready, Shared uses
+the highest delay among all seated players. Own keeps each player's choice.
 
 Rematch in place at a table with Instant rematch on: all fighters choose Rematch on the WIN screen and
 the next game starts in the same battle (same fighters, costumes, colours, gems and stage) with no trip back
