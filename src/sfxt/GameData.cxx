@@ -5,10 +5,15 @@
 
 #include <atomic>
 #include <cstdio>
+#include <exception>
 #include <string>
+#include <vector>
 
+#include "CustomFighterData.hxx"
 #include "Guests.hxx"
 #include "Sfxt.hxx"
+#include "ember/SfxtRoster.hxx"
+#include "ember/SfxtRosterLua.hxx"
 #include "game/ModulePlace.hxx"
 #include "net/GameLanguage.hxx"
 #include "net/VoiceLanguage.hxx"
@@ -57,17 +62,72 @@ std::string DataPart(const std::wstring& manifest, const std::wstring& game) {
 	return out;
 }
 
+// The custom fighters' data (CustomFighterData.hxx), which the manifest does not list: ";custom=<hash>", or nothing in
+// a game without custom fighters, so its fingerprint is what it was before there were any.
+std::string CustomPart(const std::wstring& game) {
+	std::vector<std::string> codes;
+	for (int id = sfxte::roster::BuiltInFighterCount(); id < sfxte::roster::FighterCount(); ++id)
+		codes.emplace_back(sfxte::roster::FighterAt(id)->code);
+	if (codes.empty()) return {};
+	std::vector<std::string> unreadable;
+	char part[32];
+	sprintf_s(part, ";custom=%016llx", static_cast<unsigned long long>(customdata::Hash(game, codes, &unreadable)));
+	// Another copy that read them has another hash: say why this one's rooms will be "Different game data".
+	for (const std::string& file : unreadable) Log("game data: custom fighter data could not be read: %s", file.c_str());
+	return part;
+}
+
 // Written once by LogGameData, before s_read is set.
 std::string s_fingerprint, s_drawn;
 std::atomic<bool> s_read{false};
 
 } // namespace
 
+namespace {
+
+void ReadRoster() {
+	namespace roster = sfxte::roster;
+	std::vector<uint8_t> lua;
+	if (!patch::ReadFile(game::GameFolder() + L"\\patch\\CMN\\boot\\game\\const.lua", lua) || lua.empty()) {
+		Log("sidecar: roster: const.lua could not be read: the built-in %d fighters", roster::BuiltInFighterCount());
+		return;
+	}
+	const roster::Listing listing = roster::ListedFighters({reinterpret_cast<const char*>(lua.data()), lua.size()});
+	if (!listing.error.empty()) {
+		Log("sidecar: roster: const.lua's fighters could not be read (%s): the built-in %d fighters", listing.error.c_str(),
+		    roster::BuiltInFighterCount());
+		return;
+	}
+	const roster::Adopted adopted = roster::Adopt(listing.fighters);
+	if (!adopted.reason.empty()) {
+		Log("sidecar: roster: %s: the built-in %d fighters", adopted.reason.c_str(), roster::BuiltInFighterCount());
+		return;
+	}
+	std::string names;
+	for (int id = roster::BuiltInFighterCount(); id < roster::FighterCount(); ++id) {
+		const roster::Fighter* fighter = roster::FighterAt(id);
+		names += std::string(names.empty() ? "" : ", ") + fighter->code + " (" + fighter->name + ")";
+	}
+	if (adopted.custom) Log("sidecar: roster: %d fighters, %d of them custom: %s", roster::FighterCount(), adopted.custom, names.c_str());
+	else Log("sidecar: roster: the built-in %d fighters", roster::BuiltInFighterCount());
+}
+
+} // namespace
+
+// In DllMain: nothing thrown here may leave it (the game would end at its start).
+void LoadRoster() {
+	try {
+		ReadRoster();
+	} catch (const std::exception& failed) {
+		Log("sidecar: roster: reading const.lua failed (%s): %d fighters", failed.what(), sfxte::roster::FighterCount());
+	}
+}
+
 void LogGameData() {
 	const DWORD start = GetTickCount();
 	// patch\manifest.json is beside the sidecar.
 	const std::wstring manifest = game::SidecarFolder() + L"\\patch\\manifest.json", game = game::GameFolder();
-	const std::string data = DataPart(manifest, game);
+	const std::string data = DataPart(manifest, game) + CustomPart(game);
 	const std::string fingerprint = data + VoicePart(game) + ";guests=" + guests::Name(guests::CurrentState());
 	// The build line names the exe's code ("Community Fix v1.1" for every release of it); this one names the release.
 	const patch::DataNames names = patch::GameDataNames(manifest, game);

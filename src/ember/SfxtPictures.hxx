@@ -18,9 +18,9 @@
 // decoder's first job is the one-time reading of where everything is (the face archive's names, the stage folder, the
 // two select boards).
 //
-// Memory is bounded by the roster, not by a budget: at most 55 faces of 128x128 (64 KB each), the 11 stages' cards
+// Memory is bounded by the roster, not by a budget: the roster's faces of 128x128 (64 KB each: 55 built in, at most 255 with custom fighters), the 11 stages' cards
 // of 312x176 (215 KB each), the random stage's 128x128 mark and the ten Battle Class emblems of at most 64x64 (16 KB
-// each), about 6 MB of texture in all; and by a count for the
+// each), about 6 MB of texture in all with the built-in roster (at most 19 MB); and by a count for the
 // costumes' pictures (kLooksKept of 256x320, 3.9 MB), which are Ember's own files (the costume pass), not the game's.
 //
 // Game thread, inside the overlay's frame (the textures belong to the frame's device), except the decoder's jobs. The

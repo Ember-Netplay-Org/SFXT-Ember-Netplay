@@ -1,7 +1,7 @@
 #pragma once
 
-// SFxT's catalog for Ember's shared code (common/GameCatalog.hxx's Catalog(), defined in SfxtCatalog.cxx): the 55
-// fighters of the roster (SfxtRoster.hxx), the team carried in the one shared pick (SfxtPick.hxx: the partner is the
+// SFxT's catalog for Ember's shared code (common/GameCatalog.hxx's Catalog(), defined in SfxtCatalog.cxx): the
+// fighters of the roster (SfxtRoster.hxx: the built-in 55 and a game's custom fighters), the team carried in the one shared pick (SfxtPick.hxx: the partner is the
 // pick's `ultra`, so the Ultra choices are the fighters), every stage with its floors, and the table rules the
 // game's Versus can play (docs/design/EMBER_VERSUS_RE.md: 1, 3, 5 or 7 rounds of 30, 60 or 99 seconds). No editions, and
 // every copy of the same game data has every stage. Rematch in place is on: the game's own Rematch starts the next game

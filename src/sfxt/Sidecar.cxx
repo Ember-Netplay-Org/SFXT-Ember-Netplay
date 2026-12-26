@@ -316,6 +316,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	colours::Apply(port.colours);             // before the exe's entry point builds the palette and the DLC colour map
 	costumes::Apply(port.costumes);           // before the DLC manager fills the costume flags: every costume offered
 	guests::Apply(guests::SitesFor(*exe));    // after the overlay's hooks (the gate files), before the title reads const.lua
+	LoadRoster();                             // after the overlay's hooks (const.lua as the game reads it), before Ember reads the roster
 	const BattleOwner owner = ChooseBattleOwner();
 	// The port base's hooks, verified and committed together (game::HookSet: a game function must start with its row's
 	// signature, a system function must have been found), kept for the process.
