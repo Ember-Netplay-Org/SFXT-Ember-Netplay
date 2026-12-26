@@ -6,9 +6,15 @@
 
 namespace sfxt {
 
+// The roster of this game's data (docs/design/EMBER_CUSTOM_FIGHTERS.md): reads the const.lua the game will read
+// (patch\CMN\boot\game\const.lua, the overlay's copy when it is served) and gives the fighters it lists to the roster,
+// which takes the ones after its built-in fighters as custom fighters (roster::Adopt). One log line says what was
+// found. DllMain, once the overlay's hooks are in and before anything of Ember reads the roster.
+void LoadRoster();
+
 // Logs the fingerprint ("patch=<id>-<version>;gameplay=<hash>;content=<hash>", or the three lua tables' hashes without a
-// manifest, then ";voice=jpn|other", ";sim=voices|stock|unpatched" and ";guests=<state>"), the game data's release name
-// and what hashing it cost.
+// manifest, then ";voice=jpn|other", ";sim=voices|stock|unpatched", ";guests=<state>" and, in a game with custom
+// fighters, ";custom=<hash of their data>": CustomFighterData.hxx), the game data's release name and what hashing it cost.
 void LogGameData();
 
 // The fingerprint LogGameData read, or null until it has (it runs on a thread of its own at start). Any thread.

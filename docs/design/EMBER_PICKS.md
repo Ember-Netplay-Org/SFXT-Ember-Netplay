@@ -39,7 +39,10 @@ or colour the first, a partner equal to the point the next fighter).
   `guests::IsGuest(code)` (`Match.cxx` ForceMatch). The index is therefore
   Ember's own id, stable only for one const.lua; the data fingerprint
   (sha256 of const.lua, `Fingerprint()`) is the guard, and the code is the
-  game-facing name (`FighterAt(id)->code`).
+  game-facing name (`FighterAt(id)->code`). Those 55 are the built-in roster; a
+  game whose const.lua lists more fighters after them gets them as custom
+  fighters at const.lua's ids, read at the game's start
+  (`EMBER_CUSTOM_FIGHTERS.md`).
 - **Costumes**: `costume_num` per fighter, 3 for the 50 regular fighters, 1 for
   the five guests. `Match.cxx` ForceMatch forces a guest's costume to 1.
 - **Stage id = index in `fields`** (0 = TRN Training Stage ... 10 = PDB

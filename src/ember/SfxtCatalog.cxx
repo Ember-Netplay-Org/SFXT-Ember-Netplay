@@ -93,6 +93,7 @@ int CostumeCount(int fighter)
 }
 
 // const.lua's order: the select screen's own order is not read (EMBER_PICKS.md, not verified 5).
+static_assert(roster::kMaxFighters == ember::MaxFighters, "the roster never has more fighters than the catalog's order holds");
 const std::array<int, ember::MaxFighters>& RosterOrder()
 {
 	static const std::array<int, ember::MaxFighters> order = [] {

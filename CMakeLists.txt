@@ -72,7 +72,7 @@ target_compile_features(sfxt_ember_headers INTERFACE cxx_std_20)
 
 # SFxT's adapter for the library (src/ember): the roster, the gems and the pick codec over the library's shared pick. It links
 # the library's neutral set, so everything the library adds for a game arrives through it.
-add_library(sfxt_ember_adapter STATIC src/ember/SfxtRoster.cxx src/ember/SfxtLook.cxx src/ember/SfxtGems.cxx src/ember/SfxtPick.cxx)
+add_library(sfxt_ember_adapter STATIC src/ember/SfxtRoster.cxx src/ember/SfxtRosterLua.cxx src/ember/SfxtLook.cxx src/ember/SfxtGems.cxx src/ember/SfxtPick.cxx)
 target_include_directories(sfxt_ember_adapter PUBLIC src)
 target_link_libraries(sfxt_ember_adapter PUBLIC sfxt_ember_headers ember_neutral)
 
@@ -97,7 +97,7 @@ target_link_options(SfxtPatch PRIVATE "/MANIFESTUAC:level='asInvoker' uiAccess='
 # Versus match and fast boot. sfxt_ember comes first: its library's Win32 backend for Dear ImGui must be the one linked
 # (Dear ImGui itself comes with it). The modules below add the sidecar's other sources.
 add_library(SfxtSidecar SHARED "${SFXT_SRC}/Sidecar.cxx" "${SFXT_SRC}/Log.cxx" "${SFXT_SRC}/Match.cxx"
-    "${SFXT_SRC}/GameData.cxx" "${SFXT_SRC}/CrashRecord.cxx" "${SFXT_SRC}/HangWatch.cxx" "${SFXT_SRC}/StackScan.cxx" "${SFXT_SRC}/patch/Patch.cxx"
+    "${SFXT_SRC}/GameData.cxx" "${SFXT_SRC}/CustomFighterData.cxx" "${SFXT_SRC}/CrashRecord.cxx" "${SFXT_SRC}/HangWatch.cxx" "${SFXT_SRC}/StackScan.cxx" "${SFXT_SRC}/patch/Patch.cxx"
     "${SFXT_SRC}/patch/Redirect.cxx")
 target_include_directories(SfxtSidecar PRIVATE "${DETOURS_INCLUDE_DIR}" "${SFXT_GENERATED}")
 target_link_libraries(SfxtSidecar PRIVATE sfxt_ember sfxt_ember_headers ${LIB_DETOURS} ggpo::GGPO nlohmann_json::nlohmann_json
